@@ -548,15 +548,26 @@ async function captureDialogs(browser, wants) {
             const btn = document.getElementById("quick-boot-btn");
             if (btn) btn.click();
         });
-        // The dialog has two tabs (Boot / Scenario). A shot of the old
-        // single-list dialog is a wrong illustration, not a stale one, so
-        // fail loudly instead of publishing it.
+        // The dialog has two tabs, ready machines first (Scenario / Boot). A
+        // shot of the old single-list dialog is a wrong illustration, not a
+        // stale one, so fail loudly instead of publishing it. The Scenario
+        // tab must also be the active one whenever saved states are listed.
         await sleep(300);
         const tabs = await page.evaluate(() => Array.from(
             document.querySelectorAll(".quickboot-tab"), (t) => t.textContent.trim()));
-        if (tabs.join("/") !== "Boot/Scenario") {
-            throw new Error("dialog-quickboot: expected Boot/Scenario tabs, got " +
+        if (tabs.join("/") !== "Scenario/Boot") {
+            throw new Error("dialog-quickboot: expected Scenario/Boot tabs, got " +
                 JSON.stringify(tabs));
+        }
+        const activeTab = await page.evaluate(() => {
+            const el = document.querySelector(".quickboot-tab.active");
+            return el ? el.textContent.trim() : "";
+        });
+        const hasStates = await page.evaluate(
+            () => !!document.querySelector(".quickboot-scenario-option"));
+        if (hasStates && activeTab !== "Scenario") {
+            throw new Error("dialog-quickboot: saved states are listed but the " +
+                "active tab is " + JSON.stringify(activeTab) + ", expected Scenario");
         }
         await snap(page, "dialog-quickboot.png", 500);
     }

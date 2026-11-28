@@ -480,11 +480,13 @@
       </svg>
     </button>
     <!-- Quick-boot magic wand: floating button in the top-right corner of the
-         window, visible on every page except INFO. Opens the OS picker dialog
-         (src/quickboot.js). Monochrome SVG so it inherits the button colour
-         (currentColor) instead of a coloured emoji. -->
-    <button type="button" id="quick-boot-btn" class="quick-boot-btn" title="Quick boot a guest OS"
-      aria-label="Quick boot a guest OS">
+         window, visible on every page except INFO. Opens the picker dialog
+         (src/quickboot.js) offering both ready machines and guest OSes.
+         Monochrome SVG so it inherits the button colour (currentColor)
+         instead of a coloured emoji. -->
+    <button type="button" id="quick-boot-btn" class="quick-boot-btn"
+      title="Quick start: restore a saved machine or boot a guest OS"
+      aria-label="Quick start: restore a saved machine or boot a guest OS">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <!-- wand shaft -->

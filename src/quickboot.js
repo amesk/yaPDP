@@ -674,7 +674,10 @@ var QuickBoot = (function () {
     }
 
     function updateList() {
-        var listEl = overlay.querySelector(".quickboot-list");
+        // Address the Boot pane by its data-tab, never by position: the panes
+        // are ordered Scenario-first in the dialog, so a bare ".quickboot-list"
+        // resolves to the Scenario pane and the Boot tab renders empty.
+        var listEl = overlay.querySelector(".quickboot-list[data-tab='boot']");
         if (!listEl) return;
         listEl.innerHTML = "";
         var scenarios = currentScenarios();
@@ -1145,6 +1148,17 @@ var QuickBoot = (function () {
     }
 
     // --- Tab switching ----------------------------------------------------
+    // Which tab the dialog opens on. "Scenario" (restore a ready machine) is
+    // the friendly default for unprepared users, but only when the state
+    // manifest has actually loaded AND has entries: an empty Scenario tab
+    // must never be the first screen. DOM-free so it can be unit-tested.
+    function defaultTabFor(loaded, manifest) {
+        if (loaded === true && Array.isArray(manifest) && manifest.length > 0) {
+            return "scenario";
+        }
+        return "boot";
+    }
+
     // Switch the visible tab in the quick-boot dialog. `tab` is "boot",
     // "scenario" or (in the future) "pinned".
     function switchTab(tab) {
@@ -1267,22 +1281,27 @@ var QuickBoot = (function () {
             });
             document.body.appendChild(overlay);
         }
+        // Scenario is listed first (a ready machine needs no boot knowledge);
+        // the default tab decides which list is visible and which tab is
+        // active. When no state manifest is available the Boot tab stays the
+        // first screen, so the Scenario tab is never an empty welcome.
+        var defaultTab = defaultTabFor(stateManifestLoaded, stateManifest);
         overlay.innerHTML =
             '<div class="modal-box quickboot-box">' +
                 '<span class="modal-title">Quick boot</span>' +
                 '<div class="quickboot-tabs">' +
-                    '<button type="button" class="quickboot-tab active" data-tab="boot">Boot</button>' +
                     '<button type="button" class="quickboot-tab" data-tab="scenario">Scenario</button>' +
+                    '<button type="button" class="quickboot-tab" data-tab="boot">Boot</button>' +
                 '</div>' +
-                '<p class="modal-intro">Pick a guest OS to boot it, or a saved machine state ' +
-                    'to restore it instantly — the machine is reconfigured to suit the OS, ' +
-                    'and credentials are typed automatically where known.</p>' +
+                '<p class="modal-intro">Pick a saved machine state to restore it instantly, ' +
+                    'or a guest OS to boot it.</p>' +
+                '<div class="quickboot-list" data-tab="scenario"></div>' +
                 '<div class="quickboot-list" data-tab="boot"></div>' +
-                '<div class="quickboot-list" data-tab="scenario" style="display:none"></div>' +
                 '<button type="button" class="modal-close quickboot-close">Close</button>' +
             '</div>';
         updateList();
         updateScenarioList();
+        switchTab(defaultTab);
         overlay.classList.add("visible");
     }
 
@@ -1562,6 +1581,8 @@ var QuickBoot = (function () {
         hardwareDirty: hardwareDirty,
         liveProfile: liveProfile,
         requirementText: requirementText,
+        // Which tab the dialog opens on (pure; exposed for module tests).
+        defaultTabFor: defaultTabFor,
         show: show,
         hide: hide,
         launch: launch,
