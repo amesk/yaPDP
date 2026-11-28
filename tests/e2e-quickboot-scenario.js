@@ -161,6 +161,115 @@ async function main() {
             await page.close();
         }
 
+        // ---- 1b. Default tab: ready machines come first ---------------------
+        // With saved states available the dialog must open on Scenario with no
+        // click at all — that is the friendly first screen for a new user.
+        {
+            const page = await seededPage(browser);
+            // The state manifest is fetched at page load; wait for it so the
+            // default-tab decision is made against a loaded, non-empty list.
+            const manifestLoaded = page.waitForResponse(
+                (res) => res.url().indexOf("states/manifest.json") !== -1,
+                { timeout: 30000 }).catch(() => null);
+            await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+            await waitReady(page);
+            await manifestLoaded;
+            await openQuickBoot(page);
+
+            const tabs = await page.evaluate(() => Array.from(
+                document.querySelectorAll(".quickboot-tab"),
+                (t) => t.textContent.trim()));
+            check("default tab: tabs read Scenario then Boot",
+                tabs.join("/") === "Scenario/Boot", "got " + JSON.stringify(tabs));
+
+            const view = await page.evaluate(() => {
+                const active = document.querySelector(".quickboot-tab.active");
+                const list = (tab) => document.querySelector(
+                    ".quickboot-list[data-tab='" + tab + "']");
+                const shown = (el) => !!el && getComputedStyle(el).display !== "none";
+                return {
+                    active: active ? active.getAttribute("data-tab") : null,
+                    scenarioShown: shown(list("scenario")),
+                    bootShown: shown(list("boot")),
+                    count: document.querySelectorAll(".quickboot-scenario-option").length,
+                };
+            });
+            check("default tab: Scenario is active without a click",
+                view.active === "scenario", "active tab: " + view.active);
+            check("default tab: scenario list visible, boot list hidden",
+                view.scenarioShown && !view.bootShown,
+                "scenario shown: " + view.scenarioShown +
+                ", boot shown: " + view.bootShown);
+            check("default tab: the visible list is already populated",
+                view.count === EXPECTED_COUNT,
+                "expected " + EXPECTED_COUNT + " options, got " + view.count);
+
+            await page.close();
+        }
+
+        // ---- 1c. Boot tab: the guest OS list lives in its own pane ----------
+        // Regression: the panes were reordered (Scenario first) while the boot
+        // renderer still filled the FIRST .quickboot-list in the DOM, so the
+        // Boot tab opened onto an empty pane and the scenario cards rendered
+        // twice. Each pane must be filled and shown independently of order.
+        {
+            const page = await seededPage(browser);
+            const manifestLoaded = page.waitForResponse(
+                (res) => res.url().indexOf("states/manifest.json") !== -1,
+                { timeout: 30000 }).catch(() => null);
+            await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+            await waitReady(page);
+            await manifestLoaded;
+            await openQuickBoot(page);
+
+            // Switch to Boot and wait for that pane to be filled.
+            await page.click(".quickboot-tab[data-tab='boot']");
+            await page.waitForFunction(() => {
+                const panel = document.querySelector(
+                    ".quickboot-list[data-tab='boot']");
+                return panel && panel.querySelectorAll(".quickboot-option").length > 0;
+            }, { timeout: 10000 }).catch(() => null);
+
+            const view = await page.evaluate(() => {
+                const panel = (tab) => document.querySelector(
+                    ".quickboot-list[data-tab='" + tab + "']");
+                const shown = (el) => !!el && getComputedStyle(el).display !== "none";
+                const boot = panel("boot");
+                const scenario = panel("scenario");
+                const activeEl = document.querySelector(".quickboot-tab.active");
+                return {
+                    active: activeEl ? activeEl.getAttribute("data-tab") : null,
+                    bootShown: shown(boot),
+                    scenarioShown: shown(scenario),
+                    bootOptions: boot
+                        ? boot.querySelectorAll(".quickboot-option").length : -1,
+                    scenarioCardsInBoot: boot
+                        ? boot.querySelectorAll(".quickboot-scenario-option").length : -1,
+                    bootOptionsInScenario: scenario
+                        ? scenario.querySelectorAll(".quickboot-option").length : -1,
+                    scenarioCards: scenario
+                        ? scenario.querySelectorAll(".quickboot-scenario-option").length : -1,
+                };
+            });
+
+            check("boot tab: the Boot tab is active", view.active === "boot",
+                "active tab: " + view.active);
+            check("boot tab: the boot pane is visible, scenario pane hidden",
+                view.bootShown && !view.scenarioShown,
+                "boot shown: " + view.bootShown + ", scenario shown: " + view.scenarioShown);
+            check("boot tab: the boot pane lists guest OSes",
+                view.bootOptions > 0, "boot pane options: " + view.bootOptions);
+            check("boot tab: the scenario pane keeps its own cards",
+                view.scenarioCards === EXPECTED_COUNT,
+                "expected " + EXPECTED_COUNT + " cards, got " + view.scenarioCards);
+            check("boot tab: the panes do not contain each other's items",
+                view.scenarioCardsInBoot === 0 && view.bootOptionsInScenario === 0,
+                "scenario cards in boot pane: " + view.scenarioCardsInBoot +
+                ", boot options in scenario pane: " + view.bootOptionsInScenario);
+
+            await page.close();
+        }
+
         // ---- 2. Manifest absent: the tab shows the empty message -----------
         {
             const page = await seededPage(browser);
@@ -179,6 +288,21 @@ async function main() {
             await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
             await waitReady(page);
             await openQuickBoot(page);
+
+            // No saved states -> the dialog must open on Boot, never on an
+            // empty Scenario tab.
+            const defaultView = await page.evaluate(() => {
+                const active = document.querySelector(".quickboot-tab.active");
+                const list = document.querySelector(".quickboot-list[data-tab='boot']");
+                return {
+                    active: active ? active.getAttribute("data-tab") : null,
+                    bootShown: !!list && getComputedStyle(list).display !== "none",
+                };
+            });
+            check("absent manifest: the dialog opens on the Boot tab",
+                defaultView.active === "boot" && defaultView.bootShown,
+                "active: " + defaultView.active + ", boot shown: " + defaultView.bootShown);
+
             await switchToScenario(page);
 
             const empty = await scenarioEmptyMessage(page);

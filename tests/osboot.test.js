@@ -83,6 +83,21 @@ function run() {
         }
     }
 
+    // ---- defaultTabFor (which tab the wizard opens on) ----------------
+    // A ready machine is the friendlier first screen, but only when the
+    // state manifest really loaded AND has entries: an empty Scenario tab
+    // must never be the welcome screen.
+    {
+        assert.strictEqual(QuickBoot.defaultTabFor(true, [{ file: "a.state.zst" }]),
+            "scenario", "a loaded non-empty manifest opens on Scenario");
+        assert.strictEqual(QuickBoot.defaultTabFor(true, []), "boot",
+            "an empty manifest keeps Boot first");
+        assert.strictEqual(QuickBoot.defaultTabFor(false, [{ file: "a.state.zst" }]),
+            "boot", "a manifest that has not loaded yet keeps Boot first");
+        assert.strictEqual(QuickBoot.defaultTabFor(false, null), "boot",
+            "a missing manifest keeps Boot first");
+    }
+
     // ---- scenarioFor -------------------------------------------------
     {
         const rk0 = OSBoot.scenarioFor("rk0");

@@ -28,7 +28,7 @@
 :   The Line Printer model LP11, an animated line printer page that prints guest output on fanfold paper.
 
 **Magic wand**
-:   The quick-boot wizard button (top-right corner) that picks a guest OS, reconfigures the machine, reboots and types the boot command and login automatically. Its **Scenario** tab restores a saved machine state instead.
+:   The quick-start wizard button (top-right corner). Its **Scenario** tab restores a saved machine state instantly — the tab that opens by default when the build ships saved states; its **Boot** tab picks a guest OS, reconfigures the machine, reboots and types the boot command and login automatically.
 
 **Panel**
 :   The front-panel page with switches, LEDs and rotary knobs that recreate the PDP-11/70 operator panel.

@@ -234,17 +234,21 @@ as before. The Info page's guest-OS table is annotated the same way: rows
 whose image is not in the build are dimmed with an "image not in this build"
 note.
 
-The dialog has two lists. **Boot** is the guest-OS picker above: a boot
-command is typed into a fresh machine. **Scenario** lists the pre-built machine
-states from `states/`, generated into `states/manifest.json` by
+The dialog has two lists, ready machines first. **Scenario** lists the pre-built
+machine states from `states/`, generated into `states/manifest.json` by
 `tools/gen-state-manifest.js`, and restores one instantly through the same path
-as a `?state=` link — no boot, no waiting for the guest to come up. A state
+as a `?state=` link — no boot, no waiting for the guest to come up. It is the
+first tab and the default one whenever the manifest has entries: a restored
+machine needs no boot knowledge at all. A state
 that carries a screenshot shows a thumbnail; clicking the thumbnail opens the
 full picture in the shared lightbox (`src/lightbox.js`) instead of starting the
 state, while the card's own click starts it. States without a screenshot are
 plain rows with their label and description. The manifest stores screenshot
 paths (`states/previews/*.png`), not inline base64, so opening the dialog stays
-inside the startup budget.
+inside the startup budget. **Boot** is the guest-OS picker above: a boot
+command is typed into a fresh machine. When the deployment ships no saved
+states it is the first and default tab, so an empty Scenario is never the
+welcome screen.
 
 Login steps are prompt-aware: instead of firing on a timer, the wizard watches
 the console output and types only when the guest prints `login:` (with a

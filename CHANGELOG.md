@@ -53,6 +53,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option. (`src/config.js`, `src/terminal-core.js`, `src/pdp11-app.js`,
   `css/pdp11.css`, `pdp11.html`)
 
+### Changed
+
+- **The quick-boot picker opens on the Scenario tab when the build ships
+  ready-made machines.** The magic-wand dialog makes Scenario the first and
+  active tab — a saved machine, one click — whenever the bundled state manifest
+  has loaded and is non-empty; a build without saved states keeps Boot first and
+  active, so the dialog never opens on an empty list. The intro copy, the button
+  tooltip, the first-run hint and the manual (EN/RU) with its screenshot name the
+  tab the dialog will actually show.
+  (`src/quickboot.js`, `pdp11.html`, `src/onboarding.js`, `docs/FEATURES.md`,
+  `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
+
 ### Fixed
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The

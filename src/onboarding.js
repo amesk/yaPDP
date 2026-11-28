@@ -249,8 +249,9 @@ var Onboarding = (function () {
                     '<b>Info</b> for the full OS list.</p>' +
                 '<p class="modal-drag">In a hurry? Use the <b>magic wand</b> on ' +
                     'the <b>Panel</b> page — or press <b>Quick boot</b> below — to ' +
-                    'power up and boot a guest OS automatically: the hardware is ' +
-                    'reconfigured and the login is typed for you.</p>' +
+                    'restore a saved machine that is ready to use, or to power up and ' +
+                    'boot a guest OS automatically: the hardware is reconfigured and ' +
+                    'the login is typed for you.</p>' +
                 '<button type="button" class="modal-close">Got it</button>' +
                 '<button type="button" class="modal-close" data-onboarding-action="quickboot">Quick boot</button>' +
             '</div>'
