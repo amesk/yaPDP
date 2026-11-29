@@ -212,6 +212,11 @@ a browser running without a frame and an address bar — so the button would onl
 offer an action that is already taken. Nothing is saved: a plain load later shows
 the button again.
 
+The `?screenshot-button=off` parameter removes the floating camera button for
+that page load. Use it in a kiosk, where saving a PNG file is not possible and a
+click would only leave a useless download notice on screen. Nothing is saved: a
+plain load later shows the button again.
+
 - Use `?boot=` for a quick OS demonstration — no state file needed.
 - Use `?state=` with a GitHub Gist for a curated exhibit that survives
   hosting changes.

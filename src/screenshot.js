@@ -17,14 +17,30 @@
  *   - Save image       — download the PNG file
  *   - Copy to clipboard — copy the PNG data to the system clipboard
  *   - Share…           — invoke the Web Share API (mobile-friendly)
+ *
+ * A host that cannot save files (a kiosk launcher such as yapdp-kiosk) can
+ * suppress the button for this launch with ?screenshot-button=off: a click
+ * would only fire the <a download> that the kiosk silently drops, and the
+ * browser's download notice is noise over the exhibit.
  */
 "use strict";
 
-(function () {
-    if (typeof document === "undefined") return;
+var Screenshot = (function () {
+    "use strict";
 
-    var btn = document.getElementById("screenshot-btn");
-    if (!btn) return;
+    // ── Runtime switches ───────────────────────────────────────────────
+    // Should the camera button be suppressed for this page load?
+    // ?screenshot-button=off is a launch switch of the embedding host: a
+    // kiosk has no file-save dialog, so the button would offer an action that
+    // can only fail. The parameter is read, never consumed, so it survives a
+    // reload. A missing URLSearchParams means "show the button".
+    function shouldHide(search) {
+        try {
+            return new URLSearchParams(String(search || "")).get("screenshot-button") === "off";
+        } catch (err) {
+            return false;
+        }
+    }
 
     // ── Helpers ────────────────────────────────────────────────────────
 
@@ -347,24 +363,58 @@
     }
 
     // ── Wire events ────────────────────────────────────────────────────
-    btn.addEventListener("click", function (e) {
-        if (e.button !== 0) return;
-        captureScreenshot().then(function (c) { if (c) saveScreenshot(c); });
-    });
+    function init() {
+        // No-op outside a real browser environment (Node test sandbox).
+        if (typeof document === "undefined" || typeof window === "undefined") return;
 
-    btn.addEventListener("contextmenu", function (e) {
-        showContextMenu(e);
-    });
+        var btn = document.getElementById("screenshot-btn");
+        if (!btn) return;
 
-    document.addEventListener("click", function (e) {
-        if (contextMenu && !contextMenu.contains(e.target)) {
-            hideContextMenu();
+        // Kiosk launch: nothing to wire. The button is already hidden by CSS
+        // (the class comes from the inline <head> script), and a kiosk cannot
+        // save the file, so no listener may survive to fire a doomed download.
+        if (shouldHide(typeof location !== "undefined" ? location.search : "")) return;
+
+        btn.addEventListener("click", function (e) {
+            if (e.button !== 0) return;
+            captureScreenshot().then(function (c) { if (c) saveScreenshot(c); });
+        });
+
+        btn.addEventListener("contextmenu", function (e) {
+            showContextMenu(e);
+        });
+
+        document.addEventListener("click", function (e) {
+            if (contextMenu && !contextMenu.contains(e.target)) {
+                hideContextMenu();
+            }
+        });
+
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && contextMenu) {
+                hideContextMenu();
+            }
+        });
+    }
+
+    // Auto-start once the DOM is ready.
+    if (typeof document !== "undefined") {
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", init);
+        } else {
+            init();
         }
-    });
+    }
 
-    document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && contextMenu) {
-            hideContextMenu();
-        }
-    });
+    return {
+        shouldHide: shouldHide,
+        captureScreenshot: captureScreenshot,
+        saveScreenshot: saveScreenshot,
+        init: init
+    };
 })();
+
+// Expose to the browser build (Node tests read the object from the sandbox).
+if (typeof window !== "undefined") {
+    window.Screenshot = Screenshot;
+}

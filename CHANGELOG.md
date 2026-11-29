@@ -53,6 +53,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option. (`src/config.js`, `src/terminal-core.js`, `src/pdp11-app.js`,
   `css/pdp11.css`, `pdp11.html`)
 
+- **A kiosk launch can drop the screenshot button.** `?screenshot-button=off`
+  removes the floating camera toggle for that page load, the counterpart of
+  `fullscreen-button=off` — the switch for a host that cannot save files, where a
+  click would only produce a download the kiosk drops and a browser notice
+  nobody asked for. The toggle is hidden from the first frame and carries no
+  listeners, and nothing is persisted: a plain load keeps the button.
+  (`src/screenshot.js`, `pdp11.html`, `css/pdp11.css`, `tests/screenshot.test.js`,
+  `docs/manual/machine-state.md`, `docs/ARCHITECTURE.md`)
+
 ### Changed
 
 - **The quick-boot picker opens on the Scenario tab when the build ships
