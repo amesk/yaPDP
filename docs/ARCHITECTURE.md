@@ -52,6 +52,13 @@ the button never paints, and [`src/fullscreen.js`](../src/fullscreen.js) skips
 its wiring entirely. Nothing is persisted and the parameter is not consumed: the
 next plain load shows the button again.
 
+`?screenshot-button=off` drops the floating camera button the same way — the
+switch for a kiosk, where a click would only fire a `<a download>` whose save
+dialog never appears, leaving a useless download notice over the exhibit. As
+with the fullscreen switch, the class comes from the inline `<head>` script and
+[`src/screenshot.js`](../src/screenshot.js) skips its wiring entirely; nothing is
+persisted and the parameter is not consumed.
+
 The magic-wand dialog has two lists: **Boot** (guest-OS scenarios from
 [`src/osboot.js`](../src/osboot.js)) and **Scenario** (pre-built machine states
 from `states/`, listed by [`tools/gen-state-manifest.js`](../tools/gen-state-manifest.js)).

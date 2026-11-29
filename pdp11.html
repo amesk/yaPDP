@@ -119,6 +119,15 @@
         document.documentElement.classList.add("yapdp-no-fullscreen-button");
       }
     } catch (err) { /* no URLSearchParams: the button simply stays */ }
+    /* Kiosk launch (?screenshot-button=off, see src/screenshot.js): a kiosk has
+       no file-save dialog, so the camera button could only trigger a useless
+       browser download notice. The class is set synchronously, before the first
+       paint, so the button never flashes. */
+    try {
+      if (new URLSearchParams(location.search).get("screenshot-button") === "off") {
+        document.documentElement.classList.add("yapdp-no-screenshot-button");
+      }
+    } catch (err) { /* no URLSearchParams: the button simply stays */ }
     /* Absolute backstop, inline so it survives a script that never loads:
        an overlay that cannot leave is worse than the flash it hides. */
     setTimeout(function () {
