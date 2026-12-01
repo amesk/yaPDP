@@ -349,6 +349,28 @@ function formatDate(word) {
   return `${String(day).padStart(2, '0')}-${names[month]}-${year}`;
 }
 
+/** extractFile — copy one file from the volume to a host path. */
+function extractFile(imagePath, name, hostPath) {
+  const { files } = readVolume(imagePath);
+  const { name: n, ext } = parseRt11Name(name);
+  const f = files.find((x) => x.name === n && x.ext === ext);
+  if (!f) {
+    console.error(`❌ ${formatRt11Name(n, ext)} not found.`);
+    process.exit(1);
+  }
+  let data = f.data;
+  // RT-11 text files are CR/LF terminated and padded with ^Z; the raw block
+  // tail after ^Z is filler, so cut it off for a text extraction.
+  if (/^[A-Z0-9]{3}$/.test(ext.trim()) &&
+      ['.MAC', '.PAS', '.TXT', '.CMD', '.LST'].includes('.' + ext.trim())) {
+    const z = data.indexOf(0x1a);
+    if (z >= 0) data = data.subarray(0, z);
+  }
+  fs.mkdirSync(path.dirname(path.resolve(hostPath)), { recursive: true });
+  fs.writeFileSync(hostPath, data);
+  console.log(`  → ${hostPath}  (${data.length} bytes from ${formatRt11Name(n, ext)})`);
+}
+
 function listDir(imagePath) {
   const { volid, files } = readVolume(imagePath);
   console.log(`Volume ${volid || '(none)'} — ${imagePath}`);
@@ -367,42 +389,68 @@ function listDir(imagePath) {
 
 function usage() {
   console.log(`Usage:
-  node mkrt11.js create <image.dsk> [VOLID]
-  node mkrt11.js add    <image.dsk> <file1> [file2 ...]
-  node mkrt11.js dir    <image.dsk>
-  node mkrt11.js delete <image.dsk> <NAME.EXT> [NAME2.EXT ...]
+  node mkrt11.js create  <image.dsk> [VOLID]
+  node mkrt11.js add     <image.dsk> <file1> [file2 ...]
+  node mkrt11.js dir     <image.dsk>
+  node mkrt11.js delete  <image.dsk> <NAME.EXT> [NAME2.EXT ...]
+  node mkrt11.js extract <image.dsk> <NAME.EXT> <host-file>
 
 Examples:
   node mkrt11.js create rk05.dsk
   node mkrt11.js add rk05.dsk SPCINV.SAV README.TXT
   node mkrt11.js dir rk05.dsk
-  node mkrt11.js delete rk05.dsk SPCINV.SAV`);
+  node mkrt11.js delete rk05.dsk SPCINV.SAV
+  node mkrt11.js extract rk05.dsk PASMAC.MAC pasmac.mac`);
 }
 
-const [,, command, ...args] = process.argv;
+/**
+ * The CLI only runs when this file is executed directly: the functions are
+ * also reused from tools/_omsi-pascal.js (--dump), which requires this file.
+ */
+function main(argv) {
+  const [command, ...args] = argv;
 
-if (!command || !args.length) {
-  usage();
-  process.exit(command ? 1 : 0);
-}
-
-switch (command) {
-  case 'create':
-    createImage(args[0], args[1]);
-    break;
-  case 'add':
-    if (args.length < 2) { usage(); process.exit(1); }
-    addFiles(args[0], args.slice(1));
-    break;
-  case 'dir':
-    listDir(args[0]);
-    break;
-  case 'delete':
-    if (args.length < 2) { usage(); process.exit(1); }
-    deleteFiles(args[0], args.slice(1));
-    break;
-  default:
-    console.error(`Unknown command: ${command}`);
+  if (!command || !args.length) {
     usage();
-    process.exit(1);
+    process.exit(command ? 1 : 0);
+  }
+
+  switch (command) {
+    case 'create':
+      createImage(args[0], args[1]);
+      break;
+    case 'add':
+      if (args.length < 2) { usage(); process.exit(1); }
+      addFiles(args[0], args.slice(1));
+      break;
+    case 'dir':
+      listDir(args[0]);
+      break;
+    case 'delete':
+      if (args.length < 2) { usage(); process.exit(1); }
+      deleteFiles(args[0], args.slice(1));
+      break;
+    case 'extract':
+      if (args.length < 3) { usage(); process.exit(1); }
+      extractFile(args[0], args[1], args[2]);
+      break;
+    default:
+      console.error(`Unknown command: ${command}`);
+      usage();
+      process.exit(1);
+  }
 }
+
+if (require.main === module) main(process.argv.slice(2));
+
+module.exports = {
+  readVolume,
+  writeVolume,
+  extractFile,
+  listDir,
+  formatRt11Name,
+  parseRt11Name,
+  BLOCK_SIZE,
+  RK05_BLOCKS,
+  DATA_BLOCKS,
+};
