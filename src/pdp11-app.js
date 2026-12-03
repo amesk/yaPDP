@@ -1008,7 +1008,8 @@ function loadVT52Font() {
 /**
  * initTerminalPage(unit, pageId, canvasId, textareaId, dialect)
  *
- * Build one operator terminal page. The DIALECT ('vt52' | 'vt100') decides
+ * Build one operator terminal page. The DIALECT ('vt52' | 'ie15' | 'vt100')
+ * decides
  * which cabinet artwork and which emulator class the terminal gets; every
  * other step (textarea backing store, canvas CRT, paste routing, keyboard,
  * webfont re-measure, zoom) is identical, so there is a single path rather
@@ -1022,6 +1023,17 @@ var TERMINAL_DIALECTS = {
     initialize: function () { return window.vt52Initialize; },
     get: function () { return window.vt52Get; },
     artwork: 'assets/vt52.svg',
+    rigClass: 'vt52-rig'
+  },
+  // The Soviet 15IE-00-013: the VT52 command set over the KOI-7 N2 character
+  // generator (SO = RUS, SI = LAT). It is a dialect of its own, not a
+  // DECscope with a switch; the cabinet is the DECscope artwork for now (the
+  // rig states its dialect, so its own artwork can drop in without touching
+  // the terminal stack).
+  ie15: {
+    initialize: function () { return window.ie15Initialize; },
+    get: function () { return window.ie15Get; },
+    artwork: 'assets/15ie-00-013.svg',
     rigClass: 'vt52-rig'
   },
   vt100: {
@@ -1350,7 +1362,7 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
 // context so it never clashes with the teletype/printer, the VT52 key
 // click or the bell. Always on — the click is authentic switch hardware
 // behaviour — but the global "mute" flag silences it like every other
-// sound source. The click models a rotary detent switch ("галетник"):
+// sound source. The click models a rotary detent switch (a wafer switch):
 // the spring-loaded indexer snapping through the notch as a cascade of
 // crisp micro-ticks. The POWER LOCK key, the ASR punch buttons and every
 // teletype key use their own mp3 assets (playComputerButton / playButtonPress).
@@ -1397,7 +1409,7 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
       // resuming here keeps the very first click audible too.
       if (audioCtx.state === 'suspended') audioCtx.resume();
       var t0 = audioCtx.currentTime;
-      // Rotary detent ("галетник") ratchet: release from the previous
+      // Rotary detent (wafer switch) ratchet: release from the previous
       // detent, engage the next (loudest), then a settling micro-tick.
       playTick(audioCtx, t0,         0.14, 3800, 2.4, 0.01);
       playTick(audioCtx, t0 + 0.026, 0.20, 3000, 2.2, 0.012);
@@ -1456,13 +1468,13 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
 
 // ==================================================================
 // Audible Model 33 ASR tape-unit sounds: the reader's tape-advance
-// ratchet ("стрёкот") and the punch's solenoid clicks. Synthesized with
+// ratchet chatter and the punch's solenoid clicks. Synthesized with
 // Web Audio on a dedicated context so they never clash with the switch
 // click, the teletype/printer, the VT52 key click or the bell. Always
 // on — the ratchet and the punch clicks are authentic ASR-33 mechanics —
 // but the global "mute" flag silences them like every other sound source.
 //
-// The reader "стрёкот" models the spring-loaded ratchet wheel driving
+// The reader's ratchet chatter models the spring-loaded wheel driving
 // the tape forward: each byte read advances the sprocket holes past the
 // read head, so the sound is a short cascade of crisp micro-ticks at a
 // slightly descending pitch (the mechanical step of the indexer).
@@ -1616,11 +1628,13 @@ function setNavVisible(page, visible) {
 function applyVisibility() {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (!cfg) return;
-  // Both graphical terminals share the vt52-console page (a VT100 is a VT52
-  // superset, and that page holds the cabinet + canvas either dialect uses).
+  // The video terminals share the vt52-console page (a VT100 is a VT52
+  // superset, the 15IE shares the grammar, and that page holds the cabinet +
+  // canvas every video dialect uses).
   setNavVisible('teletype', cfg.consoleType === 'teletype');
   setNavVisible('vt52-console',
-    cfg.consoleType === 'vt52' || cfg.consoleType === 'vt100');
+    cfg.consoleType === 'vt52' || cfg.consoleType === 'ie15' ||
+    cfg.consoleType === 'vt100');
   setNavVisible('vt52', cfg.userTerminals >= 1);
   setNavVisible('vt52-2', cfg.userTerminals >= 2);
   setNavVisible('printer', cfg.printer);
@@ -1725,6 +1739,39 @@ function makeTextModeKeyHandler(term, ta) {
   };
 }
 
+// ---- One advance per cell for the 15IE plain-text terminal ----
+// A <textarea> is laid out glyph by glyph by the browser, so a character the
+// DECscope webfont lacks — the 15IE's Cyrillic — is drawn by a system fallback
+// whose advance is narrower than the terminal's cell (11px against 13.32px).
+// Every mixed-script line was therefore packed leftwards (the TETRIS header
+// rows) while the canvas path anchors each glyph to its own cell (renderText()
+// in src/terminal-core.js). A textarea cannot do that, so the line is set in
+// ONE system monospace face and letter-spaced up to the measured cell width:
+// ASCII and Cyrillic then share the canvas grid, and the 4:3 geometry mirrors
+// the CRT exactly. Scoped to the 15IE rigs: the DECscope and the VT100 keep the
+// authentic bitmap font in text mode.
+function applyVT52TextFontMetrics(t) {
+  var ta = (t && t.textArea) || null;
+  if (!ta || !t.canvas || typeof getComputedStyle !== 'function') return;
+  var rig = (typeof ta.closest === 'function') ? ta.closest('.vt52-rig') : null;
+  var dialect = (rig && rig.dataset) ? rig.dataset.dialect : '';
+  if (dialect !== 'ie15') return;
+  ta.style.fontFamily = 'monospace';
+  var cell = t.canvas.charWidth;
+  var ctx = t.canvas.ctx;
+  if (!ctx || !(cell > 0)) return;
+  // Measure the face the textarea itself resolved to, pad every advance up to
+  // the canvas cell width, then restore the hidden CRT's own font.
+  var cs = getComputedStyle(ta);
+  var saved = ctx.font;
+  ctx.font = cs.fontSize + ' ' + cs.fontFamily;
+  var advance = ctx.measureText('M').width;
+  ctx.font = saved;
+  if (advance > 0) {
+    ta.style.letterSpacing = Math.max(0, cell - advance) + 'px';
+  }
+}
+
 // ---- Mirror the authentic 4:3 canvas geometry onto the text-mode <textarea> ----
 // The textarea keeps its logical 80x24 grid (so monospace text still lays out
 // in 80 columns) and is then squeezed to the 4:3 tube with the same horizontal
@@ -1740,6 +1787,7 @@ function applyVT52TextGeometry(t) {
     t.textArea.style.height = m.logicalH + 'px';
     t.textArea.style.transformOrigin = 'left top';
     t.textArea.style.transform = (m.scaleX < 1) ? 'scaleX(' + m.scaleX + ')' : '';
+    applyVT52TextFontMetrics(t);
   }
   // The tube's BOX is owned by the artwork: .vt52-crt is absolutely positioned
   // on the Screen marker (see css/pdp11.css, .vt52-crt), so writing a px size
@@ -1751,7 +1799,13 @@ function applyVT52TextGeometry(t) {
 // ---- Undo the text-mode geometry when switching back to the canvas CRT ----
 function clearVT52TextGeometry(t) {
   if (!t) return;
-  if (t.textArea) t.textArea.style.transform = '';
+  if (t.textArea) {
+    t.textArea.style.transform = '';
+    // Back to the stylesheet's DECscope font; applyVT52TextFontMetrics() sets
+    // these inline for the 15IE text-mode grid only.
+    t.textArea.style.fontFamily = '';
+    t.textArea.style.letterSpacing = '';
+  }
   // Nothing to undo on the tube: its box comes from the Screen marker and is
   // never written inline (see applyVT52TextGeometry).
 }
@@ -2022,7 +2076,7 @@ function initConfigForm() {
   function selectedTypes() {
     return userTermTypeEls.map(function (el) {
       var v = el ? el.value : 'none';
-      return (v === 'vt52' || v === 'vt100') ? v : 'none';
+      return (v === 'vt52' || v === 'ie15' || v === 'vt100') ? v : 'none';
     });
   }
   /** The number of installed user terminals, derived from the two selects. */
@@ -2311,13 +2365,15 @@ function initConfigForm() {
     var kcField = document.getElementById('config-field-keyClick');
     if (kcField) setFieldDisabled(kcField, !anyVt100);
 
-    // And the mirror image for the DECscope's own switch: reverse video is the
-    // VT52's, so it dims when the machine holds no VT52 at all.
-    var anyVt52 = (radioValue() === 'vt52');
+    // And the mirror image for the DECscope's own switch: reverse video
+    // belongs to the VT52 family (the DECscope and the 15IE-00-013, which
+    // borrows the tube), so it dims when the machine holds none of them.
+    function vt52Family(v) { return v === 'vt52' || v === 'ie15'; }
+    var anyVt52 = vt52Family(radioValue());
     if (!anyVt52) {
       var types52 = presentTypes();     // installed terminals only, as above
       for (var t52 = 0; t52 < types52.length; t52++) {
-        if (types52[t52] === 'vt52') anyVt52 = true;
+        if (vt52Family(types52[t52])) anyVt52 = true;
       }
     }
     var rvField = document.getElementById('config-field-vt52ReverseVideo');
@@ -4242,9 +4298,12 @@ if (window.paperTape && typeof window.paperTape.init === 'function') {
 // Wire the LOCAL/LINE, Tear tape/paper and Save tape operator controls.
 initTtyControls();
 
-// Console terminal: the teletype is already initialized above; a VT52 or a
-// VT100 console takes over tty0 (each has its own cabinet artwork).
-if (__appCfg && (__appCfg.consoleType === 'vt52' || __appCfg.consoleType === 'vt100')) {
+// Console terminal: the teletype is already initialized above; a VT52, a
+// 15IE-00-013 or a VT100 console takes over tty0 (each has its own dialect
+// and, eventually, its own cabinet artwork).
+if (__appCfg && (__appCfg.consoleType === 'vt52' ||
+                 __appCfg.consoleType === 'ie15' ||
+                 __appCfg.consoleType === 'vt100')) {
   initVT52Page(0, 'page-vt52-console', 'vt52-console-screen',
     'console_vt52_textarea', __appCfg.consoleType);
 }

@@ -20,6 +20,8 @@
  *      Fixed / Removed), in that order. Merging a branch folds its entries into
  *      the section that is already there; appending a second `### Added` is how
  *      the block grew nine headings for three streams of work.
+ *   7. The journal is English-only: no Cyrillic (U+0400-U+04FF) characters,
+ *      which belong in the Russian documentation only.
  *
  * Run with:  node tests/changelog-format.test.js
  * Exit code 0 = all checks passed, non-zero = failure.
@@ -147,6 +149,15 @@ function run() {
             "order; '### " + k.kind + "' on line " + k.line + " breaks it");
         lastKind = at;
     }
+
+    // 7. English-only journal: no Cyrillic (U+0400-U+04FF) in CHANGELOG.md.
+    const cyrillicLines = [];
+    lines.forEach((line, i) => {
+        if (/[\u0400-\u04FF]/.test(line)) cyrillicLines.push(i + 1);
+    });
+    assert.strictEqual(cyrillicLines.length, 0,
+        "CHANGELOG.md must stay English: Cyrillic (U+0400-U+04FF) found on line(s) " +
+        cyrillicLines.join(", "));
 
     console.log("All Changelog-format tests passed.");
 }
