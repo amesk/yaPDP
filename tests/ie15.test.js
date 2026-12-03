@@ -219,6 +219,37 @@ function run() {
         assert.strictEqual(rowText(term, 0), "a", "LAT after the reset");
     }
 
+    // ---- snapshot()/restore() keep the KOI-7 register ---------------------
+    {
+        const { term, write } = makeIe15();
+        write(SO + "wa");
+        assert.strictEqual(term.cyrillic, true, "SO sets the register");
+
+        const snap = term.snapshot();
+        assert.strictEqual(snap.cyrillic, true,
+            "snapshot() carries the RUS register");
+
+        // A restore rebuilds a terminal state, so the register must come back.
+        term.reset();
+        assert.strictEqual(term.cyrillic, false, "reset() drops the register");
+        term.restore(snap);
+        assert.strictEqual(term.cyrillic, true,
+            "restore() brings the RUS register back");
+
+        // The restored register is live: the next letter is Cyrillic.
+        term.modes.screen = true;
+        write("c");
+        assert.strictEqual(rowText(term, 0), "\u0412\u0410\u0426",
+            "the RUS register is live after the restore");
+
+        // A snapshot written before the field existed restores to LAT.
+        const legacy = JSON.parse(JSON.stringify(snap));
+        delete legacy.cyrillic;
+        term.restore(legacy);
+        assert.strictEqual(term.cyrillic, false,
+            "a snapshot without the field restores to LAT");
+    }
+
     // ---- REGRESSION: the default DECscope VT52 is untouched -------------
     {
         const { term, write } = makeVt52();

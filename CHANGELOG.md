@@ -181,6 +181,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so the Cyrillic rows line up with the Latin ones while ASCII output and the
   VT52/VT100 terminals are unchanged.
 
+- **A 15IE-00-013 terminal restores in the register it was saved in.** The
+  snapshot carried the screen and the cursor but not the Cyrillic select, so a
+  restored terminal always came back in Latin; the terminal's `snapshot()` and
+  `restore()` now keep and apply the `cyrillic` flag.
+  (`src/dialect/ie15.js`, `tests/ie15.test.js`)
+
 ## [0.4.0] - 2026-10-30
 
 ### Added
