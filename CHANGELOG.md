@@ -93,6 +93,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The 15IE-00-013 no longer enters DEC Special Graphics.** `ESC F` / `ESC G`
+  are recognised and dropped as no-ops, so the tube keeps its KOI-7 N2 character
+  generator: LAT prints `q` as `q` and RUS prints it as the KOI-7 Cyrillic `Я`,
+  never as a DEC line-drawing glyph.
+  (`src/dialect/ie15.js`, `tests/ie15.test.js`)
+
 - **The 15IE-00-013 cabinet is no longer stretched and its picture sits in the
   middle of the drawn glass.** The artwork's page is now the DECscope's
   284.22635 × 219.6577 mm — the same aspect as the 1074.24 × 830.20 rig box — so
