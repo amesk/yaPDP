@@ -17,7 +17,10 @@
  *      vt100) and TERMINAL_DIALECTS points each dialect at its entry;
  *   5. initVT52Page() feeds the dialect's stack to the terminal (fontFamily
  *      option and setFont) and waits for the FAMILY that stack names first,
- *      so a DECscope still loads 'VT52' exactly as before.
+ *      so a DECscope still loads 'DEC VT52' exactly as before;
+ *   6. the text-mode grid needs no IE15-only letter-spacing pad: the 15IE face
+ *      is monospaced with the terminal's own advance, so every dialect goes
+ *      through the same path.
  *
  * Run with:  node tests/ie15-font.test.js
  *
@@ -149,14 +152,14 @@ function run() {
     // --- 3. only the ie15 rig gets the face in text mode ------------------
     {
         const base = ruleBody(css, TEXTAREA_SELECTOR);
-        assert.strictEqual(decl(base, "font-family"), "'VT52', monospace",
-            "the shared text-mode field must keep the authentic VT52 face");
+        assert.strictEqual(decl(base, "font-family"), "'DEC VT52', monospace",
+            "the shared text-mode field must keep the authentic DEC VT52 face");
         const ie15 = ruleBody(css, IE15_TEXTAREA_SELECTOR);
         assert.strictEqual(
             (decl(ie15, "font-family") || "").replace(/\s+/g, " "),
-            "'" + FAMILY + "', 'VT52', monospace",
+            "'" + FAMILY + "', 'DEC VT52', monospace",
             "the 15IE text-mode field must set the 15IE face first and keep " +
-            "the VT52 face as its fallback");
+            "the DEC VT52 face as its fallback");
     }
 
     // --- 4. the font map owns the faces, the dialect table reads it -------
@@ -164,10 +167,10 @@ function run() {
         const stacks = fontStackMap(app);
         assert.deepStrictEqual(Object.keys(stacks).sort(), ["ie15", "vt100", "vt52"],
             "TERMINAL_FONT_STACKS must carry exactly the vt52, vt100 and ie15 stacks");
-        assert.strictEqual(stacks.ie15, "'" + FAMILY + "', 'VT52', monospace",
-            "TERMINAL_FONT_STACKS.ie15 must be the 15IE face over the VT52 fallback");
-        assert.strictEqual(stacks.vt52, "'VT52', monospace",
-            "TERMINAL_FONT_STACKS.vt52 must keep the authentic VT52 stack");
+        assert.strictEqual(stacks.ie15, "'" + FAMILY + "', 'DEC VT52', monospace",
+            "TERMINAL_FONT_STACKS.ie15 must be the 15IE face over the DEC VT52 fallback");
+        assert.strictEqual(stacks.vt52, "'DEC VT52', monospace",
+            "TERMINAL_FONT_STACKS.vt52 must keep the authentic DEC VT52 stack");
         assert.strictEqual(stacks.vt100, "'DEC VT100', monospace",
             "TERMINAL_FONT_STACKS.vt100 must keep the DEC VT100 stack");
         assert.strictEqual(
@@ -209,20 +212,23 @@ function run() {
         // The family extraction is a pure helper: exercise the production code.
         const fn = vm.runInNewContext(functionSource(app, "fontStackFamily") +
             "; fontStackFamily;");
-        assert.strictEqual(fn("'" + FAMILY + "', 'VT52', monospace"), FAMILY,
+        assert.strictEqual(fn("'" + FAMILY + "', 'DEC VT52', monospace"), FAMILY,
             "fontStackFamily() must return the 15IE family from the 15IE stack");
-        assert.strictEqual(fn("'VT52', monospace"), "VT52",
-            "fontStackFamily() must keep returning 'VT52' for the DECscope");
+        assert.strictEqual(fn("'DEC VT52', monospace"), "DEC VT52",
+            "fontStackFamily() must keep returning 'DEC VT52' for the DECscope");
     }
 
-    // --- 6. the text-mode metrics measure the 15IE face -------------------
+    // --- 6. no IE15-only letter-spacing / font override in text mode ------
     {
-        const metrics = functionSource(app, "applyVT52TextFontMetrics");
-        assert.ok(/ta\.style\.fontFamily = TERMINAL_FONT_STACKS\.ie15;/.test(metrics),
-            "applyVT52TextFontMetrics() must set the 15IE stack, not 'monospace'");
-        assert.ok(/ta\.style\.letterSpacing =/.test(metrics),
-            "the letter-spacing pad must stay: a fallback face may still be " +
-            "narrower than the terminal cell");
+        // The 15IE face carries a correct monospaced advance for every glyph
+        // the terminal prints (Cyrillic and U+2588 included), so the old
+        // IE15-specific letter-spacing pad and forced font-family are gone:
+        // ie15, vt52 and vt100 all go through the same text-mode path.
+        assert.strictEqual(app.indexOf("applyVT52TextFontMetrics"), -1,
+            "applyVT52TextFontMetrics() must be gone — the IE15 text-mode " +
+            "letter-spacing/fontFamily workaround was removed");
+        assert.ok(!/style\.letterSpacing/.test(app),
+            "src/pdp11-app.js must not set an inline letter-spacing pad anywhere");
     }
 
     console.log("ie15-font: all checks passed");

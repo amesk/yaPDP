@@ -51,7 +51,7 @@ export function Hero({ lang, onLaunchOnline, onOpenManual }: HeroProps) {
             <span
               className="rounded border border-[#c8a860] bg-[#1c1814]/90 px-4 py-2 text-sm sm:text-base tracking-[1px] whitespace-nowrap shadow-[0_4px_20px_rgba(0,0,0,0.7)] text-[#ffd27f]"
               style={{
-                fontFamily: "'VT52', monospace",
+                fontFamily: "'DEC VT52', monospace",
                 textShadow: '0 0 8px rgba(255,210,127,0.8), 0 0 20px rgba(200,168,96,0.5)',
               }}
             >
