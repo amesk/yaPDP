@@ -110,6 +110,26 @@
             super.reset();
             this.cyrillic = false;
         }
+
+        /**
+         * snapshot() — carry the KOI-7 register with the inherited state.
+         *
+         * The engine's snapshot() knows only the dialect-independent fields,
+         * so the register is added here as one extra key. Old snapshots have
+         * no `cyrillic` key; restore() then falls back to LAT, the same
+         * condition reset() establishes.
+         */
+        snapshot() {
+            const state = super.snapshot();
+            state.cyrillic = this.cyrillic;
+            return state;
+        }
+
+        /** restore(state) — put the KOI-7 register back with the rest. */
+        restore(state) {
+            super.restore(state);
+            this.cyrillic = !!(state && state.cyrillic === true);
+        }
     }
 
     // Publish the class so tooling and tests can name it, exactly like the
