@@ -357,7 +357,7 @@
         Console
       </div>
       <div class="nav-btn hidden" data-page="vt52-console"
-        title="Operator console — DECscope VT52 (TT0:). Green lamp (top right) blinks while the console outputs.">
+        title="Operator console — VT52, 15IE-00-013 or VT100 (TT0:). Green lamp (top right) blinks while the console outputs.">
         <span class="nav-icon"><svg class="nav-icon-svg" aria-hidden="true" focusable="false">
             <use href="#icon-crt" />
           </svg></span>
@@ -365,7 +365,7 @@
         Console
       </div>
       <div class="nav-btn hidden" data-page="vt52"
-        title="User terminal — VT52 (TTY 1). Green lamp (top right) blinks while the terminal outputs.">
+        title="User terminal — VT52, 15IE-00-013 or VT100 (TTY 1). Green lamp (top right) blinks while the terminal outputs.">
         <span class="nav-icon"><svg class="nav-icon-svg" aria-hidden="true" focusable="false">
             <use href="#icon-crt" />
           </svg></span>
@@ -373,7 +373,7 @@
         TTY 1
       </div>
       <div class="nav-btn hidden" data-page="vt52-2"
-        title="User terminal — VT52 (TTY 2). Green lamp (top right) blinks while the terminal outputs.">
+        title="User terminal — VT52, 15IE-00-013 or VT100 (TTY 2). Green lamp (top right) blinks while the terminal outputs.">
         <span class="nav-icon"><svg class="nav-icon-svg" aria-hidden="true" focusable="false">
             <use href="#icon-crt" />
           </svg></span>
@@ -1265,7 +1265,8 @@
               <div class="config-control">
                 <select id="config-consoleType">
                   <option value="teletype">Teletype (Model 33 ASR)</option>
-                  <option value="vt52">VT52 (TT0:)</option>
+                  <option value="vt52">VT52 (DECscope, TT0:)</option>
+                  <option value="ie15">15IE-00-013 (Elektronika, TT0:)</option>
                   <option value="vt100">VT100 (TT0:)</option>
                 </select>
                 <span class="config-hint">The machine's operator console. Switching it rewires tty0,
@@ -1336,6 +1337,7 @@
                   <select id="config-userTerminalType0">
                     <option value="none">None</option>
                     <option value="vt52">VT52</option>
+                    <option value="ie15">15IE-00-013</option>
                     <option value="vt100">VT100</option>
                   </select>
                 </label>
@@ -1343,6 +1345,7 @@
                   <select id="config-userTerminalType1">
                     <option value="none">None</option>
                     <option value="vt52">VT52</option>
+                    <option value="ie15">15IE-00-013</option>
                     <option value="vt100">VT100</option>
                   </select>
                 </label>
@@ -2316,6 +2319,9 @@ Hello world
   <script src='src/vt52.js'></script>
   <!-- The VT100 dialect extends the VT52 dialect, so it must load last. -->
   <script src='src/dialect/vt100.js'></script>
+  <!-- The 15IE-00-013 is the VT52 grammar with the KOI-7 N2 generator; it
+       extends the VT52 dialect and only replaces the character translation. -->
+  <script src='src/dialect/ie15.js'></script>
   <script src='src/last-boot.js'></script>
   <script src='src/viewer-config.js'></script>
   <script src='src/config-apply.js'></script>

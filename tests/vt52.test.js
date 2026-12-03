@@ -659,6 +659,34 @@ function run() {
             "ANSI underline still draws the underline bar");
     }
 
+    // ---- Non-ASCII glyphs stay on the character grid -----------------------
+    // The terminal webfont carries ASCII only: Cyrillic (the 15IE's register)
+    // and U+2588 come from a system fallback whose advance is narrower than the
+    // measured cell. Drawing such a run in one fillText() call therefore packed
+    // the letters leftwards, and the 15IE header rows drifted away from the
+    // ASCII rows below them. Every glyph must be anchored to its own cell
+    // column; pure-ASCII runs keep the single-call fast path.
+    {
+        const { term, calls } = makeCanvasTerminal();
+
+        term.renderText(2, 3, 0, "\u041F\u041E\u041B\u041D\u042B\u0425");
+        assert.strictEqual(calls.fillText.length, 6,
+            "each fallback glyph is drawn on its own");
+        for (let i = 0; i < calls.fillText.length; i++) {
+            assert.strictEqual(calls.fillText[i].s, "\u041F\u041E\u041B\u041D\u042B\u0425"[i],
+                "glyph order preserved");
+            assert.strictEqual(calls.fillText[i].x, term.cellX(3 + i),
+                "glyph " + i + " anchored to its own cell column");
+        }
+
+        calls.fillText.length = 0;
+        term.renderText(2, 3, 0, "ABC");
+        assert.strictEqual(calls.fillText.length, 1,
+            "pure ASCII keeps the single fillText fast path");
+        assert.strictEqual(calls.fillText[0].x, term.cellX(3),
+            "ASCII run still starts at its first cell");
+    }
+
     // ---- Authentic 4:3 tube geometry (CRT_ASPECT) --------------------------
     // A DEC VT52 drew its 80x24 grid on a 4:3 CRT. resizeCanvas() must size the
     // canvas to 4:3 (width = height * 4/3) and store a horizontal squeeze

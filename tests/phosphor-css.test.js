@@ -102,6 +102,30 @@ function run() {
       sel + ".reverse-video must swap fg/bg");
   }
 
+  // --- 2b. the 15IE-00-013's tube is green, and only green --------------
+  // The Soviet terminal borrows the DECscope artwork, so before this it lit
+  // exactly like a VT52. The canvas glyphs and the stylesheet must be pinned
+  // together: the dialect's powerOnState picks p1 for the canvas, the rule
+  // scoped to the ie15 rig paints the glass plate and the plain-text field.
+  // A VT52 or VT100 rig must NOT match that selector.
+  const ie15Sel = '.vt52-rig[data-dialect="ie15"]';
+  const ie15 = ruleBody(css, ie15Sel);
+  assert.strictEqual((decl(ie15, "--vt52-fg") || "").toLowerCase(), pal.p1.fg.toLowerCase(),
+    ie15Sel + " --vt52-fg must be the p1 green — the 15IE is a green tube");
+  assert.strictEqual((decl(ie15, "--vt52-bg") || "").toLowerCase(), pal.p1.bg.toLowerCase(),
+    ie15Sel + " --vt52-bg must be the p1 background");
+  // Reverse video swaps the LIVE pair; the generic rule would turn it grey.
+  const ie15Rev = ruleBody(css, ie15Sel + ".reverse-video");
+  assert.strictEqual((decl(ie15Rev, "--vt52-bg") || "").toLowerCase(), pal.p1.fg.toLowerCase(),
+    ie15Sel + ".reverse-video must swap the green pair");
+  assert.strictEqual((decl(ie15Rev, "--vt52-fg") || "").toLowerCase(), pal.p1.bg.toLowerCase(),
+    ie15Sel + ".reverse-video must swap the green pair");
+  // The canvas half of the same contract: without the pin the glyphs stay P4.
+  const ie15js = read(path.join(ROOT, "src", "dialect", "ie15.js"));
+  assert.ok(/powerOnState\s*\(\s*\)\s*\{[\s\S]{0,160}?phosphor:\s*"p1"/.test(ie15js),
+    "src/dialect/ie15.js must pin p1 in powerOnState, or the canvas glyphs " +
+    "stay P4 white while the stylesheet goes green");
+
   // --- 3. no halo on either surface --------------------------------------
   // The canvas paints an OPAQUE background, so a drop-shadow() on it can only
   // outline the whole rectangle — it showed as a thin bright stripe along the

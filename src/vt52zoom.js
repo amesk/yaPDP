@@ -151,8 +151,12 @@ var Vt52Zoom = (function () {
         var on = document.body.classList.contains("vt52-reverse-video");
         var rigs = document.querySelectorAll(".vt52-rig");
         for (var i = 0; i < rigs.length; i++) {
-            // Only the DECscope's rigs take the switch.
-            if (rigs[i].dataset && rigs[i].dataset.artwork) continue;
+            // Only the VT52-family rigs take the switch. Keyed off the rig's
+            // stated dialect rather than "has a non-VT52 artwork": the
+            // 15IE-00-013 is a VT52-class tube (it borrows the DECscope
+            // artwork for now) and must keep the switch, while the VT100 is
+            // the only terminal that has none.
+            if (rigs[i].dataset && rigs[i].dataset.dialect === "vt100") continue;
             rigs[i].classList.toggle("reverse-video", on);
         }
     }

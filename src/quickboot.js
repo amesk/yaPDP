@@ -129,9 +129,10 @@ var QuickBoot = (function () {
     // Which console page hosts the operator console for the given config.
     function consolePageFor(cfg) {
         var t = cfg && cfg.consoleType;
-        // Both graphical terminals share the vt52-console page; the teletype has
-        // its own.
-        return (t === "vt52" || t === "vt100") ? "vt52-console" : "teletype";
+        // The three video terminals share the vt52-console page; the teletype
+        // has its own.
+        return (t === "vt52" || t === "ie15" || t === "vt100")
+            ? "vt52-console" : "teletype";
     }
 
     // Delay between typed steps; the authentic 110-baud teletype is slow, so
@@ -215,6 +216,7 @@ var QuickBoot = (function () {
         var merged = mergeHardware(cfg, profile);
         var parts = [];
         if (merged.consoleType === "vt100") parts.push("VT100 console");
+        else if (merged.consoleType === "ie15") parts.push("15IE-00-013 console");
         else if (merged.consoleType === "vt52") parts.push("VT52 console");
         else parts.push("teletype console");
         parts.push(merged.printer ? "LP11 printer" : "no printer");
