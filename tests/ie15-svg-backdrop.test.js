@@ -122,7 +122,12 @@ function run() {
   }
 
   // --- The drawing layers the cabinet is built from ------------------------
-  for (const layer of ["Hull", "Bezel", "Glass", "Keyboard", "Leg"]) {
+  // The 15IE artwork names the parts it shares with the DECscope cabinet with
+  // an "IE" prefix (IE Hull, IE Monitor, IE Monitor Stand) so the two files can
+  // be opened side by side in one Inkscape session without label collisions;
+  // the structural ROLES are still the ones this list pins — case shell, bezel,
+  // glass plate, keyboard and the support the cabinet stands on.
+  for (const layer of ["IE Hull", "Bezel", "Glass", "Keyboard", "IE Monitor Stand"]) {
     assert.ok(new RegExp('inkscape:label="' + layer + '"').test(svg),
       'the artwork must keep its "' + layer + '" layer');
   }
