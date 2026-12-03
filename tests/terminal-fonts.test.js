@@ -10,11 +10,11 @@
  * pins them together:
  *
  *   1. both assets exist and are real WOFF2 containers;
- *   2. css/pdp11.css declares @font-face 'VT52' over DEC-VT52.woff2 (the old
- *      vt52.otf is no longer referenced);
+ *   2. css/pdp11.css declares @font-face 'DEC VT52' over DEC-VT52.woff2 (the
+ *      legacy vt52.otf was removed from the tree);
  *   3. css/pdp11.css declares @font-face 'DEC VT100' over DEC-VT100.woff2;
- *   4. the shared text-mode field keeps 'VT52', and only the vt100 rig gets
- *      the DEC VT100 face through its scoped rule;
+ *   4. the shared text-mode field keeps 'DEC VT52', and only the vt100 rig
+ *      gets the DEC VT100 face through its scoped rule;
  *   5. TERMINAL_FONT_STACKS gives vt52, vt100 and ie15 their own stacks and
  *      TERMINAL_DIALECTS points each dialect at its entry;
  *   6. fontStackFamily() extracts 'DEC VT100' so loadTerminalFont() waits for
@@ -37,7 +37,7 @@ const APP_PATH = path.join(ROOT, "src", "pdp11-app.js");
 
 const VT52_ASSET = "DEC-VT52.woff2";
 const VT100_ASSET = "DEC-VT100.woff2";
-const VT52_FAMILY = "VT52";
+const VT52_FAMILY = "DEC VT52";
 const VT100_FAMILY = "DEC VT100";
 
 const TEXTAREA_SELECTOR = ".vt52-crt textarea.vt52-textarea";
@@ -145,14 +145,14 @@ function run() {
     const css = read(CSS_PATH);
     const app = read(APP_PATH);
 
-    // --- 2. 'VT52' @font-face points at DEC-VT52.woff2 ---------------------
+    // --- 2. 'DEC VT52' @font-face points at DEC-VT52.woff2 -----------------
     {
         const face = fontFace(css, VT52_FAMILY);
         assert.ok(
             /src:\s*url\('\.\.\/assets\/fonts\/DEC-VT52\.woff2'\)\s*format\('woff2'\)/.test(face),
-            "@font-face 'VT52' must load ../assets/fonts/DEC-VT52.woff2 as woff2");
+            "@font-face 'DEC VT52' must load ../assets/fonts/DEC-VT52.woff2 as woff2");
         assert.ok(!/vt52\.otf/.test(face),
-            "@font-face 'VT52' must no longer reference the legacy vt52.otf");
+            "@font-face 'DEC VT52' must not reference the removed legacy vt52.otf");
         assert.ok(/font-display:\s*swap/.test(face),
             "the VT52 face must swap in after the fallback (fonts never block the page)");
     }
@@ -170,8 +170,8 @@ function run() {
     // --- 4. text mode: shared VT52 rule + scoped vt100 override -----------
     {
         const base = ruleBody(css, TEXTAREA_SELECTOR);
-        assert.strictEqual(decl(base, "font-family"), "'VT52', monospace",
-            "the shared text-mode field must keep the authentic VT52 face");
+        assert.strictEqual(decl(base, "font-family"), "'DEC VT52', monospace",
+            "the shared text-mode field must keep the authentic DEC VT52 face");
 
         const vt100 = ruleBody(css, VT100_TEXTAREA_SELECTOR);
         assert.strictEqual(
@@ -222,7 +222,7 @@ function run() {
         assert.strictEqual(fn("'" + VT100_FAMILY + "', monospace"), VT100_FAMILY,
             "fontStackFamily() must return the DEC VT100 family from the VT100 stack");
         assert.strictEqual(fn("'" + VT52_FAMILY + "', monospace"), VT52_FAMILY,
-            "fontStackFamily() must keep returning 'VT52' for the DECscope");
+            "fontStackFamily() must keep returning 'DEC VT52' for the DECscope");
 
         assert.ok(/loadTerminalFont\(fontStackFamily\(fontStack\)\)/.test(app),
             "initVT52Page() must wait for the family the dialect's stack names");

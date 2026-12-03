@@ -15,7 +15,7 @@
  *   - the Model 33 artwork marker pass   (installTtyArtLayer, pdp11-app.js)
  *   - the terminal artwork marker pass   (vt52LoadArtwork, terminal-core.js)
  *   - the first-screen webfonts          (Courier Prime, VT323, Kalam,
- *                                         Michroma, VT52)
+ *                                         Michroma, DEC VT52)
  *   - media/manifest.json
  *
  * NOT boot-critical, and deliberately not awaited: sounds, the room photo,
@@ -46,7 +46,7 @@ var LoadingGate = (function () {
         "400 20px 'Kalam'",
         "700 20px 'Kalam'",
         "400 20px 'Michroma'",
-        "400 20px 'VT52'"
+        "400 20px 'DEC VT52'"
     ];
 
     // Stage id -> human label shown in the overlay (no percentages: #77 asked
