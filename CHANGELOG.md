@@ -70,6 +70,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type is also reachable from a URL (`consoleType` / `userTerminalTypes =
   "ie15"`). Teletype, VT52 and VT100 remain the defaults and behave as before.
 
+- **All three video terminals render with their own character generators.** The
+  VT52/DECscope, the VT100 and the 15IE-00-013 no longer share a single face:
+  each dialect draws its canvas and its text mode with the original DEC and
+  Elektronika glyphs and cell grids — `DEC-VT52`, `DEC VT100` and `Elektronika
+  15IE-00-013` — with the VT100 face scoped to `[data-dialect="vt100"]` text
+  mode. (`assets/fonts/DEC-VT52.woff2`, `assets/fonts/DEC-VT100.woff2`,
+  `assets/fonts/Elektronika-15IE-00-013.woff2`, `css/pdp11.css`,
+  `src/pdp11-app.js`, `tests/terminal-fonts.test.js`, `tests/ie15-font.test.js`)
+
 ### Changed
 
 - **The quick-boot picker opens on the Scenario tab when the build ships
