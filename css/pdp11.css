@@ -10,14 +10,43 @@
     --ledOffColor: #0e0500;
 }
 
-/* ===== Authentic VT52 display font (fritzm/vt52) =====
+/* ===== Authentic VT52 display font (DECscope character generator) =====
    Declared globally so every VT52 rendering path uses the same bitmap-style
    glyphs: the canvas CRT (ctx.font in src/vt52.js) and the text-mode
    <textarea> (CSS font-family). 'monospace' stays the fallback until the
-   webfont has finished loading (see loadVT52Font in src/pdp11-app.js). */
+   webfont has finished loading (see loadTerminalFont in src/pdp11-app.js).
+   The glyphs come from assets/fonts/DEC-VT52.woff2 (the old vt52.otf is
+   kept on disk but no longer referenced). */
 @font-face {
     font-family: 'VT52';
-    src: url('../assets/fonts/vt52.otf') format('opentype');
+    src: url('../assets/fonts/DEC-VT52.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* ===== Authentic VT100 display font =====
+   The VT100's own character generator (assets/fonts/DEC-VT100.woff2). The
+   vt100 dialect renders through this family in canvas and text mode; the
+   VT52 bits stay untouched for the DECscope rigs. The family name must
+   match TERMINAL_FONT_STACKS.vt100 in src/pdp11-app.js. */
+@font-face {
+    font-family: 'DEC VT100';
+    src: url('../assets/fonts/DEC-VT100.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* ===== 15IE-00-013 display font (Elektronika 15IE-00-013) =====
+   The Soviet terminal's own character generator: unlike the DECscope face it
+   carries the Cyrillic register (KOI-7 N2) and the filled cell (U+2588) the
+   15IE games draw their pieces with. Declared for the ie15 rigs only; the
+   VT52/VT100 rigs keep the bitmap face above. The family name must match
+   TERMINAL_FONT_STACKS.ie15 in src/pdp11-app.js. */
+@font-face {
+    font-family: 'Elektronika 15IE-00-013';
+    src: url('../assets/fonts/Elektronika-15IE-00-013.woff2') format('woff2');
     font-weight: normal;
     font-style: normal;
     font-display: swap;
@@ -3629,6 +3658,20 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
     /* text mode replaces the canvas: keep it out of the glass's own shading */
     position: relative;
     z-index: 1;
+}
+
+/* The 15IE-00-013 text-mode field sets the terminal's own font first: it has
+   the Cyrillic register and the filled cell (U+2588) the DECscope face lacks.
+   The VT52 face stays as a fallback for the glyphs the 15IE font misses. The
+   DECscope field keeps the authentic bitmap face from the rule above. */
+.vt52-rig[data-dialect="ie15"] .vt52-crt textarea.vt52-textarea {
+    font-family: 'Elektronika 15IE-00-013', 'VT52', monospace;
+}
+
+/* The VT100 text-mode field uses the VT100 character generator; the generic
+   rule above stays on the DECscope face, which the vt52 rig keeps. */
+.vt52-rig[data-dialect="vt100"] .vt52-crt textarea.vt52-textarea {
+    font-family: 'DEC VT100', monospace;
 }
 
 /* Visual bell flash for the plain text-mode terminal (vt52TextMode): a
