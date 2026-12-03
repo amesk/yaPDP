@@ -1352,9 +1352,11 @@ function dl11(vt52Unit, deviceVector) {
                             // user terminals (1+) always use VT52.
                             if (unit === 0) {
                                 var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-                                // Both graphical consoles take the byte through
-                                // their own writer; a teletype prints it instead.
+                                // Every video console (DECscope VT52,
+                                // 15IE-00-013, VT100) takes the byte through
+                                // its own writer; a teletype prints it instead.
                                 if (cfg && (cfg.consoleType === 'vt52' ||
+                                            cfg.consoleType === 'ie15' ||
                                             cfg.consoleType === 'vt100')) {
                                     vt52Write(0, xbuf);
                                 } else if (typeof g60ConsoleWrite !== 'undefined') {

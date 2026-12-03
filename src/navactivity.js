@@ -23,10 +23,12 @@ var NavActivity = (function () {
     // page -> auto-off timer handle, so continuous output keeps re-arming it.
     var timers = {};
 
-    // Pure mapping: a DL11 console unit (tty0) is a teletype, a VT52 DECscope
-    // or a VT100; the two graphical terminals share one sidebar button.
+    // Pure mapping: a DL11 console unit (tty0) is a teletype or one of the
+    // video terminals (VT52 DECscope, 15IE-00-013, VT100); the video
+    // terminals share one sidebar button.
     function pageForConsole(consoleType) {
-        return (consoleType === "vt52" || consoleType === "vt100")
+        return (consoleType === "vt52" || consoleType === "ie15" ||
+                consoleType === "vt100")
             ? "vt52-console" : "teletype";
     }
 

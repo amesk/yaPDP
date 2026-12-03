@@ -3,14 +3,18 @@
  *
  * Single source of truth for the configurable system parameters:
  *   - consoleType:   terminal attached to the operator console (tty0),
- *                    'teletype' (Model 33 ASR), 'vt52' (DECscope) or
- *                    'vt100' (the 1978 ANSI terminal; supersets the VT52).
+ *                    'teletype' (Model 33 ASR), 'vt52' (DECscope), 'ie15'
+ *                    (15IE-00-013: VT52 grammar with the KOI-7 N2 Cyrillic
+ *                    character generator) or 'vt100' (the 1978 ANSI terminal;
+ *                    supersets the VT52). A terminal TYPE, not a charset
+ *                    flag: each of the three video terminals is its own
+ *                    dialect, so a bench with a 15IE on it says so.
  *   - userTerminals: number of additional user terminals (0-2).
  *                    When a terminal is added, a matching sidebar page is shown.
  *   - userTerminalTypes: per-terminal dialect of the user terminals, in the
- *                    same order as the sidebar pages (TT1, TT2): 'vt52' or
- *                    'vt100'. Kept as an array like vt52Zoom, so each
- *                    terminal keeps its own type between runs.
+ *                    same order as the sidebar pages (TT1, TT2): 'vt52',
+ *                    'ie15' or 'vt100'. Kept as an array like vt52Zoom, so
+ *                    each terminal keeps its own type between runs.
  *   - printer:       whether an LP11 line printer is present (own page, an
  *                    animated G60 printer without a keyboard).
  *   - vt11:          whether a VT11 vector-graphics display is present (own
@@ -86,7 +90,7 @@ var Config = (function () {
     var STORAGE_KEY = "yapdp.config.v1";
 
     var DEFAULTS = Object.freeze({
-        consoleType: "teletype", // 'teletype' | 'vt52' | 'vt100'
+        consoleType: "teletype", // 'teletype' | 'vt52' | 'ie15' | 'vt100'
         userTerminals: 0,        // 0 | 1 | 2
         // Per-terminal dialect of the user terminals, in sidebar-page order
         // (TT1, TT2). An array like vt52Zoom, so each terminal remembers its own
@@ -137,9 +141,11 @@ var Config = (function () {
         return out;
     }
 
-    // Terminal dialects a user terminal may be built as. 'vt52' is the
-    // historical DECscope; 'vt100' is the ANSI terminal (a superset of it).
-    var TERMINAL_TYPES = Object.freeze(["vt52", "vt100"]);
+    // Terminal dialects a terminal may be built as. 'vt52' is the historical
+    // DECscope, 'ie15' the Soviet 15IE-00-013 (VT52 command set, KOI-7 N2
+    // character generator — hence its own type, not a DECscope with a switch)
+    // and 'vt100' the ANSI terminal (a superset of the VT52).
+    var TERMINAL_TYPES = Object.freeze(["vt52", "ie15", "vt100"]);
 
     // The tubes the phosphor option offers — the only values the config keeps.
     // p4 white is the 1978 tube, p1 green the late-1970s/1980s one, p3 amber
@@ -206,7 +212,7 @@ var Config = (function () {
     function validate(raw) {
         var o = (raw && typeof raw === "object") ? raw : {};
         return {
-            // Any of the three legal terminals; anything else is the teletype.
+            // Any of the legal terminals; anything else is the teletype.
             consoleType: TERMINAL_TYPES.indexOf(o.consoleType) !== -1
                 ? o.consoleType
                 : DEFAULTS.consoleType,

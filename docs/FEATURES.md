@@ -388,7 +388,7 @@ feed/tear, VT52 key clicks, the bell and the mechanical click of every
 switch, button and teletype key — like a checkbox; its state is persisted
 with the rest of the configuration.
 The Model 33 ASR tape unit is audible too, synthesized with Web Audio like the
-switch clicks: the reader rattles (a ratchet "стрёкот") for every byte it
+switch clicks: the reader rattles (a mechanical ratchet chatter) for every byte it
 reads off the tape, the punch clicks crisply when its solenoids fire a data
 byte, and punching an empty byte (NUL — only the feed hole) gives the same
 quiet ratchet with no solenoid strike.

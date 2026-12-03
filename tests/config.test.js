@@ -7,7 +7,7 @@
  * round-trip, reset() and the in-memory snapshot used by iopage.js.
  *
  * The config covers the CONFIG page settings:
- *   consoleType (teletype/vt52), userTerminals (0-2), printer (bool),
+ *   consoleType (teletype/vt52/ie15/vt100), userTerminals (0-2), printer (bool),
  *   vt11 (bool, VT11 graphics display), printWidth (72/80, Model 33 ASR
  *   teletype), printerWidth (72/80/100/132, LP11),
  *   teletypeSpeed (authentic/fast),
@@ -105,9 +105,17 @@ function run() {
         assert.deepStrictEqual(plain(C.validate({})), plain(C.DEFAULTS),
             "{} -> defaults");
 
-        // consoleType only teletype|vt52.
+        // consoleType: teletype, vt52 (DECscope), ie15 (15IE-00-013) or vt100.
         assert.strictEqual(C.validate({ consoleType: "vt52" }).consoleType, "vt52");
+        assert.strictEqual(C.validate({ consoleType: "ie15" }).consoleType, "ie15");
+        assert.strictEqual(C.validate({ consoleType: "vt100" }).consoleType, "vt100");
         assert.strictEqual(C.validate({ consoleType: "garbage" }).consoleType, "teletype");
+        // userTerminalTypes accepts the same three video dialects; anything
+        // else per slot falls back to the DECscope.
+        assert.deepStrictEqual(
+            plain(C.validate({ userTerminalTypes: ["ie15", "garbage"] }).userTerminalTypes),
+            ["ie15", "vt52"],
+            "ie15 user terminal survives, garbage falls back to vt52");
 
         // userTerminals clamped to 0..2.
         assert.strictEqual(C.validate({ userTerminals: 2 }).userTerminals, 2);

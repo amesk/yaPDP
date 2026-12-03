@@ -3258,6 +3258,26 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
     --vt52-fg: #1a1000;
 }
 
+/* The 15IE-00-013's tube is GREEN and only green. The Soviet terminal was
+   built with a green-phosphor CRT, so it must not light up like the DECscope
+   it borrows the artwork from. The dialect pins p1 for the CANVAS
+   (powerOnState in src/dialect/ie15.js); this rule keeps the artwork's glass
+   plate, the tube surround and the plain-text field on the same pair, or the
+   green picture would sit inside a P4-grey frame with a visible seam.
+   Scoped to the ie15 rig: the VT52 keeps its P4 white and the VT100 keeps the
+   operator's choice, so the selector names the one dialect it belongs to. */
+.vt52-rig[data-dialect="ie15"] {
+    --vt52-bg: #0a1a0a;
+    --vt52-fg: #2bd62b;
+}
+
+/* Reverse video swaps the LIVE pair on every DECscope-class rig, so the green
+   tube has to restate it — the generic rule above would turn it grey. */
+.vt52-rig[data-dialect="ie15"].reverse-video {
+    --vt52-bg: #2bd62b;
+    --vt52-fg: #0a1a0a;
+}
+
 /* The glass plate itself is part of the artwork, so it cannot be recoloured
    from CSS: two paths are authored instead — "Glass" (dark) and
    "GlassInverted" (light) — with identical geometry, and the mode picks one.
@@ -3346,6 +3366,35 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
     top: 94.98px;
     width: 475.08px;
     height: 364.95px;
+}
+
+/* The 15IE-00-013 carries its OWN cabinet (assets/15ie-00-013.svg). Its page is
+   now the DECscope's 284.22635 x 219.6577 mm page — the SAME aspect as the
+   1074.24 x 830.20 rig box — so both axes scale identically (1074.24 /
+   284.22635 = 3.779523 across, 830.20 / 219.6577 = 3.779517 down) and the
+   cabinet is no longer stretched horizontally. (It was: the page had been
+   resized to the drawing, 205.32053 x 219.25729, which made the two axes
+   differ by 1.382 and squashed the whole cabinet sideways inside the rig.)
+   The drawing is centred in the wider page, so the drawing layers carry
+   matrix(1.001826,0,0,1.001826,...) transforms instead of plain translates;
+   the Markers layer keeps its translate() because the arithmetic below reads
+   it. Screen marker: 79.847631 x 59.885723 units at (47.887684, -86.347007)
+   inside a Markers layer translated to (35.753735, 115.668979) — authored
+   exactly 4:3 and centred on the Glass plate, so the tube fills the marker
+   instead of being the largest 4:3 box inside a wider one.
+   These four numbers are pre-multiplied px — the same arithmetic the base rule
+   does for the DECscope: (marker + layer translate) * 3.7795 px per unit, i.e.
+   83.641419 across and 29.321972 down. A calc() over the marker variables
+   resolves to 0 until the artwork fetch lands (see .vt52-crt above), so they
+   must be recomputed HERE whenever the marker or the page size moves in
+   Inkscape. tests/ie15-svg-backdrop.test.js recomputes them from the artwork
+   and fails the moment they drift; it also warns when the page aspect stops
+   matching the rig box, because that stretches the cabinet again. */
+.vt52-rig[data-dialect="ie15"]:not(.vt52-zoomed) .vt52-crt {
+    left: 316.12px;
+    top: 110.82px;
+    width: 301.79px;
+    height: 226.34px;
 }
 
 

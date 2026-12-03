@@ -654,11 +654,13 @@ function examineDeposit(data) {
     }
   }
 
-  // The operator console page for the given config (VT52 and VT100 share the
-  // graphical page; the teletype has its own).
+  // The operator console page for the given config (the three video terminals
+  // — VT52, 15IE-00-013 and VT100 — share the graphical page; the teletype has
+  // its own).
   function consolePageFor(cfg) {
     var t = cfg && cfg.consoleType;
-    return (t === 'vt52' || t === 'vt100') ? 'vt52-console' : 'teletype';
+    return (t === 'vt52' || t === 'ie15' || t === 'vt100')
+      ? 'vt52-console' : 'teletype';
   }
 
   // A Reboot / Bootstrap now! parked across the configuration-rollback reload

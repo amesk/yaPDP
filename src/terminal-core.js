@@ -209,6 +209,19 @@
                 keypad: false    // Application keypad mode
             };
 
+            // Phosphor colours: normal mode is white/grey (P4) text on black.
+            // The historical DECscope reverse-video mode swaps them (black text
+            // on white/grey) and is enabled via setReverseVideo().
+            //
+            // These defaults MUST land BEFORE the dialect's power-on condition
+            // below: a dialect that pins its own tube (the 15IE-00-013 pins p1
+            // through powerOnState) routes the pin through setPhosphor(), and a
+            // late default would silently stomp it back to P4 white.
+            this.reverseVideo = false;
+            this.phosphor = "p4";
+            this.fgColor = PHOSPHORS.p4.fg;
+            this.bgColor = PHOSPHORS.p4.bg;
+
             // The dialect may want a non-default power-on condition (a VT100
             // starts in screen mode with ANSI on). Applied here as well as in
             // reset(), because the constructor does not call reset().
@@ -272,14 +285,6 @@
             // CRT bezel edge. The canvas is widened by 2*screenPadding and the
             // margin is painted with the background colour (renderCanvas).
             this.screenPadding = screenPadding;
-
-            // Phosphor colours: normal mode is white/grey (P4) text on black.
-            // The historical DECscope reverse-video mode swaps them (black text
-            // on white/grey) and is enabled via setReverseVideo().
-            this.reverseVideo = false;
-            this.phosphor = "p4";
-            this.fgColor = PHOSPHORS.p4.fg;
-            this.bgColor = PHOSPHORS.p4.bg;
 
             // Sparse screen buffer:
             // Each row is an array of { c: charCode, a: attributes }.
@@ -695,9 +700,30 @@
             // face), and it matches how nroff overstrike produces bold.
             this.setForeground(!(attr & ATTR_REVERSE));
             this.setBold(attr & ATTR_BOLD);
-            ctx.fillText(string, x, ty);
-            if (attr & ATTR_BOLD) {
-                ctx.fillText(string, x + 1, ty);
+
+            // Pure printable ASCII keeps the single-call fast path: the
+            // terminal webfont is monospaced, so its advance already equals the
+            // measured cell width and the string lands on the grid by itself.
+            // Any other code point (the 15IE's Cyrillic, U+2588, anything the
+            // webfont lacks) is served by a system fallback whose advance is
+            // narrower, so drawing the run in one call would pack those glyphs
+            // leftwards inside their cells and the whole row would drift away
+            // from the rest of the screen. Anchoring each such glyph to its own
+            // grid column keeps the character grid intact whatever font the
+            // browser picks for the fallback.
+            if (/^[\x20-\x7E]*$/.test(string)) {
+                ctx.fillText(string, x, ty);
+                if (attr & ATTR_BOLD) {
+                    ctx.fillText(string, x + 1, ty);
+                }
+            } else {
+                for (let i = 0; i < string.length; i++) {
+                    const gx = x + i * this.canvas.charWidth;
+                    ctx.fillText(string[i], gx, ty);
+                    if (attr & ATTR_BOLD) {
+                        ctx.fillText(string[i], gx + 1, ty);
+                    }
+                }
             }
 
             // Underline (drawn as a solid bar at bottom of cell)
@@ -2068,10 +2094,16 @@
                     }
 
                     // The DECscope is the default cabinet, so its file also
-                    // fills the rigs that state the DECscope dialect.
+                    // fills the rigs that named NO artwork of their own — a
+                    // DECscope rig carries no data-artwork at all (see
+                    // initVT52Page, which deletes it for the 'vt52' dialect).
+                    // Selecting on the dialect instead let the DECscope's file
+                    // overpaint an 15IE-00-013 rig whenever its own 477 KB
+                    // artwork arrived first, so the console showed the DECscope
+                    // cabinet at random — the same race the VT100 used to lose.
                     if (url === VT52_ART_URL) {
                         var defaults = document.querySelectorAll(
-                            '.vt52-rig:not([data-dialect="vt100"])');
+                            '.vt52-rig:not([data-artwork])');
                         for (var d = 0; d < defaults.length; d++) {
                             inlineArtworkInto(defaults[d], text);
                             applyMarkerVarsToRig(defaults[d], text);

@@ -62,6 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/screenshot.js`, `pdp11.html`, `css/pdp11.css`, `tests/screenshot.test.js`,
   `docs/manual/machine-state.md`, `docs/ARCHITECTURE.md`)
 
+- **The Soviet 15IE-00-013 video terminal joins the console list.** CONFIG →
+  Equipment offers "15IE-00-013 (Elektronika, TT0:)" for the console terminal and
+  "15IE-00-013" for TT1/TT2 — the VT52-compatible "Elektronika"/DVK tube whose
+  character generator carries KOI-7 N2: SO switches the screen to Cyrillic, SI
+  back to Latin, and 0x7F paints a filled cell while Cyrillic is selected. The
+  type is also reachable from a URL (`consoleType` / `userTerminalTypes =
+  "ie15"`). Teletype, VT52 and VT100 remain the defaults and behave as before.
+
 ### Changed
 
 - **The quick-boot picker opens on the Scenario tab when the build ships
@@ -75,6 +83,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
 
 ### Fixed
+
+- **The 15IE-00-013 cabinet is no longer stretched and its picture sits in the
+  middle of the drawn glass.** The artwork's page is now the DECscope's
+  284.22635 × 219.6577 mm — the same aspect as the 1074.24 × 830.20 rig box — so
+  the inlined drawing scales uniformly instead of being squeezed 1.38× sideways,
+  and the drawing is centred on the wider page. The Screen marker is authored
+  exactly 4:3 and centred on the Glass plate, so the canvas fills it instead of
+  being the largest 4:3 box inside a wider marker. Pinned to the artwork by a
+  test. (`assets/15ie-00-013.svg`, `css/pdp11.css`,
+  `tests/ie15-svg-backdrop.test.js`, `tools/run-tests.js`)
+
+- **An 15IE-00-013 rig always shows the 15IE cabinet.** The default DECscope
+  artwork filled every rig except the VT100's, so it overpainted the 15IE's own
+  drawing whenever that larger file arrived first and the console showed the
+  wrong machine at random. (`src/terminal-core.js`)
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The
   disk-overlay and snapshot stores now bound their IndexedDB open: a database
@@ -140,6 +163,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paper in a saved state carry, so a listing keeps its column alignment.
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
+
+- **Cyrillic lines on the 15IE-00-013 terminal stay on the screen grid.** The
+  Cyrillic scoreboard captions (FULL ROWS / LEVEL / SCORE) and the help text
+  used to slide left of the ASCII rows because the fallback face that drew them
+  had a different cell width; the non-ASCII glyphs are now placed cell by cell
+  in canvas mode, and the plain-text field uses the terminal's own cell width,
+  so the Cyrillic rows line up with the Latin ones while ASCII output and the
+  VT52/VT100 terminals are unchanged.
 
 ## [0.4.0] - 2026-10-30
 
