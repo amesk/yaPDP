@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: 'VT52';
-  src: url('/assets/fonts/vt52.otf') format('opentype');
+  font-family: 'DEC VT52';
+  src: url('/assets/fonts/DEC-VT52.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
   font-display: swap;

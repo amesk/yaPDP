@@ -983,12 +983,12 @@ function installVT52Keyboard(unit, pageId) {
 // ==================================================================
 // Authentic display fonts
 // ------------------------------------------------------------------
-// The webfont 'VT52' (declared via @font-face in css/pdp11.css, asset at
+// The webfont 'DEC VT52' (declared via @font-face in css/pdp11.css, asset at
 // assets/fonts/DEC-VT52.woff2) reproduces the DECscope's bitmap-style glyphs.
 // The VT100 has its own face (assets/fonts/DEC-VT100.woff2). The 15IE-00-013
 // has one too (assets/fonts/Elektronika-15IE-00-013.woff2), which carries the
 // Cyrillic register and the filled cell (U+2588) the DECscope font lacks; the
-// VT52 face stays as its fallback.
+// DEC VT52 face stays as its fallback.
 // loadTerminalFont() waits for the family with the CSS Font Loading API
 // before the CRT re-measures its cell grid, so the canvas never renders with
 // the wrong metrics. It always resolves: on failure the terminals keep their
@@ -997,9 +997,9 @@ function installVT52Keyboard(unit, pageId) {
 // The single source of truth for every terminal display stack: the dialect
 // table, the initializer fallback and the text-mode metrics all read from it.
 var TERMINAL_FONT_STACKS = {
-  vt52:  "'VT52', monospace",
+  vt52:  "'DEC VT52', monospace",
   vt100: "'DEC VT100', monospace",
-  ie15:  "'Elektronika 15IE-00-013', 'VT52', monospace"
+  ie15:  "'Elektronika 15IE-00-013', 'DEC VT52', monospace"
 };
 
 function loadTerminalFont(family) {
@@ -1762,43 +1762,6 @@ function makeTextModeKeyHandler(term, ta) {
   };
 }
 
-// ---- One advance per cell for the 15IE plain-text terminal ----
-// A <textarea> is laid out glyph by glyph by the browser, so a character the
-// DECscope webfont lacks — the 15IE's Cyrillic — is drawn by a system fallback
-// whose advance is narrower than the terminal's cell (11px against 13.32px).
-// Every mixed-script line was therefore packed leftwards (the TETRIS header
-// rows) while the canvas path anchors each glyph to its own cell (renderText()
-// in src/terminal-core.js). A textarea cannot do that, so the line is set in
-// ONE system monospace face and letter-spaced up to the measured cell width:
-// ASCII and Cyrillic then share the canvas grid, and the 4:3 geometry mirrors
-// the CRT exactly. Scoped to the 15IE rigs: the DECscope and the VT100 keep the
-// authentic bitmap font in text mode.
-function applyVT52TextFontMetrics(t) {
-  var ta = (t && t.textArea) || null;
-  if (!ta || !t.canvas || typeof getComputedStyle !== 'function') return;
-  var rig = (typeof ta.closest === 'function') ? ta.closest('.vt52-rig') : null;
-  var dialect = (rig && rig.dataset) ? rig.dataset.dialect : '';
-  if (dialect !== 'ie15') return;
-  // The 15IE sets its own face in BOTH rendering paths, so the text-mode grid
-  // is measured against the same glyphs the canvas draws. The letter-spacing
-  // pad below stays: it guards against a fallback face whose advance is
-  // narrower than the terminal cell.
-  ta.style.fontFamily = TERMINAL_FONT_STACKS.ie15;
-  var cell = t.canvas.charWidth;
-  var ctx = t.canvas.ctx;
-  if (!ctx || !(cell > 0)) return;
-  // Measure the face the textarea itself resolved to, pad every advance up to
-  // the canvas cell width, then restore the hidden CRT's own font.
-  var cs = getComputedStyle(ta);
-  var saved = ctx.font;
-  ctx.font = cs.fontSize + ' ' + cs.fontFamily;
-  var advance = ctx.measureText('M').width;
-  ctx.font = saved;
-  if (advance > 0) {
-    ta.style.letterSpacing = Math.max(0, cell - advance) + 'px';
-  }
-}
-
 // ---- Mirror the authentic 4:3 canvas geometry onto the text-mode <textarea> ----
 // The textarea keeps its logical 80x24 grid (so monospace text still lays out
 // in 80 columns) and is then squeezed to the 4:3 tube with the same horizontal
@@ -1814,7 +1777,6 @@ function applyVT52TextGeometry(t) {
     t.textArea.style.height = m.logicalH + 'px';
     t.textArea.style.transformOrigin = 'left top';
     t.textArea.style.transform = (m.scaleX < 1) ? 'scaleX(' + m.scaleX + ')' : '';
-    applyVT52TextFontMetrics(t);
   }
   // The tube's BOX is owned by the artwork: .vt52-crt is absolutely positioned
   // on the Screen marker (see css/pdp11.css, .vt52-crt), so writing a px size
@@ -1828,10 +1790,6 @@ function clearVT52TextGeometry(t) {
   if (!t) return;
   if (t.textArea) {
     t.textArea.style.transform = '';
-    // Back to the stylesheet's DECscope font; applyVT52TextFontMetrics() sets
-    // these inline for the 15IE text-mode grid only.
-    t.textArea.style.fontFamily = '';
-    t.textArea.style.letterSpacing = '';
   }
   // Nothing to undo on the tube: its box comes from the Screen marker and is
   // never written inline (see applyVT52TextGeometry).

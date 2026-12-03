@@ -15,10 +15,10 @@
    glyphs: the canvas CRT (ctx.font in src/vt52.js) and the text-mode
    <textarea> (CSS font-family). 'monospace' stays the fallback until the
    webfont has finished loading (see loadTerminalFont in src/pdp11-app.js).
-   The glyphs come from assets/fonts/DEC-VT52.woff2 (the old vt52.otf is
-   kept on disk but no longer referenced). */
+   The glyphs come from assets/fonts/DEC-VT52.woff2. The family name must
+   match TERMINAL_FONT_STACKS.vt52 in src/pdp11-app.js. */
 @font-face {
-    font-family: 'VT52';
+    font-family: 'DEC VT52';
     src: url('../assets/fonts/DEC-VT52.woff2') format('woff2');
     font-weight: normal;
     font-style: normal;
@@ -3651,7 +3651,7 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
     caret-color: var(--vt52-fg);
     /* No glyph halo here either: the canvas draws none, and the two rendering
        modes must look like the same terminal. */
-    font-family: 'VT52', monospace;
+    font-family: 'DEC VT52', monospace;
     font-size: 20px;
     line-height: 20px;
     overflow: auto;
@@ -3662,10 +3662,10 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
 
 /* The 15IE-00-013 text-mode field sets the terminal's own font first: it has
    the Cyrillic register and the filled cell (U+2588) the DECscope face lacks.
-   The VT52 face stays as a fallback for the glyphs the 15IE font misses. The
-   DECscope field keeps the authentic bitmap face from the rule above. */
+   The DEC VT52 face stays as a fallback for the glyphs the 15IE font misses.
+   The DECscope field keeps the authentic bitmap face from the rule above. */
 .vt52-rig[data-dialect="ie15"] .vt52-crt textarea.vt52-textarea {
-    font-family: 'Elektronika 15IE-00-013', 'VT52', monospace;
+    font-family: 'Elektronika 15IE-00-013', 'DEC VT52', monospace;
 }
 
 /* The VT100 text-mode field uses the VT100 character generator; the generic
