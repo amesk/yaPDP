@@ -981,27 +981,43 @@ function installVT52Keyboard(unit, pageId) {
 
 
 // ==================================================================
-// Authentic VT52 display font
+// Authentic display fonts
 // ------------------------------------------------------------------
 // The webfont 'VT52' (declared via @font-face in css/pdp11.css, asset at
-// assets/fonts/vt52.otf) reproduces the DECscope's bitmap-style glyphs.
-// loadVT52Font() waits for it with the CSS Font Loading API before the CRT
-// re-measures its cell grid, so the canvas never renders with the wrong
-// metrics. It always resolves: on failure the terminals keep 'monospace'.
+// assets/fonts/DEC-VT52.woff2) reproduces the DECscope's bitmap-style glyphs.
+// The VT100 has its own face (assets/fonts/DEC-VT100.woff2). The 15IE-00-013
+// has one too (assets/fonts/Elektronika-15IE-00-013.woff2), which carries the
+// Cyrillic register and the filled cell (U+2588) the DECscope font lacks; the
+// VT52 face stays as its fallback.
+// loadTerminalFont() waits for the family with the CSS Font Loading API
+// before the CRT re-measures its cell grid, so the canvas never renders with
+// the wrong metrics. It always resolves: on failure the terminals keep their
+// fallback faces.
 // ==================================================================
-var VT52_FONT_FAMILY = 'VT52';
-var VT52_FONT_STACK  = "'" + VT52_FONT_FAMILY + "', monospace";
+// The single source of truth for every terminal display stack: the dialect
+// table, the initializer fallback and the text-mode metrics all read from it.
+var TERMINAL_FONT_STACKS = {
+  vt52:  "'VT52', monospace",
+  vt100: "'DEC VT100', monospace",
+  ie15:  "'Elektronika 15IE-00-013', 'VT52', monospace"
+};
 
-function loadVT52Font() {
+function loadTerminalFont(family) {
   try {
     if (document.fonts && typeof document.fonts.load === 'function') {
-      var loaded = document.fonts.load('20px "' + VT52_FONT_FAMILY + '"');
+      var loaded = document.fonts.load('20px "' + family + '"');
       if (loaded && typeof loaded.then === 'function') {
         return loaded.catch(function () { /* font unavailable — keep fallback */ });
       }
     }
   } catch (err) { /* ignore */ }
   return Promise.resolve();
+}
+
+// The family a stack names first is the one document.fonts.load() has to wait
+// for; the dialect table stores stacks, the loader takes a family name.
+function fontStackFamily(stack) {
+  return String(stack).split(',')[0].replace(/['"]/g, '').trim();
 }
 
 // ---- Initialize a VT52 terminal on the given page ----
@@ -1023,23 +1039,26 @@ var TERMINAL_DIALECTS = {
     initialize: function () { return window.vt52Initialize; },
     get: function () { return window.vt52Get; },
     artwork: 'assets/vt52.svg',
+    font: TERMINAL_FONT_STACKS.vt52,
     rigClass: 'vt52-rig'
   },
   // The Soviet 15IE-00-013: the VT52 command set over the KOI-7 N2 character
   // generator (SO = RUS, SI = LAT). It is a dialect of its own, not a
   // DECscope with a switch; the cabinet is the DECscope artwork for now (the
   // rig states its dialect, so its own artwork can drop in without touching
-  // the terminal stack).
+  // the terminal stack). Its font is the Elektronika face, not the DECscope's.
   ie15: {
     initialize: function () { return window.ie15Initialize; },
     get: function () { return window.ie15Get; },
     artwork: 'assets/15ie-00-013.svg',
+    font: TERMINAL_FONT_STACKS.ie15,
     rigClass: 'vt52-rig'
   },
   vt100: {
     initialize: function () { return window.vt100Initialize; },
     get: function () { return window.vt100Get; },
     artwork: 'assets/vt100.svg',
+    font: TERMINAL_FONT_STACKS.vt100,
     rigClass: 'vt52-rig'
   }
 };
@@ -1106,6 +1125,10 @@ function installCanvasMobileKeyboard(unit, canvas, pageId) {
 function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
   var kind = TERMINAL_DIALECTS[dialect] ? dialect : 'vt52';
   var drv = TERMINAL_DIALECTS[kind];
+  // The dialect's own display face: the 15IE has one that carries Cyrillic,
+  // the VT100 has its own character generator, the DECscope keeps the
+  // authentic bitmap VT52 face.
+  var fontStack = drv.font || TERMINAL_FONT_STACKS.vt52;
 
   var canvas = document.getElementById(canvasId);
   if (!canvas) return;
@@ -1181,7 +1204,7 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     allowCanvas: !textMode,
     noHardcopyFallback: true,
     fontSize: 20,
-    fontFamily: VT52_FONT_STACK,
+    fontFamily: fontStack,
     cols: 80,
     rows: 24
   });
@@ -1294,16 +1317,16 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     }
   }
 
-  // Apply the authentic VT52 webfont once the browser has loaded it. The
-  // terminal is first measured with the monospace fallback so the page never
-  // blocks on the font fetch; setFont() re-measures the cell width from "M",
-  // re-sizes the CRT canvas and repaints. In text mode the <textarea> grid is
-  // mirrored to the new metrics too (the CSS font-family picks the font up by
-  // itself, so no DOM re-render is needed there).
-  loadVT52Font().then(function () {
+  // Apply the dialect's webfont once the browser has loaded it. The terminal
+  // is first measured with the fallback so the page never blocks on the font
+  // fetch; setFont() re-measures the cell width from "M", re-sizes the CRT
+  // canvas and repaints. In text mode the <textarea> grid is mirrored to the
+  // new metrics too (the CSS font-family picks the font up by itself, so no
+  // DOM re-render is needed there).
+  loadTerminalFont(fontStackFamily(fontStack)).then(function () {
     var t = (typeof window.vt52Get === 'function') ? window.vt52Get(unit) : null;
     if (!t || typeof t.setFont !== 'function') return;
-    t.setFont(VT52_FONT_STACK);
+    t.setFont(fontStack);
     if (t.textArea && t.textArea.style.display !== 'none') {
       // After the webfont re-measures the cell width, re-apply the mirrored
       // 4:3 textarea geometry (logical grid + scaleX + tube size).
@@ -1756,7 +1779,11 @@ function applyVT52TextFontMetrics(t) {
   var rig = (typeof ta.closest === 'function') ? ta.closest('.vt52-rig') : null;
   var dialect = (rig && rig.dataset) ? rig.dataset.dialect : '';
   if (dialect !== 'ie15') return;
-  ta.style.fontFamily = 'monospace';
+  // The 15IE sets its own face in BOTH rendering paths, so the text-mode grid
+  // is measured against the same glyphs the canvas draws. The letter-spacing
+  // pad below stays: it guards against a fallback face whose advance is
+  // narrower than the terminal cell.
+  ta.style.fontFamily = TERMINAL_FONT_STACKS.ie15;
   var cell = t.canvas.charWidth;
   var ctx = t.canvas.ctx;
   if (!ctx || !(cell > 0)) return;
