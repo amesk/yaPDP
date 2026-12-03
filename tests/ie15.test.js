@@ -7,7 +7,9 @@
  * selects the RUS (Cyrillic) register, SI (0x0F) returns to LAT (Latin), both
  * code halves
  * (0x40-0x5F and 0x60-0x7F) carry the same 32 letters and 0x7F is the filled
- * cell the Electronics games draw their pieces with.
+ * cell the Electronics games draw their pieces with. The VT52 ESC F / ESC G
+ * graphics pair is decoded but changes nothing: this tube has no DEC Special
+ * Graphics set, so the byte after it prints from the selected register.
  *
  * Loads the real production modules (src/terminal-core.js, src/vt52.js,
  * src/dialect/ie15.js) in an isolated VM context — the same page order as
@@ -196,11 +198,23 @@ function run() {
         write(ESC + "Y\x20\x25X");
         assert.strictEqual(rowText(term, 0), "     X",
             "ESC Y addresses the cursor (inherited VT52)");
-        // ESC F — VT52 graphics mode is still available on this tube.
-        // 'q' is the VT52 scan line (⎻), not the VT100 corner set.
+        // ESC F — the VT52 graphics-on command is decoded but this tube's
+        // character generator has no DEC Special Graphics set, so the byte
+        // after it prints in the selected register: the Latin letter here,
+        // not the VT52 scan line (⎻) the DECscope would draw.
         write(ESC + "Fq");
-        assert.strictEqual(rowCodes(term, 0)[6], 0x23BB,
-            "ESC F still maps DEC line drawing");
+        assert.strictEqual(rowText(term, 0), "     Xq",
+            "ESC F does not enter DEC line drawing");
+        assert.strictEqual(term.graphics.vt52, false,
+            "ESC F never switches the VT52 graphics flag");
+        // The same pair while RUS is selected: 'q' is the KOI-7 letter.
+        write(SO + ESC + "Fq");
+        assert.strictEqual(rowText(term, 0), "     Xq\u042F",
+            "the byte after ESC F prints from the selected register");
+        // ESC G is the matching no-op and does not resurrect DEC graphics.
+        write(SI + ESC + "Gq");
+        assert.strictEqual(rowText(term, 0), "     Xq\u042Fq",
+            "ESC G is accepted and ignored");
     }
 
     // ---- power-on reset returns to LAT -----------------------------------

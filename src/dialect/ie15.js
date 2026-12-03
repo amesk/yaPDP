@@ -6,7 +6,9 @@
 // games, TETRIS among them) addresses the tube with ESC Y / ESC H / ESC J /
 // ESC K exactly like a DECscope. Its character generator, however, is not
 // DEC's. SO (0x0E) selects the KOI-7 N2 Cyrillic register and SI (0x0F)
-// returns to Latin; there is no DEC Special Graphics set behind SO.
+// returns to Latin; there is no DEC Special Graphics set behind SO, nor one
+// behind the VT52 ESC F / ESC G pair — the command decoder accepts them, the
+// character generator ignores them.
 //
 // That is why the 15IE is its own dialect rather than a flag on the VT52: an
 // operator who fits a DECscope gets DEC graphics, an operator who fits a
@@ -64,7 +66,8 @@
          * ASCII), yet the games draw their pieces with it, so it is admitted
          * here while the RUS register is selected. Everything else — the
          * control characters, printable ASCII, the whole ESC grammar — is the
-         * inherited VT52 path, which this dialect does not alter.
+         * inherited VT52 path; only the ESC F / ESC G graphics pair is
+         * overridden below.
          */
         putChar(ch) {
             ch &= 0x7F; // 7-bit clean, as the base class does
@@ -77,15 +80,35 @@
         }
 
         /**
+         * checkEscape(ch) — ESC F / ESC G are decoded and discarded.
+         *
+         * The 15IE inherited the VT52 escape grammar, but its character
+         * generator has no DEC Special Graphics set at all (see the class
+         * header). A guest that sends the VT52 graphics on/off pair therefore
+         * gets the letter consumed with no register change: the next byte
+         * prints from the selected register — LAT ASCII or KOI-7 Cyrillic —
+         * and never a DEC line-drawing glyph.
+         */
+        checkEscape(ch) {
+            if (this.parser.buffer.length === 1 &&
+                (ch === 0x46 /* F */ || ch === 0x47 /* G */)) {
+                this.parser.buffer = [];
+                this.parser.state = 0;
+                return;
+            }
+            super.checkEscape(ch);
+        }
+
+        /**
          * graphicsChar(ch) — Cyrillic while the RUS register is selected.
          *
-         * LAT falls through to the DECscope translation, which is plain ASCII
-         * unless the guest turned VT52 graphics on with ESC F — a command the
-         * 15IE implements too, so that path is kept as inherited.
+         * LAT never falls through to the DECscope/VT100 translation: this
+         * tube's generator carries Latin glyphs only, so whatever graphics
+         * mode the guest may have asked for, the character stays as sent.
          */
         graphicsChar(ch) {
             if (this.cyrillic) return Terminal.KOI7_MAP[ch] || ch;
-            return super.graphicsChar(ch);
+            return ch;
         }
 
         /**
