@@ -35,6 +35,7 @@ const vm = require("vm");
 
 const { Machine } = require("../src/core/machine.js");
 const { NodeIO } = require("../src/core/io.js");
+const { createDeadlineQueue } = require("../src/core/deadline-queue.js");
 const { ConsoleDL11 } = require("../src/devices/dl11.js");
 const { Rk11 } = require("../src/devices/rk11.js");
 const { Rl11 } = require("../src/devices/rl11.js");
@@ -198,6 +199,10 @@ async function bootHeadless(opts = {}) {
   // reach the CPU object through runInContext instead.
   const CPU = vm.runInContext("CPU", sb);
   const pendingCallbacks = [];
+  // Shared device-deadline queue (refactor step 1). Devices keep their host
+  // timers; the CPU loop drains this queue through the adapter below and
+  // gets an immediate 0 while it is empty.
+  const deadlineQueue = createDeadlineQueue(() => Date.now());
 
   // Optional instruction trace windows (debug aid; see pdp11.js __tracePC).
   if (opts.tracePC) {
@@ -243,6 +248,7 @@ async function bootHeadless(opts = {}) {
 
   const machine = new Machine({}, host, new NodeIO({}));
   const io = machine.io;
+  io.deadlines = deadlineQueue; // device timer seam for the next refactor step
 
   // --- Console DL11: output collector + bridge hook ---
   //
@@ -454,6 +460,10 @@ async function bootHeadless(opts = {}) {
         fn(...args);
       }
     },
+    processPendingTimers: () => {
+      deadlineQueue.drain();
+    },
+    nextTimerDelay: () => Math.max(0, deadlineQueue.nextDue - Date.now()),
   };
 
   // The Boot ROM records the device it boots in the mailbox register; the

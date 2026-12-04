@@ -32,6 +32,7 @@ const TESTS = path.join(ROOT, "tests");
 const ORDER = [
     "emulation-control.test.js",
     "kw11-pause.test.js",
+    "deadline-queue.test.js",
     "core.test.js",
     "headless-machine.test.js",
     "config.test.js",
@@ -83,6 +84,7 @@ const ORDER = [
     "g60printer-seam.test.js",
     "dl11-recv.test.js",
     "dl11-feed-stall.test.js",
+    "dl11-tx-timing.test.js",
     "vt11.test.js",
     "contextmenu.test.js",
     "fullscreen.test.js",

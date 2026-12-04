@@ -64,6 +64,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Every DL11 line runs at 9600 baud — interrupts included.** A character
+  occupies one 9600-baud character time (10 bits, ≈1.04 ms) in both directions,
+  and XCSR/RCSR DONE with the matching interrupt is delivered by the CPU cycle
+  at that deadline instead of awaiting a CSR read or a host timer, so the
+  operator console and every VT52/VT100 terminal run at the rate their cable
+  would give and pasted input follows it. A WAITing guest wakes at the next line
+  deadline rather than its fixed idle tick and keeps the rate through long
+  non-yielding instruction batches. The core stack and the legacy stack share
+  the timing, emulation pause freezes the pending line time and resume continues
+  it, and a restored snapshot re-arms whichever transmission or feed was still
+  in flight.
+  (`src/devices/dl11.js`, `src/iopage.js`, `src/core/deadline-queue.js`,
+  `src/pdp11.js`, `src/browser-machine.js`, `tools/headless-machine.js`,
+  `tests/dl11-tx-timing.test.js`)
+
+- **The original Tetris runs at its historical tempo.** The Pascal port now
+  lets the serial line time the game instead of stacking its own delay on top,
+  so a piece moves every ~1.5 s — the pace of the machine the program was
+  written for.
+
 - **The quick-boot picker opens on the Scenario tab when the build ships
   ready-made machines.** The magic-wand dialog makes Scenario the first and
   active tab — a saved machine, one click — whenever the bundled state manifest
