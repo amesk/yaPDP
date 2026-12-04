@@ -48,8 +48,17 @@
     const DL_XCSR_DONE = 0x80;  // Transmit done
     const DL_XCSR_IE = 0x40;    // Transmit interrupt enable
 
-    // Time between input characters (important for paste)
-    const DL_INPUT_DELAY = 3;
+    // --- Line speed ---
+    // The emulated DL11 runs at 9600 baud with 10 bits per character
+    // (1 start + 8 data + 1 stop): one character occupies 10 / 9600 s
+    // ≈ 1.04 ms of line time. Kept in step with the legacy twin in
+    // src/iopage.js (same DL_BAUD / DL_CHAR_TIME_MS values).
+    const DL_BAUD = 9600;
+    const DL_CHAR_TIME_MS = (10 / DL_BAUD) * 1000;
+
+    // Time between input characters (important for paste): the receiver
+    // cannot accept a byte faster than the line can deliver one.
+    const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
 
     /**
      * insertData — merge a byte/word write into an existing word
@@ -82,7 +91,22 @@
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
             this._outputHook = null;
-            this._timer = null;
+
+            // Pacing timers: the input feed's inter-character delay and the
+            // transmitter's character time. Handles are kept so reset() can
+            // cancel them and pause can freeze the remaining time.
+            this._timer = null;       // input feed handle
+            this._timerFn = null;     // pending feed continuation
+            this._timerLeft = 0;      // feed ms left when frozen
+            this._timerDue = 0;       // feed deadline
+            this._inputDeadlineId = null; // feed entry in the shared queue
+            this._xmitTimer = null;   // transmit completion handle
+            this._xmitLeft = 0;       // transmit ms left when frozen
+            this._xmitDue = 0;        // transmit deadline
+            this._xmitDeadlineId = null;  // transmit entry in the shared queue
+            this.xmitPending = false;
+            this.emulationPaused = !!(global.EmulationControl &&
+                global.EmulationControl.isPaused());
 
             // --- DL11 state ---
             this.rcsr = 0;
@@ -96,6 +120,84 @@
             this.pasteCR = true;
 
             this.reset();
+
+            // Freeze line pacing while the host has emulation paused: a
+            // character must not finish travelling behind the operator's
+            // back while the guest CPU is stopped (same pattern as Kw11).
+            if (global.EmulationControl && global.EmulationControl.register) {
+                global.EmulationControl.register("dl11:" + id, {
+                    pause: () => {
+                        this.emulationPaused = true;
+                        this._pauseTimers();
+                    },
+                    resume: () => {
+                        this.emulationPaused = false;
+                        this._resumeTimers();
+                    },
+                });
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Timer helpers (host IO seam)
+        // ------------------------------------------------------------------
+        _now() {
+            const io = this.machine ? this.machine.io : null;
+            return (io && typeof io.now === "function") ? io.now() : Date.now();
+        }
+
+        _scheduleTimer(fn, ms) {
+            const io = this.machine ? this.machine.io : null;
+            if (io && typeof io.setTimer === "function") return io.setTimer(fn, ms);
+            return setTimeout(fn, ms);
+        }
+
+        _cancelTimer(handle) {
+            if (handle === null) return;
+            const io = this.machine ? this.machine.io : null;
+            if (io && typeof io.clearTimer === "function") {
+                io.clearTimer(handle);
+            } else {
+                clearTimeout(handle);
+            }
+        }
+
+        /**
+         * _deadlines() — the shared device-deadline queue, when the IO seam
+         * exposes one. Devices on the browser/headless machine get it through
+         * machine.io.deadlines; a bare unit-test machine does not, and then
+         * the host timer fallback below keeps the device testable.
+         */
+        _deadlines() {
+            const io = this.machine ? this.machine.io : null;
+            return (io && io.deadlines &&
+                typeof io.deadlines.set === "function") ? io.deadlines : null;
+        }
+
+        /** _cancelInputTimer() — drop the feed's host timer and queue entry. */
+        _cancelInputTimer() {
+            if (this._timer !== null) {
+                this._cancelTimer(this._timer);
+                this._timer = null;
+            }
+            if (this._inputDeadlineId !== null) {
+                const q = this._deadlines();
+                if (q) q.clear(this._inputDeadlineId);
+                this._inputDeadlineId = null;
+            }
+        }
+
+        /** _cancelTransmitTimer() — drop the transmit host timer and queue entry. */
+        _cancelTransmitTimer() {
+            if (this._xmitTimer !== null) {
+                this._cancelTimer(this._xmitTimer);
+                this._xmitTimer = null;
+            }
+            if (this._xmitDeadlineId !== null) {
+                const q = this._deadlines();
+                if (q) q.clear(this._xmitDeadlineId);
+                this._xmitDeadlineId = null;
+            }
         }
 
         // ------------------------------------------------------------------
@@ -111,15 +213,17 @@
             // "reboot, then boot rk0, and everything hangs": the operator types
             // the command while the previous feed's timer is still running, so
             // the reset lands exactly in that window.
-            if (this._timer !== null) {
-                const io = this.machine ? this.machine.io : null;
-                if (io && typeof io.clearTimer === "function") {
-                    io.clearTimer(this._timer);
-                } else {
-                    clearTimeout(this._timer);
-                }
-                this._timer = null;
-            }
+            this._cancelInputTimer();
+            this._timerFn = null;
+            this._timerLeft = 0;
+            this._timerDue = 0;
+            // A character still on the line at reset is lost: its completion
+            // timer (host timer or queue deadline) goes with it and the
+            // transmitter is ready again.
+            this._cancelTransmitTimer();
+            this.xmitPending = false;
+            this._xmitLeft = 0;
+            this._xmitDue = 0;
             this.receiverBusy = false;
             this.rcsr = 0;
             this.rbuf = 0;
@@ -210,18 +314,135 @@
             }
 
             this.receiverBusy = true;
-            const io = this.machine ? this.machine.io : null;
-            // The handle is kept so reset() can cancel a feed in flight; a
-            // local variable was lost the moment reset() cleared typeAhead.
-            const clear = () => {
+            // The handle and the continuation are kept so reset() can cancel
+            // a feed in flight and pause can freeze it; a local variable was
+            // lost the moment reset() cleared typeAhead.
+            this._timerFn = () => this._finishPump();
+            this._timerLeft = DL_INPUT_DELAY;
+            if (!this.emulationPaused) this._armInput(DL_INPUT_DELAY);
+            else this._timerDue = this._now() + DL_INPUT_DELAY;
+        }
+
+        /**
+         * _armInput(ms) — schedule the feed continuation on the shared
+         * deadline queue when the IO seam exposes one, else fall back to the
+         * host timer. Delivery from the CPU loop keeps the feed independent
+         * of the host event loop; the fallback keeps a device driven without
+         * a CPU loop (module tests) alive.
+         */
+        _armInput(ms) {
+            const left = Math.max(0, ms);
+            this._timerDue = this._now() + left;
+            const q = this._deadlines();
+            if (q) {
+                if (this._inputDeadlineId !== null) q.clear(this._inputDeadlineId);
+                if (this._timer !== null) this._cancelTimer(this._timer);
                 this._timer = null;
-                this.receiverBusy = false;
-                this._pump();
-            };
-            if (io && typeof io.setTimer === "function") {
-                this._timer = io.setTimer(clear, DL_INPUT_DELAY);
+                this._inputDeadlineId = q.set(() => this._finishPump(), this._timerDue);
             } else {
-                this._timer = setTimeout(clear, DL_INPUT_DELAY);
+                this._timer = this._scheduleTimer(this._timerFn, left);
+            }
+        }
+
+        /** _finishPump() — the receiver's character time elapsed. */
+        _finishPump() {
+            this._inputDeadlineId = null; // the queue detached the entry already
+            this._timer = null;
+            this._timerFn = null;
+            this.receiverBusy = false;
+            this._pump();
+        }
+
+        // ------------------------------------------------------------------
+        // Host pause/resume: freeze line pacing, then continue it
+        // ------------------------------------------------------------------
+        _pauseTimers() {
+            // A feed or a transmission in flight keeps its remaining line
+            // time; both the host timer and the queue entry are dropped so
+            // no deadline can mature behind the operator's back.
+            if (this._timer !== null || this._inputDeadlineId !== null) {
+                this._timerLeft = Math.max(0, this._timerDue - this._now());
+            }
+            this._cancelInputTimer();
+            if (this._xmitTimer !== null || this._xmitDeadlineId !== null) {
+                this._xmitLeft = Math.max(0, this._xmitDue - this._now());
+            }
+            this._cancelTransmitTimer();
+        }
+
+        _resumeTimers() {
+            if (this.receiverBusy && this._timer === null &&
+                this._inputDeadlineId === null && this._timerFn) {
+                this._armInput(Math.max(0, this._timerLeft));
+            }
+            this._armTransmit();
+        }
+
+        // ------------------------------------------------------------------
+        // Transmitter pacing (9600 baud, 10 bit times per character)
+        // ------------------------------------------------------------------
+        _startTransmit() {
+            this.xcsr &= ~DL_XCSR_DONE;
+            this.xmitPending = true;
+            this._xmitLeft = DL_CHAR_TIME_MS;
+            this._cancelTransmitTimer();
+            this._armTransmit();
+        }
+
+        _armTransmit() {
+            if (this._xmitTimer !== null || this._xmitDeadlineId !== null) return;
+            if (this.emulationPaused || !this.xmitPending) return;
+            const left = Math.max(0, this._xmitLeft);
+            this._xmitDue = this._now() + left;
+            const q = this._deadlines();
+            if (q) {
+                // Primary completion path: the CPU loop drains the queue.
+                this._xmitDeadlineId = q.set(
+                    () => this._finishTransmit(), this._xmitDue);
+            } else {
+                this._xmitTimer = this._scheduleTimer(
+                    () => this._finishTransmit(), left);
+            }
+        }
+
+        /**
+         * _syncTransmit() — reveal DONE as soon as the character time has
+         * elapsed. The shared deadline queue is the primary completion path
+         * (the CPU drains it every instruction), but a polling guest reads
+         * XCSR between drains too: the deadline is wall-clock based, so the
+         * read path sees the same moment. This is not the old read-count
+         * countdown.
+         */
+        _syncTransmit() {
+            if (this.emulationPaused || !this.xmitPending) return;
+            if (this._now() >= this._xmitDue) this._finishTransmit();
+        }
+
+        _finishTransmit() {
+            const deadlineId = this._xmitDeadlineId;
+            this._xmitDeadlineId = null;
+            if (deadlineId !== null) {
+                // A CSR read (_syncTransmit) can beat the queue here; drop
+                // the still-armed entry so a stale deadline cannot finish a
+                // later character early. A queue delivery has already
+                // detached the entry, so clear() is a harmless false.
+                const q = this._deadlines();
+                if (q) q.clear(deadlineId);
+            }
+            if (this._xmitTimer !== null) {
+                this._cancelTimer(this._xmitTimer);
+                this._xmitTimer = null;
+            }
+            // Idempotent: the queue deadline, a host fallback timer and a
+            // CSR read (_syncTransmit) can all reach here. Only the first
+            // call raises the transmit interrupt.
+            if (!this.xmitPending && (this.xcsr & DL_XCSR_DONE)) return;
+            this.xmitPending = false;
+            this._xmitLeft = 0;
+            this.xcsr |= DL_XCSR_DONE;
+            if (this.xcsr & DL_XCSR_IE) {
+                this.iMask |= DL_IMASK_TRANSMIT;
+                this._requestInterrupt();
             }
         }
 
@@ -285,6 +506,7 @@
                     break;
                 }
                 case 0o4: { // XCSR
+                    this._syncTransmit();
                     result = insertData(this.xcsr, physicalAddress, data, byteFlag);
                     if (result >= 0) {
                         if (data >= 0) { // write
@@ -295,26 +517,20 @@
                                         this.iMask |= DL_IMASK_TRANSMIT;
                                         this._requestInterrupt();
                                     } else {
+                                        // Interrupts enabled while a character
+                                        // is still on the line: fire when the
+                                        // transmitter finishes, not at once.
                                         this.xcsr = DL_XCSR_IE;
-                                        const dev = this;
-                                        setTimeout(() => {
-                                            dev.xcsr |= DL_XCSR_DONE;
-                                            if (dev.xcsr & DL_XCSR_IE) {
-                                                dev.iMask |= DL_IMASK_TRANSMIT;
-                                                dev._requestInterrupt();
-                                            }
-                                        }, 1);
+                                        this._armTransmit();
                                     }
                                 } else {
                                     this.xcsr = DL_XCSR_DONE;
                                     this.iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
-                        } else { // read
-                            if (this.xdelay > 0 && --this.xdelay <= 0) {
-                                this.xcsr |= DL_XCSR_DONE;
-                            }
                         }
+                        // A read has no side effect: DONE comes from the
+                        // transmitter timer, not from counting CSR reads.
                     }
                     break;
                 }
@@ -326,13 +542,9 @@
                         if (this.xbuf >= 7 && this.xbuf < 127) {
                             this._emit(this.xbuf);
                         }
-                        if (this.xcsr & DL_XCSR_IE) {
-                            this.iMask |= DL_IMASK_TRANSMIT;
-                            this._requestInterrupt();
-                        } else {
-                            this.xcsr &= ~DL_XCSR_DONE;
-                            this.xdelay = 3;
-                        }
+                        // The transmitter is busy for one character time;
+                        // DONE (and the interrupt with IE) follows the line.
+                        this._startTransmit();
                     }
                     break;
                 }
@@ -341,6 +553,10 @@
         }
 
         poll(takeInterrupt) {
+            // Called from the bus on every WAIT and interrupt arbitration:
+            // a completed transmission must be visible here too, not only at
+            // the next host-timer yield (see _syncTransmit).
+            this._syncTransmit();
             if (takeInterrupt) {
                 if (this.iMask & DL_IMASK_RECEIVE) {
                     this.iMask &= ~DL_IMASK_RECEIVE;
@@ -366,7 +582,9 @@
                 rbuf: this.rbuf,
                 xcsr: this.xcsr,
                 xbuf: this.xbuf,
+                // xdelay is retired but still written: older states carry it.
                 xdelay: this.xdelay,
+                xmitPending: this.xmitPending,
                 iMask: this.iMask,
                 typeAhead: this.typeAhead.slice(),
                 receiverBusy: this.receiverBusy,
@@ -381,10 +599,38 @@
             if (typeof state.xcsr === "number") this.xcsr = state.xcsr;
             if (typeof state.xbuf === "number") this.xbuf = state.xbuf;
             if (typeof state.xdelay === "number") this.xdelay = state.xdelay;
+            if (typeof state.xmitPending === "boolean") this.xmitPending = state.xmitPending;
             if (typeof state.iMask === "number") this.iMask = state.iMask;
             if (Array.isArray(state.typeAhead)) this.typeAhead = state.typeAhead.slice();
             if (typeof state.receiverBusy === "boolean") this.receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") this.pasteCR = state.pasteCR;
+
+            // A saved state can hold a character that was still on the line:
+            // its host timer did not survive the snapshot. Re-arm the
+            // completion from the current clock (a full character time is
+            // close enough) so DONE cannot stay clear forever after a restore.
+            this._cancelTransmitTimer();
+            if (!(this.xcsr & DL_XCSR_DONE)) {
+                this.xmitPending = true;
+                this._xmitLeft = DL_CHAR_TIME_MS;
+                this._armTransmit();
+            } else {
+                this.xmitPending = false;
+            }
+
+            // Likewise a feed that was in flight has no surviving timer:
+            // re-arm it so a queued byte cannot stay stuck behind a receiver
+            // that nothing resumes.
+            if (this.receiverBusy && this.typeAhead.length > 0) {
+                this._cancelInputTimer();
+                this._timerFn = () => this._finishPump();
+                this._timerLeft = DL_INPUT_DELAY;
+                if (!this.emulationPaused) this._armInput(DL_INPUT_DELAY);
+                else this._timerDue = this._now() + DL_INPUT_DELAY;
+            } else if (this.receiverBusy) {
+                this.receiverBusy = false;
+                this._cancelInputTimer();
+            }
         }
 
         // ------------------------------------------------------------------

@@ -6,8 +6,9 @@
  * the same global contract the rest of the UI expects:
  *
  *   - a global `iopage` ADAPTER (access/poll/reset/register/
- *     scheduleCallback/processPendingCallbacks/snapshotDevices/
- *     restoreDevices) delegating to the machine's Bus — the CPU (pdp11.js)
+ *     scheduleCallback/processPendingCallbacks/processPendingTimers/
+ *     snapshotDevices/restoreDevices) delegating to the machine's Bus — the
+ *     CPU (pdp11.js)
  *     and snapshots.js keep working unchanged;
  *   - the window bridge (dlReceiveQueue/dlReceiveQueueN/dlConsoleBreak/
  *     __consoleOutputHook/onConsoleInputDrained) wired to the ConsoleDL11
@@ -95,7 +96,24 @@
     };
 
     var core = window.yapdpCore;
-    var machine = new core.Machine({}, host);
+
+    // Shared device-deadline queue (refactor step 1) — drained from the CPU
+    // loop through iopage.processPendingTimers(). Nothing schedules into it
+    // yet; devices keep their host timers until the next step, so the queue
+    // stays empty and the per-instruction call costs one length check.
+    var deadlineQueue = (core && typeof core.createDeadlineQueue === "function")
+        ? core.createDeadlineQueue(function () { return Date.now(); })
+        : null;
+
+    // Give the core Machine a real I/O adapter so devices and the deadline
+    // queue share one seam. Its timer methods still fall through to the host
+    // globals (IO base class), so device timing is unchanged this step.
+    var machineIO = (typeof core.BrowserIO === "function")
+        ? new core.BrowserIO({ win: window })
+        : null;
+    if (machineIO) machineIO.deadlines = deadlineQueue;
+
+    var machine = new core.Machine({}, host, machineIO);
 
     // ------------------------------------------------------------------
     // Console DL11 (tty0) + user terminals (tty1/tty2)
@@ -806,6 +824,17 @@
                 var item = pendingCallbacks.shift();
                 item.fn.apply(null, item.args);
             }
+        },
+        processPendingTimers: function () {
+            // Due device deadlines run here, in CPU context. drain() returns
+            // immediately without reading the clock while the queue is empty.
+            if (deadlineQueue) deadlineQueue.drain();
+        },
+        nextTimerDelay: function () {
+            // Time to the next device deadline (Infinity when none is armed).
+            // The CPU loop wakes on it instead of its fixed idle tick.
+            if (!deadlineQueue) return Infinity;
+            return Math.max(0, deadlineQueue.nextDue - Date.now());
         },
         snapshotDevices: function () { return machine.bus.snapshotDevices(); },
         restoreDevices: function (state) {
