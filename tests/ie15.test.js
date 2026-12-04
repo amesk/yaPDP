@@ -242,6 +242,10 @@ function run() {
         const snap = term.snapshot();
         assert.strictEqual(snap.cyrillic, true,
             "snapshot() carries the RUS register");
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(snap, "kbdCyrillic"), false,
+            "the local keyboard switch is not guest state and stays out of the snapshot");
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(snap, "autoRusLat"), false,
+            "the auto RUS/LAT follow is runtime-only and stays out of the snapshot");
 
         // A restore rebuilds a terminal state, so the register must come back.
         term.reset();

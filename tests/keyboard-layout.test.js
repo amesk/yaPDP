@@ -129,12 +129,17 @@ function loadTeletype() {
   };
 }
 
-function loadVT52(unit, pageId) {
+function loadVT52(unit, pageId, opts) {
   const doc = makeDocument(pageId);
   const calls = [];
+  const win = {};
+  // A dialect-local keyboard layout is reached through this registry (see
+  // installVT52Keyboard in src/pdp11-app.js); without opts.terminals the
+  // handler behaves exactly like a VT52/VT100 page.
+  if (opts && opts.terminals) win.yapdpCore = { terminals: opts.terminals };
   const sandbox = {
     document: doc,
-    window: {},
+    window: win,
     navigator: {},
     PasteUtil: { pasteIntoUnit() { /* clipboard paths are not exercised */ } },
     // copy through the HOST Array prototype: `bytes` was built inside the vm
@@ -170,9 +175,16 @@ function run() {
       marker + ": the keyCode -> lowercase-letter recode must not come back");
     assert.ok(!/ch\s*=\s*code\b/.test(body),
       marker + ": the printable character must come from e.key, never from keyCode");
-    assert.ok(/ctrlKey\s*&&\s*code\s*>=\s*65\s*&&\s*code\s*<=\s*90/.test(body),
+    // AltGr reports ctrlKey on Windows, so the VT52 handler adds !e.altKey.
+    assert.ok(/ctrlKey\s*&&\s*(?:!\s*e\.altKey\s*&&\s*)?code\s*>=\s*65\s*&&\s*code\s*<=\s*90/.test(body),
       marker + ": Ctrl+<letter> still resolves through keyCode (Ctrl+C in any layout)");
   });
+  // The local-layout hook is what lets the 15IE recode a Cyrillic key to a
+  // KOI-7 byte without turning this shared handler into a dialect switch.
+  assert.ok(/encodeKeyboardKey/.test(extractBlock(SOURCE, "function installVT52Keyboard")),
+    "installVT52Keyboard must consult the dialect's local-layout hook");
+  assert.ok(/encodeLocalKeys/.test(extractBlock(SOURCE, "function installVT52Keyboard")),
+    "installVT52Keyboard must prefer the dialect's auto-layout hook");
 
   // ---- Model 33 console (teletype page) --------------------------------
   const tty = loadTeletype();
@@ -231,6 +243,85 @@ function run() {
   assert.deepStrictEqual(
     vt.press({ key: "\u0441", keyCode: 67, code: "KeyC", ctrlKey: true }).calls,
     [{ unit: 2, bytes: [0x03] }], "VT52: Ctrl+с still sends Ctrl+C");
+
+  // ---- Dialect-local keyboard layout (15IE RUS/LAT) --------------------
+  // The host asks the terminal on the unit whether the key has a local code
+  // (encodeKeyboardKey). While the local switch is on RUS a Cyrillic key is
+  // recoded to its KOI-7 N2 byte; everything else takes the ASCII path.
+  const ieTerm = {
+    kbdCyrillic: true,
+    encodeKeyboardKey(key) { return key === "\u044E" ? 0x40 : null; }
+  };
+  const ie = loadVT52(15, "page-ie15", {
+    terminals: { get: (u) => (u === 15 ? ieTerm : null) }
+  });
+
+  const recoded = ie.press({ key: "\u044E", keyCode: 81, code: "Period" });
+  assert.deepStrictEqual(recoded.calls, [{ unit: 15, bytes: [0x40] }],
+    "IE15 RUS: a Cyrillic key is recoded to the KOI-7 byte");
+  assert.strictEqual(recoded.event.prevented, true,
+    "IE15 RUS: the recoded key is consumed (it was typed)");
+
+  assert.deepStrictEqual(ie.press({ key: "a", keyCode: 65, code: "KeyA" }).calls,
+    [{ unit: 15, bytes: [0x61] }], "IE15 RUS: an ASCII key still takes the plain path");
+  assert.deepStrictEqual(
+    ie.press({ key: "\u0441", keyCode: 67, code: "KeyC", ctrlKey: true }).calls,
+    [{ unit: 15, bytes: [0x03] }],
+    "IE15 RUS: Ctrl+с is still a control code, not a recoded letter");
+
+  // A terminal whose local switch is LAT has nothing to recode: a Cyrillic
+  // key types nothing and is not swallowed, exactly as on the DECscope.
+  const ieLat = loadVT52(15, "page-ie15", {
+    terminals: { get: () => ({ kbdCyrillic: false, encodeKeyboardKey() { return null; } }) }
+  });
+  const latCyr = ieLat.press({ key: "\u044E", keyCode: 81, code: "Period" });
+  assert.deepStrictEqual(latCyr.calls, [], "IE15 LAT: a Cyrillic key types nothing");
+  assert.strictEqual(latCyr.event.prevented, false, "IE15 LAT: and is not swallowed");
+
+  // ---- Auto RUS/LAT follow (the 15IE's encodeLocalKeys) -----------------
+  // With the follow on the dialect returns the SO/SI prefix in the SAME array
+  // as the letter, [] swallows an unmappable character and null leaves the
+  // host's plain ASCII path alone.
+  const autoTerm = {
+    unit: 15,
+    autoRusLat: true,
+    encodeLocalKeys(key) {
+      if (key === "\u0444") return [0x0E, 0x40];
+      if (key === "a") return [0x0F, 0x61];
+      if (key === "\u0451") return [];
+      return null;
+    }
+  };
+  const auto = loadVT52(15, "page-ie15", {
+    terminals: { get: (u) => (u === 15 ? autoTerm : null) }
+  });
+
+  const seq = auto.press({ key: "\u0444", keyCode: 65, code: "KeyA" });
+  assert.deepStrictEqual(seq.calls, [{ unit: 15, bytes: [0x0E, 0x40] }],
+    "IE15 auto: Cyrillic goes out as one SO + KOI-7 queue write");
+  assert.strictEqual(seq.event.prevented, true, "IE15 auto: and the key is consumed");
+
+  assert.deepStrictEqual(auto.press({ key: "a", keyCode: 65, code: "KeyA" }).calls,
+    [{ unit: 15, bytes: [0x0F, 0x61] }],
+    "IE15 auto: Latin selects LAT and sends ASCII");
+
+  const swallowed = auto.press({ key: "\u0451", keyCode: 192, code: "Backquote" });
+  assert.deepStrictEqual(swallowed.calls, [], "IE15 auto: unmapped Cyrillic sends nothing");
+  assert.strictEqual(swallowed.event.prevented, true, "IE15 auto: and is swallowed");
+
+  assert.deepStrictEqual(
+    auto.press({ key: "\u0441", keyCode: 67, code: "KeyC", ctrlKey: true }).calls,
+    [{ unit: 15, bytes: [0x03] }],
+    "IE15 auto: Ctrl+<letter> stays a control code, never a recoded letter");
+
+  assert.deepStrictEqual(
+    auto.press({ key: "\u0444", keyCode: 65, code: "KeyA", ctrlKey: true, altKey: true }).calls,
+    [{ unit: 15, bytes: [0x0E, 0x40] }],
+    "IE15 auto: AltGr (ctrlKey+altKey) reaches the layout hook, not the Ctrl branch");
+
+  assert.deepStrictEqual(auto.press({ key: "5", keyCode: 53, code: "Digit5" }).calls,
+    [{ unit: 15, bytes: [0x35] }],
+    "IE15 auto: a digit takes the plain ASCII path");
 
   console.log("keyboard-layout: all tests passed");
 }
