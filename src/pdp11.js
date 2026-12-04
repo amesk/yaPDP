@@ -1410,6 +1410,15 @@ function pdp11Processor() {
     // (panel CONT/START, boot, state restore) — no caller has to remember.
     if (CPU.runState === STATE_RUN && CPU.haltReason) CPU.haltReason = null;
 
+    // Deliver due device deadlines (shared queue) before the state switch, so
+    // a deadline that matures while the CPU waits or halts can still wake it
+    // (the loop re-arms every 4 ms in every state). Adapters without the
+    // method — older test builds — are tolerated, and an empty queue costs
+    // one length check.
+    if (typeof iopage !== 'undefined' && typeof iopage.processPendingTimers === 'function') {
+        iopage.processPendingTimers();
+    }
+
     switch (CPU.runState) {
         case STATE_STEP:
             CPU.runState = STATE_HALT; // fall through to execute one instruction then halt
@@ -1423,6 +1432,12 @@ function pdp11Processor() {
                 // script loading) so the CPU loop never throws a ReferenceError.
                 if (typeof iopage !== 'undefined') {
                     iopage.processPendingCallbacks();
+                }
+                // Deliver due device deadlines once per instruction — ~1 ms
+                // granularity inside the batch loop, independent of the batch
+                // size. Same guard: the adapter may lack the method.
+                if (typeof iopage !== 'undefined' && typeof iopage.processPendingTimers === 'function') {
+                    iopage.processPendingTimers();
                 }
                 // check if an interrupt has been requested - with a one instruction delay after SPL (!)
                 if (CPU.interruptRequested) {
@@ -2395,7 +2410,16 @@ function pdp11Processor() {
             }
     }
 
-    schedulePdp11Processor(4);
+    // Wake on the next device deadline instead of the fixed 4 ms idle tick:
+    // a WAITing guest gets its DL11 DONE interrupt from the shared queue, so
+    // a slower tick would pace console output at a fraction of 9600 baud.
+    // A due time that is already closer only shortens this idle wait.
+    let nextTick = 4;
+    if (typeof iopage !== 'undefined' && typeof iopage.nextTimerDelay === 'function') {
+        const due = iopage.nextTimerDelay();
+        if (typeof due === 'number' && due >= 0 && due < nextTick) nextTick = due;
+    }
+    schedulePdp11Processor(nextTick);
     updateLights();
 }
 
