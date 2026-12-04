@@ -95,19 +95,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/pdp11-app.js`, `tests/terminal-fonts.test.js`, `tests/ie15-font.test.js`)
 
 - **The 15IE-00-013 cabinet carries working RUS and LAT keyboard-switch keys.**
-  The two keys drawn on the front panel are click targets for the terminal's
-  local keyboard layout: RUS turns the Cyrillic layout on (`kbdCyrillic`) and LAT
-  returns to Latin, and neither click sends a byte to the guest — the keys act on
-  the input side only. While Cyrillic is selected the physical keyboard emits
-  KOI-7 N2 codes, while Latin sends plain ASCII. The screen's character-generator
-  register keeps answering only to the computer's SO/SI codes; a click never
-  changes it. The cabinet's RUS_LAMP and LAT_LAMP indicators show which layout
-  the keys will emit — exactly one lamp is lit, driven by a `data-kbd` attribute
-  on the terminal rig and the stylesheet. Both zones are invisible until hovered,
-  when they light up and show a pointer cursor, and a click returns focus to the
-  terminal so the next keystroke still lands. (`assets/15ie-00-013.svg`,
-  `css/pdp11.css`, `src/dialect/ie15.js`, `src/pdp11-app.js`,
-  `tests/ie15-rus-lat-regions.test.js`, `tests/keyboard-layout.test.js`)
+  The two keys drawn on the front panel are click targets for the terminal's own
+  layout switch: RUS turns the Cyrillic layout on (`kbdCyrillic`) and LAT returns
+  to Latin, and an actual change of layout is reported to the computer as SO
+  (0x0E) / SI (0x0F). While Cyrillic is selected the physical keyboard emits
+  KOI-7 N2 codes, while Latin sends plain ASCII. The keys move the local layout
+  only: the tube's character-generator register (`cyrillic`) is switched solely
+  by SO/SI received from the guest, so a system that never sends them keeps
+  drawing Latin whatever the keys say. The cabinet's RUS_LAMP and LAT_LAMP
+  indicators show which layout the keys will emit — exactly one lamp is lit,
+  driven by a `data-kbd` attribute on the terminal rig and the stylesheet. Both
+  zones are invisible until hovered, when they light up and show a pointer
+  cursor, and a click returns focus to the terminal so the next keystroke still
+  lands. (`assets/15ie-00-013.svg`, `css/pdp11.css`, `src/dialect/ie15.js`,
+  `src/pdp11-app.js`, `tests/ie15-rus-lat-regions.test.js`,
+  `tests/keyboard-layout.test.js`)
 
 - **The 15IE keyboard switch follows the alphabet you type.** A Cyrillic letter
   moves the local layout to RUS, folds the letter to upper case and sends its
@@ -118,6 +120,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `css/pdp11.css`, `tests/ie15-auto-layout.test.js`,
   `tests/mobile-input-encode.test.js`, `tests/ie15-zoom-layout-keys.test.js`,
   `docs/FEATURES.md`)
+
+- **RAFOS+ on an RK05 pack, with Russian diagnostics.** `goodies/rafos.dsk` is
+  the Soviet RT-11 clone regenerated with `$KIR=1`: its system messages are
+  Russian and the rest is the distribution's own files, and the pack boots from
+  RK0. The diagnostics are stored in KOI-7 and the system sends no SO/SI, so a
+  15IE console in its LAT register prints them as Latin
+  (`?KMON-F-newernaq komanda`); the Cyrillic text appears once the guest selects
+  the KOI-7 register with SO (0x0E). (`goodies/rafos.dsk`, `goodies/rafos.md`)
 
 ### Changed
 
@@ -257,8 +267,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The 15IE-00-013 no longer enters DEC Special Graphics.** `ESC F` / `ESC G`
   are recognised and dropped as no-ops, so the tube keeps its KOI-7 N2 character
-  generator: LAT prints `q` as `q` and RUS prints it as the KOI-7 Cyrillic
-  letter U+042F, never as a DEC line-drawing glyph.
+  generator: the LAT register prints `q` as `q` and the Cyrillic register prints
+  it as the KOI-7 letter U+042F, never as a DEC line-drawing glyph.
   (`src/dialect/ie15.js`, `tests/ie15.test.js`)
 
 - **The 15IE-00-013 cabinet is no longer stretched and its picture sits in the
