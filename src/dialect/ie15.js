@@ -106,13 +106,14 @@
         }
 
         /**
-         * setKeyboardLayout(on) — move the LOCAL RUS/LAT switch.
+         * setKeyboardLayout(on) — move the LOCAL RUS/LAT keyboard switch.
          *
          * Returns the register byte to report to the guest (SO for RUS, SI for
-         * LAT), or null when the switch was already in that position. Updating
-         * the cabinet lamps and reporting the register are one operation: the
-         * guest, the lamps and kbdCyrillic can never disagree, and a repeated
-         * click cannot send a second SO/SI.
+         * LAT), or null when the switch was already in that position. Moving
+         * the switch, the cabinet lamps and the SO/SI report are one
+         * operation: the lamps and kbdCyrillic can never disagree, and a
+         * repeated click cannot send a second SO/SI. The DISPLAY register
+         * (cyrillic) is deliberately untouched — only the guest switches it.
          */
         setKeyboardLayout(on) {
             on = !!on;
@@ -148,7 +149,15 @@
             return prefix.concat([byte]);
         }
 
-        /** KOI-7 N2 register: false = LAT (Latin), true = RUS (Cyrillic). */
+        /**
+         * KOI-7 N2 DISPLAY register (which alphabet the generator draws):
+         * false = LAT (Latin), true = RUS (Cyrillic).
+         *
+         * Moved ONLY by SO/SI bytes received FROM THE GUEST (see putChar).
+         * The cabinet's RUS/LAT key does not touch it: that key is the local
+         * keyboard layout, and it merely tells the guest which register to
+         * select by sending SO/SI on the line.
+         */
         cyrillic = false;
 
         /**
@@ -289,14 +298,16 @@
     // =========================================================================
     // Cabinet keys — RUS / LAT
     // -------------------------------------------------------------------------
-    // The 15IE's front panel carries the two keyboard-layout keys: they change
-    // which codes the terminal's keys emit AND tell the computer which register
-    // is selected, exactly like the real cabinet — RUS sends SO (0x0E), LAT
-    // sends SI (0x0F). They never touch the SCREEN register (cyrillic), which
-    // the guest still switches by its own SO/SI. The artwork marks them with
-    // the tracing rects labelled "RUS" and "LAT" (the inliner publishes those
-    // labels as .vt52-layer-RUS / .vt52-layer-LAT); css/pdp11.css turns them
-    // into transparent hit areas.
+    // The 15IE's front panel carries the two keyboard-layout keys. They change
+    // which codes the terminal's keys emit (kbdCyrillic) and tell the computer
+    // which register is selected, exactly like the real cabinet: RUS sends SO
+    // (0x0E), LAT sends SI (0x0F). They do NOT move the tube's DISPLAY
+    // register (cyrillic): the alphabet the generator draws is switched only
+    // by SO/SI received from the guest, so a guest that ignores the request
+    // keeps drawing whatever it selected itself. The artwork marks the keys
+    // with the tracing rects labelled "RUS" and "LAT" (the inliner publishes
+    // those labels as .vt52-layer-RUS / .vt52-layer-LAT); css/pdp11.css turns
+    // them into transparent hit areas.
     //
     // The handler resolves the terminal from the shared registry on every
     // click instead of closing over the instance: the rig outlives a
@@ -319,8 +330,8 @@
      * Zoom hides the cabinet (.vt52-backdrop), so the artwork's own keys are
      * unreachable there. The pair lives INSIDE .vt52-rig but OUTSIDE the
      * backdrop, and only the stylesheet decides when to show it (the zoomed
-     * 15IE rig). It drives the same setKeyboardLayout(), so the lamps and the
-     * guest's register never diverge.
+     * 15IE rig). It drives the same setKeyboardLayout(), so the floating keys,
+     * the cabinet lamps and kbdCyrillic never diverge.
      */
     function installZoomLayoutKeys(rigEl) {
         if (!rigEl || typeof rigEl.querySelector !== 'function') return;
@@ -364,11 +375,12 @@
             if (!rus && !lat) return;
             if (ev.preventDefault) ev.preventDefault();
             if (ev.stopPropagation) ev.stopPropagation();
-            // Flip the local switch and report the register to the computer:
-            // RUS sends SO (0x0E), LAT sends SI (0x0F). The SCREEN register
-            // (cyrillic) is the guest's alone and is left untouched. A click on
+            // Flip the local keyboard switch and report the layout to the
+            // computer: RUS sends SO (0x0E), LAT sends SI (0x0F). A click on
             // the already-active key reports nothing (setKeyboardLayout is the
             // single point that moves the switch and the lamps together).
+            // The tube's DISPLAY register is not touched here: the guest owns
+            // it and moves it with its own SO/SI.
             var term = VT.get(unit);
             if (term) {
                 var report = term.setKeyboardLayout(rus);
