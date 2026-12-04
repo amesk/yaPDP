@@ -4,10 +4,11 @@
  *
  * The front panel's two keys are drawn into the artwork as the rects labelled
  * "RUS" and "LAT" (the inliner publishes those labels as .vt52-layer-RUS /
- * .vt52-layer-LAT). On the real 15IE they switch the keyboard layout AND tell
- * the computer which register is selected: RUS sends SO (0x0E), LAT sends SI
- * (0x0F). The screen (character-generator) register is switched by the guest
- * alone and must not follow the cabinet keys.
+ * .vt52-layer-LAT). They switch the LOCAL keyboard layout (kbdCyrillic) and
+ * tell the computer which layout is selected: RUS sends SO (0x0E), LAT sends
+ * SI (0x0F). They do NOT move the tube's DISPLAY register (cyrillic): the
+ * alphabet the generator draws is switched only by SO/SI received from the
+ * guest, so the screen follows the guest, never the cabinet key.
  *
  * The tests also cover the input side of the switch: while RUS is selected a
  * Cyrillic character coming from the host OS layout is recoded to the KOI-7 N2
@@ -254,9 +255,9 @@ function run() {
   // The floating zoom pair is built once, together with the lamp wiring.
   assert.ok(rig.zoom, "the floating zoom layout pair must be built on the rig");
   const zoomWrap = rig.zoom;
-  const screenRegister = term.cyrillic;
+  assert.strictEqual(term.cyrillic, false, "the tube starts in the LAT register");
 
-  // RUS: local layout plus SO (0x0E) to the computer, screen register untouched.
+  // RUS: local layout plus SO (0x0E) to the computer — nothing else.
   const rus = click(rig, "RUS");
   assert.deepStrictEqual(sent, [{ unit, bytes: [0x0E] }],
     "clicking RUS must send SO (0x0E) to the PDP-11");
@@ -264,8 +265,8 @@ function run() {
     "clicking RUS selects the local Cyrillic keyboard");
   assert.strictEqual(rig.attributes["data-kbd"], "rus",
     "clicking RUS switches the lamp pair to the Russian indicator");
-  assert.strictEqual(term.cyrillic, screenRegister,
-    "the SCREEN register follows the guest's SO/SI alone, not the cabinet key");
+  assert.strictEqual(term.cyrillic, false,
+    "clicking RUS must NOT move the tube's display register (the guest owns it)");
   assert.ok(rus.prevented && rus.stopped,
     "the key click must not fall through to other handlers");
 
@@ -293,8 +294,16 @@ function run() {
     "clicking LAT selects the local Latin keyboard");
   assert.strictEqual(rig.attributes["data-kbd"], "lat",
     "clicking LAT switches the lamp pair back to the Latin indicator");
-  assert.strictEqual(term.cyrillic, screenRegister,
-    "the SCREEN register is still the guest's alone");
+  assert.strictEqual(term.cyrillic, false,
+    "neither cabinet key moved the display register");
+  // The DISPLAY register answers to the guest only: SO/SI received from the
+  // guest is the one and only thing that shifts the alphabet on the tube.
+  term.putChar(0x0E);
+  assert.strictEqual(term.cyrillic, true, "the guest's SO selects RUS");
+  assert.strictEqual(term.kbdCyrillic, false,
+    "the guest's register does not move the local keyboard switch");
+  term.putChar(0x0F);
+  assert.strictEqual(term.cyrillic, false, "the guest's SI returns the tube to LAT");
   // Under the auto follow a Cyrillic key is still recoded (the caller selects
   // RUS itself); with the follow off the old manual contract returns null.
   assert.strictEqual(term.encodeKeyboardKey("\u044E"), 0x40,
