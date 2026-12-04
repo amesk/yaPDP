@@ -191,6 +191,31 @@ was never sold with another — and its keyboard was mechanical, so it has no
 click to make. Reverse video is the DECscope's switch only; a VT100 shows
 inverse text when a program asks for it with the SGR 7 attribute.
 
+## 15IE-00-013 terminal (Cyrillic)
+
+The Soviet 15IE-00-013 video terminal — the "Friazino display" that served the
+DVK and UK-NC class machines — is a VT52-class terminal over the KOI-7 N2
+(GOST 19768-74) character generator. It has its own cabinet artwork
+([`assets/15ie-00-013.svg`](../assets/15ie-00-013.svg)), a green-phosphor tube
+and its own Cyrillic display face. SO (0x0E) selects the Cyrillic register and
+SI (0x0F) returns to Latin, but those bytes come from the guest — the emulator
+never switches the screen register on its own, exactly like the real terminal.
+
+The keyboard layout follows the alphabet being typed. A Cyrillic letter selects
+the RUS layout automatically, is folded to upper case and is sent as its KOI-7
+N2 code; a Latin letter selects LAT and is sent as ASCII. The emulated terminal
+reports SO/SI to the guest only when the switch actually moves, and the letter
+travels in the same input write, so the guest's echo prints in the right
+register. Digits, punctuation and control keys never move the switch, which
+keeps the manual RUS/LAT choice meaningful for the ambiguous `0x40-0x5F` range
+(letters in RUS). The behaviour applies to the physical keyboard, text mode and
+the on-screen (mobile) keyboard alike. Cyrillic outside KOI-7 N2 (`yo`,
+Ukrainian letters) has no code and the key is ignored rather than mangled.
+
+The cabinet's own RUS/LAT keys are clickable; in zoom mode, where the cabinet
+is hidden, a floating RUS/LAT pair appears in the corner of the tube so the
+layout stays selectable and visible.
+
 ## Startup gate
 
 Opening the emulator on a slow link used to assemble the machine on screen: the

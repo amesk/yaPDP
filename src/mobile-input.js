@@ -96,7 +96,12 @@ var MobileInput = (function () {
     // single CR — the teletype convention, and what the physical Enter
     // handler sends. Every other character is masked to 7 bits, exactly like
     // the paste path.
-    function translateInputData(data) {
+    //
+    // An optional encodeChar(char) lets a dialect own the encoding: it returns
+    // an array of bytes (SO/SI prefix included), [] to swallow the character,
+    // or null to leave it to the 7-bit mask below. The 15IE uses this for
+    // Cyrillic — without it `0x441 & 0x7F` would send a Latin 'A'.
+    function translateInputData(data, encodeChar) {
         if (!data) return [];
         data = String(data);
         var bytes = [];
@@ -107,6 +112,13 @@ var MobileInput = (function () {
                 if (ch === 13 && i + 1 < data.length && data.charCodeAt(i + 1) === 10) i++;
                 bytes.push(13);
                 continue;
+            }
+            if (typeof encodeChar === "function") {
+                var encoded = encodeChar(data.charAt(i));
+                if (Array.isArray(encoded)) {
+                    for (var j = 0; j < encoded.length; j++) bytes.push(encoded[j]);
+                    continue;
+                }
             }
             bytes.push(ch & 0x7F);
         }
@@ -174,12 +186,14 @@ var MobileInput = (function () {
     // One typing event through the latch. Returns the bytes to send and the
     // latch's state afterwards — the latch is consumed only by a character it
     // actually translated, so a stray key does not drop it silently.
-    function applyCtrlLatch(data, latched) {
+    // The latch keeps priority over the dialect encoder: while Ctrl is held a
+    // character is a control code, never a recoded letter.
+    function applyCtrlLatch(data, latched, encodeChar) {
         if (latched) {
             var code = controlCode(data);
             if (code !== null) return { bytes: [code], latch: false };
         }
-        return { bytes: translateInputData(data), latch: !!latched };
+        return { bytes: translateInputData(data, encodeChar), latch: !!latched };
     }
 
     var ctrlLatched = false;
@@ -275,6 +289,8 @@ var MobileInput = (function () {
         opts = opts || {};
         var doc = opts.document || (typeof document !== "undefined" ? document : null);
         var onBytes = (typeof opts.onBytes === "function") ? opts.onBytes : function () { };
+        // Optional dialect encoder for one character (see translateInputData).
+        var encodeChar = (typeof opts.encodeChar === "function") ? opts.encodeChar : null;
         var noop = {
             element: null,
             focus: function () { },
@@ -337,7 +353,7 @@ var MobileInput = (function () {
 
         // One typed character, through the Ctrl latch when it is on.
         function bytesFor(data) {
-            var res = applyCtrlLatch(data, ctrlLatched);
+            var res = applyCtrlLatch(data, ctrlLatched, encodeChar);
             if (res.latch !== ctrlLatched) setCtrlLatch(res.latch);
             return res.bytes;
         }

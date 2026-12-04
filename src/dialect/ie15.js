@@ -54,8 +54,110 @@
             return Object.freeze(map);
         })();
 
+        /**
+         * KOI-7 N2 INPUT encoder — the reverse of KOI7_ROW.
+         *
+         * The 15IE keyboard sits on the QWERTY positions: a key sends the
+         * ASCII code of the Latin capital printed on that key, and the
+         * generator prints the KOI-7 letter for that code (see graphicsChar).
+         * Built from KOI7_ROW so the two directions can never drift apart.
+         * Both cases fold to the one byte because the tube has no lower case.
+         * This table is for the keys only; it never touches the screen
+         * register, which the guest switches with SO/SI.
+         */
+        static KOI7_KEY_BYTES = (() => {
+            const map = Object.create(null);
+            for (let i = 0; i < Terminal.KOI7_ROW.length; i++) {
+                map[Terminal.KOI7_ROW.charCodeAt(i)] = 0x40 + i;
+                map[Terminal.KOI7_ROW[i].toLowerCase().charCodeAt(0)] = 0x40 + i;
+            }
+            return Object.freeze(map);
+        })();
+
+        /**
+         * Auto RUS/LAT follow: the local layout selects itself from the class
+         * of the character being typed (Cyrillic -> RUS, Latin -> LAT). It is a
+         * runtime flag, never persisted, and touches kbdCyrillic only.
+         */
+        autoRusLat = true;
+
+        /** Cabinet element for the lamp pair and the zoom keys (not serialized). */
+        rigEl = null;
+
+        /**
+         * classifyLayout(key) — which input class a typed character belongs to.
+         *
+         * 'rus'               a KOI-7 N2 letter (either case): switch RUS and
+         *                     send the 0x40+i byte;
+         * 'lat'               A-Z / a-z: switch LAT and send ASCII;
+         * 'unmapped-cyrillic' Cyrillic outside KOI-7 N2 (yo, Ukrainian): no
+         *                     code exists, so the key is swallowed;
+         * 'other'             digits, punctuation, space: the plain ASCII path,
+         *                     the local switch stays where the operator put it;
+         * null                not a single character (Enter, arrows, F-keys).
+         */
+        static classifyLayout(key) {
+            if (typeof key !== 'string' || key.length !== 1) return null;
+            const code = key.charCodeAt(0);
+            if (Terminal.KOI7_KEY_BYTES[code] !== undefined) return 'rus';
+            if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return 'lat';
+            if (code >= 0x400 && code <= 0x4FF) return 'unmapped-cyrillic';
+            return 'other';
+        }
+
+        /**
+         * setKeyboardLayout(on) — move the LOCAL RUS/LAT switch.
+         *
+         * Returns the register byte to report to the guest (SO for RUS, SI for
+         * LAT), or null when the switch was already in that position. Updating
+         * the cabinet lamps and reporting the register are one operation: the
+         * guest, the lamps and kbdCyrillic can never disagree, and a repeated
+         * click cannot send a second SO/SI.
+         */
+        setKeyboardLayout(on) {
+            on = !!on;
+            if (on === this.kbdCyrillic) return null;
+            this.kbdCyrillic = on;
+            if (this.rigEl) applyKbdState(this.rigEl, on);
+            return on ? SO : SI;
+        }
+
+        /**
+         * encodeLocalKeys(key) — the byte sequence one typed character puts on
+         * the wire, including the SO/SI prefix when the local switch moves.
+         *
+         * Returns null when the character is left to the host's ASCII path
+         * (digits, punctuation, Enter...) and [] when the key must be
+         * swallowed (Cyrillic outside KOI-7 N2). The prefix and the letter
+         * travel as one array, so the guest's echo prints in the new register.
+         */
+        encodeLocalKeys(key) {
+            if (!this.autoRusLat) {
+                const b = this.encodeKeyboardKey(key);
+                return (b === null) ? null : [b];
+            }
+            const kind = Terminal.classifyLayout(key);
+            if (kind === null || kind === 'other') return null;
+            if (kind === 'unmapped-cyrillic') return [];
+            const prefix = [];
+            const report = this.setKeyboardLayout(kind === 'rus');
+            if (report !== null) prefix.push(report);
+            const byte = (kind === 'rus')
+                ? Terminal.KOI7_KEY_BYTES[key.charCodeAt(0)]
+                : (key.charCodeAt(0) & 0x7F);
+            return prefix.concat([byte]);
+        }
+
         /** KOI-7 N2 register: false = LAT (Latin), true = RUS (Cyrillic). */
         cyrillic = false;
+
+        /**
+         * LOCAL keyboard layout selected by the cabinet's RUS/LAT keys:
+         * false = LAT, true = RUS. Independent of `cyrillic` above — the
+         * screen register is switched ONLY by the guest with SO/SI, while
+         * this flag changes only the bytes the physical keys emit.
+         */
+        kbdCyrillic = false;
 
         /**
          * putChar(ch) — the two shift controls and the fill byte.
@@ -112,6 +214,24 @@
         }
 
         /**
+         * encodeKeyboardKey(key) — a printable character as the byte the 15IE
+         * keyboard would put on the wire, or null to let the host's plain
+         * ASCII path run.
+         *
+         * With the auto RUS/LAT follow on, every Cyrillic letter is recoded
+         * (the caller selects RUS itself), so this stays a single source of
+         * truth for the KOI-7 table; Latin still returns null and takes the
+         * host's ASCII path. With the follow off it is the plain local switch:
+         * only RUS recodes, exactly as the physical switch behaves.
+         */
+        encodeKeyboardKey(key) {
+            if (!this.autoRusLat && !this.kbdCyrillic) return null;
+            if (typeof key !== 'string' || key.length !== 1) return null;
+            const byte = Terminal.KOI7_KEY_BYTES[key.charCodeAt(0)];
+            return byte === undefined ? null : byte;
+        }
+
+        /**
          * Power-on condition: the tube is GREEN and only green.
          *
          * The 15IE-00-013 was built around a green-phosphor CRT, never the
@@ -128,7 +248,13 @@
             return { phosphor: "p1" };
         }
 
-        /** Power-on / RIS (ESC c): the generator comes up in LAT. */
+        /**
+         * Power-on / RIS (ESC c): the generator comes up in LAT.
+         *
+         * Only the SCREEN register is reset. The RUS/LAT keyboard switch is a
+         * local control the operator sets by hand, so kbdCyrillic survives a
+         * reset exactly like the physical switch does.
+         */
         reset() {
             super.reset();
             this.cyrillic = false;
@@ -141,6 +267,11 @@
          * so the register is added here as one extra key. Old snapshots have
          * no `cyrillic` key; restore() then falls back to LAT, the same
          * condition reset() establishes.
+         *
+         * The LOCAL keyboard flag (kbdCyrillic) is deliberately NOT stored:
+         * it is the position of a switch on the operator's desk, not
+         * guest-visible state. A restore leaves it as the operator left it;
+         * a fresh terminal starts on LAT.
          */
         snapshot() {
             const state = super.snapshot();
@@ -153,6 +284,113 @@
             super.restore(state);
             this.cyrillic = !!(state && state.cyrillic === true);
         }
+    }
+
+    // =========================================================================
+    // Cabinet keys — RUS / LAT
+    // -------------------------------------------------------------------------
+    // The 15IE's front panel carries the two keyboard-layout keys: they change
+    // which codes the terminal's keys emit AND tell the computer which register
+    // is selected, exactly like the real cabinet — RUS sends SO (0x0E), LAT
+    // sends SI (0x0F). They never touch the SCREEN register (cyrillic), which
+    // the guest still switches by its own SO/SI. The artwork marks them with
+    // the tracing rects labelled "RUS" and "LAT" (the inliner publishes those
+    // labels as .vt52-layer-RUS / .vt52-layer-LAT); css/pdp11.css turns them
+    // into transparent hit areas.
+    //
+    // The handler resolves the terminal from the shared registry on every
+    // click instead of closing over the instance: the rig outlives a
+    // re-initialise, so the same listener must act on the CURRENT terminal.
+    // The listener is still installed once per rig (idempotent), which is
+    // what keeps a re-initialise from double-toggling or duplicating it.
+    // =========================================================================
+    // The artwork's RUS_LAMP / LAT_LAMP indicators are plain layers inside the
+    // inlined SVG, so only the stylesheet can choose which one is lit. It keys
+    // off an attribute of the RIG rather than of the terminal: the rig outlives
+    // a re-initialise, and the artwork layers are replaced on every inline.
+    function applyKbdState(rigEl, on) {
+        if (!rigEl || typeof rigEl.setAttribute !== 'function') return;
+        rigEl.setAttribute('data-kbd', on ? 'rus' : 'lat');
+    }
+
+    /**
+     * installZoomLayoutKeys(rigEl) — the floating RUS/LAT pair for zoom.
+     *
+     * Zoom hides the cabinet (.vt52-backdrop), so the artwork's own keys are
+     * unreachable there. The pair lives INSIDE .vt52-rig but OUTSIDE the
+     * backdrop, and only the stylesheet decides when to show it (the zoomed
+     * 15IE rig). It drives the same setKeyboardLayout(), so the lamps and the
+     * guest's register never diverge.
+     */
+    function installZoomLayoutKeys(rigEl) {
+        if (!rigEl || typeof rigEl.querySelector !== 'function') return;
+        if (typeof document === 'undefined' || !document.createElement) return;
+        if (rigEl.querySelector('.vt52-zoom-keys')) return; // idempotent
+        var wrap = document.createElement('div');
+        wrap.className = 'vt52-zoom-keys';
+        wrap.setAttribute('role', 'group');
+        wrap.setAttribute('aria-label', 'Keyboard layout');
+        // Cyrillic labels are escaped: the sources stay ASCII-only.
+        wrap.innerHTML =
+            '<button type="button" data-ie15-shift="rus" class="vt52-zoom-key">\u0420\u0423\u0421</button>' +
+            '<button type="button" data-ie15-shift="lat" class="vt52-zoom-key">\u041B\u0410\u0422</button>';
+        rigEl.appendChild(wrap);
+    }
+
+    function installShiftKeys(rigEl, unit) {
+        if (!rigEl || typeof rigEl.addEventListener !== 'function') return;
+        // Re-sync the lamp pair on every initialise: a re-initialise builds a
+        // fresh terminal (kbdCyrillic = false) while the rig and its delegated
+        // listener survive, so the attribute is re-applied even when the
+        // listener itself is not installed a second time.
+        var current = VT.get(unit);
+        applyKbdState(rigEl, !!(current && current.kbdCyrillic));
+        installZoomLayoutKeys(rigEl);
+        if (rigEl.__yapdpIe15ShiftKeys) return; // idempotent per rig
+        rigEl.__yapdpIe15ShiftKeys = true;
+        rigEl.addEventListener('click', function (ev) {
+            var target = ev && ev.target;
+            if (!target || typeof target.closest !== 'function') return;
+            // The zoom pair and the artwork rects report the same thing: which
+            // local layout was selected. A missing zoom element leaves the
+            // artwork decision in place.
+            var rus = !!target.closest('.vt52-layer-RUS');
+            var lat = !rus && !!target.closest('.vt52-layer-LAT');
+            var shiftEl = target.closest('[data-ie15-shift]');
+            if (shiftEl && typeof shiftEl.getAttribute === 'function') {
+                rus = shiftEl.getAttribute('data-ie15-shift') === 'rus';
+                lat = !rus;
+            }
+            if (!rus && !lat) return;
+            if (ev.preventDefault) ev.preventDefault();
+            if (ev.stopPropagation) ev.stopPropagation();
+            // Flip the local switch and report the register to the computer:
+            // RUS sends SO (0x0E), LAT sends SI (0x0F). The SCREEN register
+            // (cyrillic) is the guest's alone and is left untouched. A click on
+            // the already-active key reports nothing (setKeyboardLayout is the
+            // single point that moves the switch and the lamps together).
+            var term = VT.get(unit);
+            if (term) {
+                var report = term.setKeyboardLayout(rus);
+                if (report !== null && typeof term.receiveRoutine === 'function') {
+                    term.receiveRoutine(unit, [report]);
+                }
+            }
+            // The rect is not a focusable control: clicking it would otherwise
+            // move focus to <body> and the next keystroke would not reach the
+            // terminal. Put focus back on whichever input this rig shows (the
+            // hidden one is skipped via offsetParent === null).
+            var inputs = (typeof rigEl.querySelectorAll === 'function')
+                ? rigEl.querySelectorAll('textarea.vt52-textarea, canvas')
+                : [];
+            for (var i = 0; i < inputs.length; i++) {
+                var input = inputs[i];
+                if (!input || typeof input.focus !== 'function') continue;
+                if (input.offsetParent === null) continue;
+                input.focus();
+                break;
+            }
+        });
     }
 
     // Publish the class so tooling and tests can name it, exactly like the
@@ -181,6 +419,19 @@
             textArea,
             screenCanvas
         }, options || {})));
+        // The cabinet's RUS / LAT keys are physical controls of THIS terminal,
+        // so the dialect wires them here, where the unit and the rig are known.
+        // screenCanvas is absent on headless benches — no cabinet, nothing to
+        // wire.
+        var rigEl = (screenCanvas && typeof screenCanvas.closest === 'function')
+            ? screenCanvas.closest('.vt52-rig')
+            : null;
+        // The terminal keeps the rig so setKeyboardLayout() can move the lamps
+        // from any input path (canvas, text mode, mobile bridge). The element is
+        // a host object, never part of the snapshot.
+        var term = VT.get(unit);
+        if (term) term.rigEl = rigEl;
+        installShiftKeys(rigEl, unit);
     }
 
     function ie15Get(unit) {

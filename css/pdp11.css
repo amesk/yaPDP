@@ -3352,6 +3352,57 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
     fill: var(--vt52-bg) !important;
 }
 
+/* The 15IE-00-013's RUS / LAT shift keys ----------------------------------
+   The artwork marks the two keys with the red tracing rects labelled "RUS"
+   and "LAT" and leaves them display:none for the artist's convenience. They
+   are real operator controls, though: clicking one injects SO (0x0E) or
+   SI (0x0F) into the guest (see installShiftKeys in src/dialect/ie15.js).
+   These declarations are !important because those authoring markers are
+   INLINE on the rects (display, fill, stroke) and an inline style wins the
+   cascade otherwise. The rects stay invisible — transparent fill, no stroke —
+   until hovered; pointer-events:all makes the whole box the hit area even
+   though .vt52-backdrop is pointer-events:none (a descendant may re-enable
+   hit testing). */
+.vt52-rig[data-dialect="ie15"] .vt52-layer-RUS,
+.vt52-rig[data-dialect="ie15"] .vt52-layer-LAT {
+    display: inline !important;
+    fill: transparent !important;
+    stroke: transparent !important;
+    pointer-events: all;
+    cursor: pointer;
+}
+
+.vt52-rig[data-dialect="ie15"] .vt52-layer-RUS:hover,
+.vt52-rig[data-dialect="ie15"] .vt52-layer-LAT:hover {
+    fill: rgba(43, 214, 43, 0.18) !important;
+    stroke: rgba(43, 214, 43, 0.55) !important;
+}
+
+/* The 15IE-00-013's RUS / LAT indicators --------------------------------
+   The artwork carries two lamp layers, RUS_LAMP and LAT_LAMP (published by the
+   inliner as .vt52-layer-RUS_LAMP / .vt52-layer-LAT_LAMP). Exactly one of them
+   must light: the one matching the LOCAL keyboard switch. The position is
+   published by the dialect as data-kbd on the rig (applyKbdState in
+   src/dialect/ie15.js), so these rules stay declarative and need no DOM work
+   of their own. !important because the authoring file puts inline styles on
+   the cabinet paths and display:inline on the lamps themselves: the inliner
+   strips only display:inline, so the pair must not depend on that cleanup. */
+.vt52-rig[data-dialect="ie15"][data-kbd="rus"] .vt52-layer-RUS_LAMP {
+    display: inline !important;
+}
+
+.vt52-rig[data-dialect="ie15"][data-kbd="rus"] .vt52-layer-LAT_LAMP {
+    display: none !important;
+}
+
+.vt52-rig[data-dialect="ie15"][data-kbd="lat"] .vt52-layer-RUS_LAMP {
+    display: none !important;
+}
+
+.vt52-rig[data-dialect="ie15"][data-kbd="lat"] .vt52-layer-LAT_LAMP {
+    display: inline !important;
+}
+
 .vt52-crt {
     /* Marker arithmetic done ONCE, in px: left/top/width/height are the Screen
        marker (x/y/w/h) times --vt52-u (3.779528 px per SVG unit — the 96dpi
@@ -3453,6 +3504,62 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
    leftover, and the scanline overlays cover the GLASS only. */
 .vt52-zoomed .vt52-backdrop {
     display: none;
+}
+
+/* Cabinet hidden in zoom, so the 15IE needs an explicit layout pair there.
+   src/dialect/ie15.js builds the pair inside .vt52-rig but OUTSIDE the
+   backdrop (installZoomLayoutKeys); only the zoomed 15IE shows it, and the lit
+   key follows data-kbd — the same attribute the cabinet lamps use, so the
+   floating pair and the lamps can never disagree. */
+.vt52-zoom-keys {
+    display: none;
+}
+
+.vt52-zoomed[data-dialect="ie15"] .vt52-zoom-keys {
+    display: flex;
+    position: absolute;
+    right: 1.2em;
+    /* The pair belongs on the cabinet's lower plastic band, UNDER the glass:
+       at 1.2em it sat on the seam between the tube's bottom edge and the
+       bezel, which is the line the operator reads as the front-panel joint.
+       The band IS the case wall, so the offset follows that wall: the pair
+       stays on the front lip at any zoom scale. */
+    bottom: calc(var(--vt52-case-wall) * .05);
+    gap: .4em;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.vt52-zoom-key {
+    pointer-events: auto;
+    font: inherit;
+    font-size: .7em;
+    /* .vt52-terminal sets line-height: 0 (the cabinet is one wall of SVG), and
+       "font: inherit" copied that onto the key: the button box collapsed to
+       6px while its label overflowed across the bezel seam, so the pair read as
+       a smudge instead of a control. Give the key its own line box, and keep
+       both the face and the box small enough to sit on the lower plastic band
+       (as tall as the case wall) with a clear pixel under the bezel edge. */
+    line-height: 1.1;
+    letter-spacing: .04em;
+    color: #f4f0e4;
+    background: rgba(24, 24, 24, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: .3em;
+    padding: .07em .5em;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.vt52-zoom-key:hover {
+    background: rgba(60, 60, 60, 0.75);
+}
+
+.vt52-rig[data-kbd="rus"] .vt52-zoom-keys [data-ie15-shift="rus"],
+.vt52-rig[data-kbd="lat"] .vt52-zoom-keys [data-ie15-shift="lat"] {
+    background: rgba(255, 214, 120, 0.9);
+    border-color: rgba(255, 235, 180, 0.9);
+    color: #1c1c1c;
 }
 
 /* --- 1. outer case --- */
