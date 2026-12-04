@@ -947,9 +947,41 @@ function installVT52Keyboard(unit, pageId) {
       return;
     }
 
-    // Ctrl+letter → control codes
-    if (e.ctrlKey && code >= 65 && code <= 90) {
+    // Ctrl+letter → control codes. AltGr on Windows reports ctrlKey as well,
+    // so an AltGr character must NOT become a control code: the !altKey guard
+    // lets it fall through to the local layout below.
+    if (e.ctrlKey && !e.altKey && code >= 65 && code <= 90) {
       sendToUnit([code - 64]); e.preventDefault(); return;
+    }
+
+    // Dialect-local keyboard layout (the 15IE's RUS/LAT switch). The 15IE's
+    // local layout follows the alphabet being typed: Cyrillic selects RUS and
+    // sends the KOI-7 N2 byte, Latin selects LAT and sends ASCII. The SO/SI
+    // prefix and the letter travel as one queue write, so the guest's echo
+    // prints in the right register. A terminal without a local layout
+    // (VT52/VT100) exposes neither method and the plain ASCII path below runs.
+    var localTerm = (typeof window.yapdpCore !== 'undefined' &&
+                     window.yapdpCore.terminals)
+      ? window.yapdpCore.terminals.get(unit) : null;
+    if (localTerm && typeof e.key === 'string' && e.key.length === 1 &&
+        (!e.ctrlKey || e.altKey) && !e.metaKey) {
+      if (typeof localTerm.encodeLocalKeys === 'function') {
+        var seq = localTerm.encodeLocalKeys(e.key);
+        if (Array.isArray(seq)) {
+          if (seq.length) sendToUnit(seq); // one click sound, one queue write
+          e.preventDefault();
+          return;
+        }
+      } else if (typeof localTerm.encodeKeyboardKey === 'function') {
+        // Fallback for terminals without the auto-layout hook (headless
+        // benches, existing tests): one local byte or the plain ASCII path.
+        var keyByte = localTerm.encodeKeyboardKey(e.key);
+        if (keyByte !== null && keyByte !== undefined) {
+          sendToUnit([keyByte]);
+          e.preventDefault();
+          return;
+        }
+      }
     }
 
     // Printable characters — the event's own `key` only, never a transliteration
@@ -1108,6 +1140,16 @@ function installCanvasMobileKeyboard(unit, canvas, pageId) {
   if (!canvas || canvas.__yapdpMobileBridge) return;
   var bridge = MobileInput.create({
     onBytes: function (bytes) { bridgeSendToUnit(unit, bytes); },
+    // A dialect with an auto RUS/LAT follow (the 15IE) encodes each typed
+    // character itself, so the on-screen keyboard sends KOI-7 bytes instead of
+    // the masked `ch & 0x7F` (`0x441 & 0x7F` was a Latin 'A'). Resolved from
+    // the registry on every call: the terminal may be rebuilt under the bridge.
+    encodeChar: function (ch) {
+      var t = (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
+        ? window.yapdpCore.terminals.get(unit) : null;
+      return (t && typeof t.encodeLocalKeys === 'function' && t.autoRusLat)
+        ? t.encodeLocalKeys(ch) : null;
+    },
     // The keyboard is now up on THIS terminal, so the special-key bar
     // (src/mobile-keys.js) must type into it rather than into whatever was
     // focused last.
@@ -1757,6 +1799,23 @@ function makeTextModeKeyHandler(term, ta) {
     var isCopy = ev.ctrlKey && (ev.key === 'c' || ev.key === 'C' || codeV === 67);
     if (isPaste) return; // native paste (routed by the textarea paste listener)
     if (isCopy && (ta.selectionEnd - ta.selectionStart) > 0) return; // native copy
+    // Mirror the canvas path: a dialect with an auto RUS/LAT follow recodes
+    // the character (and may move the switch) before the built-in handler
+    // masks it. done in the app wrapper, not in terminal-core.js, so the
+    // VT52/VT100 and teletype paths are untouched.
+    if (typeof term.encodeLocalKeys === 'function' &&
+        typeof ev.key === 'string' && ev.key.length === 1 &&
+        (!ev.ctrlKey || ev.altKey) && !ev.metaKey) {
+      var seq = term.encodeLocalKeys(ev.key);
+      if (Array.isArray(seq)) {
+        if (seq.length) {
+          if (typeof window.playKeyClick === 'function') window.playKeyClick(term.unit);
+          term.receiveRoutine(term.unit, seq);
+        }
+        ev.preventDefault();
+        return;
+      }
+    }
     builtin(ev);
   };
 }

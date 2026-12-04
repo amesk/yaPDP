@@ -79,6 +79,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `assets/fonts/Elektronika-15IE-00-013.woff2`, `css/pdp11.css`,
   `src/pdp11-app.js`, `tests/terminal-fonts.test.js`, `tests/ie15-font.test.js`)
 
+- **The 15IE-00-013 cabinet carries working RUS and LAT keyboard-switch keys.**
+  The two keys drawn on the front panel are click targets for the terminal's
+  local keyboard layout: RUS turns the Cyrillic layout on (`kbdCyrillic`) and LAT
+  returns to Latin, and neither click sends a byte to the guest — the keys act on
+  the input side only. While Cyrillic is selected the physical keyboard emits
+  KOI-7 N2 codes, while Latin sends plain ASCII. The screen's character-generator
+  register keeps answering only to the computer's SO/SI codes; a click never
+  changes it. The cabinet's RUS_LAMP and LAT_LAMP indicators show which layout
+  the keys will emit — exactly one lamp is lit, driven by a `data-kbd` attribute
+  on the terminal rig and the stylesheet. Both zones are invisible until hovered,
+  when they light up and show a pointer cursor, and a click returns focus to the
+  terminal so the next keystroke still lands. (`assets/15ie-00-013.svg`,
+  `css/pdp11.css`, `src/dialect/ie15.js`, `src/pdp11-app.js`,
+  `tests/ie15-rus-lat-regions.test.js`, `tests/keyboard-layout.test.js`)
+
+- **The 15IE keyboard switch follows the alphabet you type.** A Cyrillic letter
+  moves the local layout to RUS, folds the letter to upper case and sends its
+  KOI-7 N2 code; Latin moves it to LAT and sends ASCII. The guest hears SO/SI
+  only when the layout actually changes, and while the screen is zoomed — where
+  the cabinet is hidden — a floating RUS/LAT pair keeps both layouts reachable.
+  (`src/dialect/ie15.js`, `src/pdp11-app.js`, `src/mobile-input.js`,
+  `css/pdp11.css`, `tests/ie15-auto-layout.test.js`,
+  `tests/mobile-input-encode.test.js`, `tests/ie15-zoom-layout-keys.test.js`,
+  `docs/FEATURES.md`)
+
 ### Changed
 
 - **The quick-boot picker opens on the Scenario tab when the build ships
@@ -95,8 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The 15IE-00-013 no longer enters DEC Special Graphics.** `ESC F` / `ESC G`
   are recognised and dropped as no-ops, so the tube keeps its KOI-7 N2 character
-  generator: LAT prints `q` as `q` and RUS prints it as the KOI-7 Cyrillic `Я`,
-  never as a DEC line-drawing glyph.
+  generator: LAT prints `q` as `q` and RUS prints it as the KOI-7 Cyrillic
+  letter U+042F, never as a DEC line-drawing glyph.
   (`src/dialect/ie15.js`, `tests/ie15.test.js`)
 
 - **The 15IE-00-013 cabinet is no longer stretched and its picture sits in the
