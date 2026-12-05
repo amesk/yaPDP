@@ -13,6 +13,20 @@
 // The I/O page is divided into 8‑byte slots; devices map one or more
 // slots depending on register count.
 
+// Monotonic millisecond clock for device pacing and deadlines. The browser
+// and the Node headless sandbox provide performance.now(); Date.now() is the
+// fallback where it is absent (unit-test sandboxes). The deadline queue and
+// every DL11 timer read this one source, so a wall-clock adjustment cannot
+// move a deadline.
+//
+// Declared at file scope, NOT inside the iopage IIFE: the DL11 device
+// functions below live outside that IIFE and read the same clock.
+function nowMs() {
+    return (typeof performance !== "undefined" && performance &&
+        typeof performance.now === "function")
+        ? performance.now() : Date.now();
+}
+
 var iopage = (function() {
     "use strict";
 
@@ -35,7 +49,7 @@ var iopage = (function() {
         typeof window.yapdpCore.createDeadlineQueue === "function")
         ? window.yapdpCore.createDeadlineQueue : null;
     var deadlineQueue = createDeadlineQueue
-        ? createDeadlineQueue(function () { return Date.now(); })
+        ? createDeadlineQueue(nowMs)
         : null;
 
     function processPendingTimers() {
@@ -48,7 +62,7 @@ var iopage = (function() {
     // fraction of 9600 baud).
     function nextTimerDelay() {
         if (!deadlineQueue) return Infinity;
-        return Math.max(0, deadlineQueue.nextDue - Date.now());
+        return Math.max(0, deadlineQueue.nextDue - nowMs());
     }
 
     function scheduleCallback(fn) {
@@ -987,10 +1001,6 @@ function dl11(vt52Unit, deviceVector) {
     // cannot accept a byte faster than the line can deliver one.
     const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
 
-    // Bounded interrupt-service hold (mirror of the core stack): a leaked
-    // CPU.interruptDepth must slow the feed down, never make it deaf.
-    const DL_INPUT_INTERRUPT_HOLDS = 64;
-
     let rcsr, rbuf;
     let xcsr, xbuf;
     let xdelay;
@@ -999,7 +1009,6 @@ function dl11(vt52Unit, deviceVector) {
     let screenCanvas;
     let typeAhead = [];
     let receiverBusy = false;
-    let interruptHolds = 0; // runtime-only feed hold counter (not persisted)
     let pasteCR = true;
     // Pacing timers (mirror of the core stack): the feed's inter-character
     // delay and the transmitter's character time. They are armed on the
@@ -1088,7 +1097,7 @@ function dl11(vt52Unit, deviceVector) {
     function armTransmitTimer(ms) {
         if (emulationPaused || transmitArmed()) return;
         const left = Math.max(0, ms);
-        xmitDue = Date.now() + left;
+        xmitDue = nowMs() + left;
         const q = deadlinesApi();
         if (q) {
             // Primary completion path: the CPU loop drains the queue.
@@ -1100,7 +1109,7 @@ function dl11(vt52Unit, deviceVector) {
 
     function armInputTimer(ms) {
         const left = Math.max(0, ms);
-        inputDue = Date.now() + left;
+        inputDue = nowMs() + left;
         const q = deadlinesApi();
         if (q) {
             if (inputDeadlineId !== null) q.clear(inputDeadlineId);
@@ -1127,7 +1136,7 @@ function dl11(vt52Unit, deviceVector) {
     // wall-clock based — this is not the old read-count countdown.
     function syncTransmit() {
         if (emulationPaused || !xmitPending) return;
-        if (Date.now() >= xmitDue) finishTransmit();
+        if (nowMs() >= xmitDue) finishTransmit();
     }
 
     function finishPump() {
@@ -1162,7 +1171,6 @@ function dl11(vt52Unit, deviceVector) {
         xbuf = 0;
         xdelay = 0;
         typeAhead = [];
-        interruptHolds = 0;
         iMask = 0;
     }
     // --- Input handler ---
@@ -1289,20 +1297,11 @@ function dl11(vt52Unit, deviceVector) {
         // the guest's console ISR outlasts the 1.04 ms character time, so a
         // byte delivered in that window is read by a nested handler before the
         // outer one commits the previous byte — the two arrive swapped
-        // (T.IMG -> TI.MG). The hold is bounded so a leaked depth cannot make
-        // the console deaf (see DL_INPUT_INTERRUPT_HOLDS).
-        let guestInInterrupt = (typeof CPU !== "undefined" && CPU &&
+        // (T.IMG -> TI.MG). The byte waits until the handler returns, however
+        // long that takes: a leaked depth delays the feed, it never silently
+        // releases a byte early.
+        const guestInInterrupt = (typeof CPU !== "undefined" && CPU &&
             CPU.interruptDepth > 0);
-        if (guestInInterrupt) {
-            if (interruptHolds >= DL_INPUT_INTERRUPT_HOLDS) {
-                interruptHolds = 0;
-                guestInInterrupt = false;
-            } else {
-                interruptHolds++;
-            }
-        } else {
-            interruptHolds = 0;
-        }
 
         // Try to deliver the next byte
         if (!guestInInterrupt && dlReceiveChar(unit, typeAhead[0])) {
@@ -1322,7 +1321,7 @@ function dl11(vt52Unit, deviceVector) {
         receiverBusy = true;
         pumpUnit = unit;
         inputLeft = DL_INPUT_DELAY;
-        inputDue = Date.now() + DL_INPUT_DELAY;
+        inputDue = nowMs() + DL_INPUT_DELAY;
         if (!emulationPaused) armInputTimer(inputLeft);
     }
 
@@ -1479,11 +1478,11 @@ function dl11(vt52Unit, deviceVector) {
                 // Keep the remaining line time; drop both the host timer and
                 // the queue entry so no deadline matures while paused.
                 if (inputTimer !== null || inputDeadlineId !== null) {
-                    inputLeft = Math.max(0, inputDue - Date.now());
+                    inputLeft = Math.max(0, inputDue - nowMs());
                 }
                 clearInputTimer();
                 if (transmitArmed()) {
-                    xmitLeft = Math.max(0, xmitDue - Date.now());
+                    xmitLeft = Math.max(0, xmitDue - nowMs());
                 }
                 clearTransmitTimer();
             },
@@ -1704,7 +1703,7 @@ function dl11(vt52Unit, deviceVector) {
                 clearInputTimer();
                 inputLeft = DL_INPUT_DELAY;
                 if (!emulationPaused) armInputTimer(DL_INPUT_DELAY);
-                else inputDue = Date.now() + DL_INPUT_DELAY;
+                else inputDue = nowMs() + DL_INPUT_DELAY;
             } else if (receiverBusy) {
                 receiverBusy = false;
                 clearInputTimer();

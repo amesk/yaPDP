@@ -97,19 +97,25 @@
 
     var core = window.yapdpCore;
 
-    // Shared device-deadline queue (refactor step 1) — drained from the CPU
-    // loop through iopage.processPendingTimers(). Nothing schedules into it
-    // yet; devices keep their host timers until the next step, so the queue
-    // stays empty and the per-instruction call costs one length check.
-    var deadlineQueue = (core && typeof core.createDeadlineQueue === "function")
-        ? core.createDeadlineQueue(function () { return Date.now(); })
-        : null;
-
     // Give the core Machine a real I/O adapter so devices and the deadline
     // queue share one seam. Its timer methods still fall through to the host
     // globals (IO base class), so device timing is unchanged this step.
     var machineIO = (typeof core.BrowserIO === "function")
         ? new core.BrowserIO({ win: window })
+        : null;
+
+    // One monotonic clock for the queue, io.now() and every device deadline:
+    // BrowserIO.now() is performance.now() with a Date.now() fallback.
+    var monotonicNow = function () {
+        return machineIO ? machineIO.now() : Date.now();
+    };
+
+    // Shared device-deadline queue (refactor step 1) — drained from the CPU
+    // loop through iopage.processPendingTimers(). Nothing schedules into it
+    // yet; devices keep their host timers until the next step, so the queue
+    // stays empty and the per-instruction call costs one length check.
+    var deadlineQueue = (core && typeof core.createDeadlineQueue === "function")
+        ? core.createDeadlineQueue(monotonicNow)
         : null;
     if (machineIO) machineIO.deadlines = deadlineQueue;
 
@@ -834,7 +840,7 @@
             // Time to the next device deadline (Infinity when none is armed).
             // The CPU loop wakes on it instead of its fixed idle tick.
             if (!deadlineQueue) return Infinity;
-            return Math.max(0, deadlineQueue.nextDue - Date.now());
+            return Math.max(0, deadlineQueue.nextDue - monotonicNow());
         },
         snapshotDevices: function () { return machine.bus.snapshotDevices(); },
         restoreDevices: function (state) {

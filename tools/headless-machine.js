@@ -108,9 +108,9 @@ function buildSandbox() {
   const sandbox = {
     console, Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array,
     Int32Array, Float32Array, Float64Array, ArrayBuffer, DataView, Map, Set,
-    WeakMap, Promise, Math, Date, JSON, RegExp, Error, TypeError, RangeError,
-    parseInt, parseFloat, isNaN, isFinite, String, Number, Boolean, Array,
-    Object, Symbol, BigInt, Proxy, Reflect, decodeURIComponent,
+    WeakMap, Promise, Math, Date, performance, JSON, RegExp, Error, TypeError,
+    RangeError, parseInt, parseFloat, isNaN, isFinite, String, Number, Boolean,
+    Array, Object, Symbol, BigInt, Proxy, Reflect, decodeURIComponent,
     encodeURIComponent, setTimeout, clearTimeout, setInterval, clearInterval,
     window, document,
   };
@@ -199,10 +199,15 @@ async function bootHeadless(opts = {}) {
   // reach the CPU object through runInContext instead.
   const CPU = vm.runInContext("CPU", sb);
   const pendingCallbacks = [];
+  // One monotonic clock for the queue and io.now(): performance.now() in
+  // Node with a Date.now() fallback. The same source is forwarded into the
+  // sandbox above, so legacy iopage.js reads it too.
+  const monotonicNow = () => (typeof performance !== "undefined" &&
+    typeof performance.now === "function") ? performance.now() : Date.now();
   // Shared device-deadline queue (refactor step 1). Devices keep their host
   // timers; the CPU loop drains this queue through the adapter below and
   // gets an immediate 0 while it is empty.
-  const deadlineQueue = createDeadlineQueue(() => Date.now());
+  const deadlineQueue = createDeadlineQueue(monotonicNow);
 
   // Optional instruction trace windows (debug aid; see pdp11.js __tracePC).
   if (opts.tracePC) {
@@ -463,7 +468,7 @@ async function bootHeadless(opts = {}) {
     processPendingTimers: () => {
       deadlineQueue.drain();
     },
-    nextTimerDelay: () => Math.max(0, deadlineQueue.nextDue - Date.now()),
+    nextTimerDelay: () => Math.max(0, deadlineQueue.nextDue - monotonicNow()),
   };
 
   // The Boot ROM records the device it boots in the mailbox register; the

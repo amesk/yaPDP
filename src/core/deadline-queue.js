@@ -33,14 +33,22 @@
     "use strict";
 
     /**
+     * monotonicNow() — the default clock. Must stay the same source as
+     * io.now(): performance.now() when available, Date.now() otherwise.
+     */
+    function monotonicNow() {
+        return (typeof performance !== "undefined" && performance &&
+            typeof performance.now === "function")
+            ? performance.now() : Date.now();
+    }
+
+    /**
      * createDeadlineQueue(nowFn) — an ordered queue of { fn, due } entries.
      * Backed by a sorted array: devices keep one entry each, so a binary
      * insertion keeps set() cheap while drain() can stop at the head.
      */
     function createDeadlineQueue(nowFn) {
-        const clock = (typeof nowFn === "function")
-            ? nowFn
-            : function () { return Date.now(); };
+        const clock = (typeof nowFn === "function") ? nowFn : monotonicNow;
 
         let entries = [];          // sorted ascending by due
         let nextId = 1;

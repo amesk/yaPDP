@@ -60,12 +60,6 @@
     // cannot accept a byte faster than the line can deliver one.
     const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
 
-    // Safety valve for the interrupt-service hold below: a leaked
-    // CPU.interruptDepth (a handler that never RTIs) must slow the feed
-    // down, never make the console deaf. 64 character times ≈ 67 ms is far
-    // longer than any real console ISR.
-    const DL_INPUT_INTERRUPT_HOLDS = 64;
-
     /**
      * insertData — merge a byte/word write into an existing word
      * (1:1 copy of the iopage.js helper; kept local so the device is
@@ -124,7 +118,6 @@
             this.typeAhead = [];
             this.receiverBusy = false;
             this.pasteCR = true;
-            this._interruptHolds = 0; // runtime-only feed hold counter
 
             this.reset();
 
@@ -232,7 +225,6 @@
             this._xmitLeft = 0;
             this._xmitDue = 0;
             this.receiverBusy = false;
-            this._interruptHolds = 0;
             this.rcsr = 0;
             this.rbuf = 0;
             this.xcsr = DL_XCSR_DONE;
@@ -317,25 +309,14 @@
          * 1.04 ms character time. A character delivered in that window is read
          * by a nested handler before the outer one has committed the previous
          * one, and RT-11's shared console handler then puts the two characters
-         * into its buffer swapped (observed: T.IMG -> TI.MG). Holding the feed
-         * until the handler returns keeps the original order; the 9600-baud
-         * character time itself is unchanged — this only adds the guest's own
-         * interrupt latency to the gap. The hold is bounded so a leaked depth
-         * can never make the console deaf (see DL_INPUT_INTERRUPT_HOLDS).
+         * into its buffer swapped (observed: T.IMG -> TI.MG). The byte waits
+         * until the handler returns, however long that takes: a leaked depth
+         * delays the feed, it never silently releases a byte early.
          */
         _holdForInterrupt() {
             const machine = this.machine;
             const cpu = machine && machine.host ? machine.host.cpu : null;
-            if (!cpu || !(cpu.interruptDepth > 0)) {
-                this._interruptHolds = 0;
-                return false;
-            }
-            if (this._interruptHolds >= DL_INPUT_INTERRUPT_HOLDS) {
-                this._interruptHolds = 0;
-                return false;
-            }
-            this._interruptHolds++;
-            return true;
+            return !!(cpu && cpu.interruptDepth > 0);
         }
 
         _pump() {
