@@ -128,6 +128,10 @@ var iopage = (function() {
                     break;
                 }
                 if (devPri & 1) {
+                    // Count the handler the guest is about to enter: the
+                    // console input feed holds the next character until RTI
+                    // brings this back to zero (see dlPump below).
+                    CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
                     trap(devicePoll[i](1), 0x00); // take device interrupt
                     return true;
                 }
@@ -135,6 +139,7 @@ var iopage = (function() {
 
             // PIR interrupt
             if (priority > (CPU.PSW & PSW_PRIORITY_MASK)) {
+                CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
                 trap(0o240, 0x00);
                 return true;
             }
@@ -982,6 +987,10 @@ function dl11(vt52Unit, deviceVector) {
     // cannot accept a byte faster than the line can deliver one.
     const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
 
+    // Bounded interrupt-service hold (mirror of the core stack): a leaked
+    // CPU.interruptDepth must slow the feed down, never make it deaf.
+    const DL_INPUT_INTERRUPT_HOLDS = 64;
+
     let rcsr, rbuf;
     let xcsr, xbuf;
     let xdelay;
@@ -990,6 +999,7 @@ function dl11(vt52Unit, deviceVector) {
     let screenCanvas;
     let typeAhead = [];
     let receiverBusy = false;
+    let interruptHolds = 0; // runtime-only feed hold counter (not persisted)
     let pasteCR = true;
     // Pacing timers (mirror of the core stack): the feed's inter-character
     // delay and the transmitter's character time. They are armed on the
@@ -1152,6 +1162,7 @@ function dl11(vt52Unit, deviceVector) {
         xbuf = 0;
         xdelay = 0;
         typeAhead = [];
+        interruptHolds = 0;
         iMask = 0;
     }
     // --- Input handler ---
@@ -1273,8 +1284,28 @@ function dl11(vt52Unit, deviceVector) {
     function dlPump(unit) {
         if (receiverBusy || typeAhead.length === 0) return;
 
+        // Hold the feed while the guest is still inside a device interrupt
+        // handler (mirror of _pump in devices/dl11.js). At interpreter speed
+        // the guest's console ISR outlasts the 1.04 ms character time, so a
+        // byte delivered in that window is read by a nested handler before the
+        // outer one commits the previous byte — the two arrive swapped
+        // (T.IMG -> TI.MG). The hold is bounded so a leaked depth cannot make
+        // the console deaf (see DL_INPUT_INTERRUPT_HOLDS).
+        let guestInInterrupt = (typeof CPU !== "undefined" && CPU &&
+            CPU.interruptDepth > 0);
+        if (guestInInterrupt) {
+            if (interruptHolds >= DL_INPUT_INTERRUPT_HOLDS) {
+                interruptHolds = 0;
+                guestInInterrupt = false;
+            } else {
+                interruptHolds++;
+            }
+        } else {
+            interruptHolds = 0;
+        }
+
         // Try to deliver the next byte
-        if (dlReceiveChar(unit, typeAhead[0])) {
+        if (!guestInInterrupt && dlReceiveChar(unit, typeAhead[0])) {
             typeAhead.shift();
             // The ASR tape reader (src/reader.js) listens for this in AUTO
             // mode: the console receiver accepted the previous byte, so the
