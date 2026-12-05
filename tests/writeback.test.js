@@ -84,52 +84,33 @@ async function sendLine(r, line, timeoutMs = 60000) {
 }
 
 /**
- * sendAndWait — type a guest line and wait for its marker.
+ * sendAndWait — type a guest line once and wait for its marker.
  *
- * The guest console is paced at the honest 9600 baud, and the DL11 input
- * feed can occasionally hand a burst to the guest with two characters
- * swapped (the bytes enter the device in order; the guest's console driver
- * is interrupted mid-burst). A corrupted line comes back as an error plus a
- * prompt instead of the marker, so the line is typed again. Every retry
- * still has to reach the marker and satisfy the caller's assertions.
+ * The guest console is paced at the honest 9600 baud. ONE send and ONE wait:
+ * if the marker never arrives, the test fails — a line the guest received
+ * reordered or not at all is a real defect, not something to replay away.
  */
 async function sendAndWait(r, line, marker, timeoutMs = 60000) {
-  let lastTail = "";
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    const before = r.getOut().length;
-    r.machine.findDevice("console").receive(bytes(line + "\r"));
-    const t0 = Date.now();
-    for (;;) {
-      if (Date.now() - t0 > timeoutMs) {
-        throw new Error("timeout waiting for '" + marker + "' after '" + line +
-          "'\nreply so far:\n" + lastTail);
-      }
-      await sleep(100);
-      lastTail = r.getOut().slice(before);
-      if (lastTail.indexOf(marker) !== -1) return lastTail;
-      // The guest returned to its prompt without the marker: the line did
-      // not run (a paced-input glitch). Type it again.
-      const last = lastTail.slice(lastTail.lastIndexOf("\n") + 1);
-      if (lastTail.length > 0 && /^\.[\s]*$/.test(last)) break;
+  const before = r.getOut().length;
+  r.machine.findDevice("console").receive(bytes(line + "\r"));
+  const t0 = Date.now();
+  for (;;) {
+    if (Date.now() - t0 > timeoutMs) {
+      throw new Error("timeout waiting for '" + marker + "' after '" + line +
+        "'\nreply so far:\n" + r.getOut().slice(before));
     }
+    await sleep(100);
+    const tail = r.getOut().slice(before);
+    if (tail.indexOf(marker) !== -1) return tail;
   }
-  throw new Error("no '" + marker + "' after 4 tries of '" + line +
-    "'\nreply so far:\n" + lastTail);
 }
 
 async function run() {
   // ---- Test 1: guest write path marks blocks dirty ------------------
   const m1 = await bootRT11();
-  // A paced-input glitch can corrupt the typed line; the guest then answers
-  // with a short error plus its prompt. Retype it rather than failing the
-  // check — the final reply still has to be error-free.
-  let copyReply = "";
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    copyReply = await sendLine(m1, "COPY V4USER.TXT TEST.TXT");
-    if (copyReply.indexOf("?") === -1) break;
-    console.error("writeback: COPY attempt " + attempt +
-      " got a guest error — retrying");
-  }
+  // ONE send, no retry: a corrupted line comes back as a guest "?" error
+  // and must fail the test — the emulator has to deliver the line intact.
+  const copyReply = await sendLine(m1, "COPY V4USER.TXT TEST.TXT");
   assert.ok(copyReply.indexOf("?") === -1,
     "COPY succeeded without an error reply");
 
