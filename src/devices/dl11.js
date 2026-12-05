@@ -303,7 +303,8 @@
 
         /**
          * _holdForInterrupt() — true while the guest is still inside a device
-         * interrupt handler (CPU.interruptDepth > 0, maintained by poll()/RTI).
+         * interrupt handler (CPU.interruptDepth > 0: one level per live
+         * hardware interrupt frame, raised by trap() and released by RTI/RTT).
          *
          * The emulated CPU needs far longer for its console ISR than the real
          * 1.04 ms character time. A character delivered in that window is read

@@ -164,9 +164,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A typed console line can no longer arrive with two characters swapped.**
   The 9600-baud input feed holds the next character until the guest returns from
   its console interrupt handler, so a slow emulated CPU no longer lets a nested
-  handler consume the next byte first (`T.IMG` read as `TI.MG`).
+  handler consume the next byte first (`T.IMG` read as `TI.MG`). The hold follows
+  the return frames: only a hardware interrupt frame raises the nesting level, so
+  an EMT/TRAP/BPT/IOT, trace or MMU trap taken inside a handler no longer releases
+  the outer handler's level when its own RTI runs. Identical on the core bus and
+  the legacy `iopage.js` stack.
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
-  `tests/dl11-recv.test.js`)
+  `tests/dl11-recv.test.js`, `tests/interrupt-cycle.test.js`)
 
 ## [0.4.0] - 2026-10-30
 
