@@ -11,7 +11,10 @@
  *   - RCSR DONE is set and RBUF holds 0x03 (polling mode);
  *   - when RCSR IE is enabled a receive interrupt at vector 60 is requested,
  *     and iopage.poll()/poll(true) hands it to the CPU;
- *   - reading RBUF clears DONE and lets the next character through.
+ *   - reading RBUF clears DONE and lets the next character through;
+ *   - a line is read back in the exact order it was sent even when the guest
+ *     stays inside a console ISR for several character times (a nested
+ *     handler used to consume the next byte first and swap two characters).
  *
  * Run with:  node tests/dl11-recv.test.js
  *
@@ -97,6 +100,85 @@ function loadConsole() {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// A line whose characters are easy to tell apart if two of them ever swap.
+const ORDER_LINE = "T.IMG\r";
+const orderBytes = Array.from(ORDER_LINE).map((c) => c.charCodeAt(0));
+
+/**
+ * coreOrderAcrossInterrupts — the core stack must keep the sent order while
+ * the guest is "inside" its console ISR between characters.
+ *
+ * The emulated CPU needs much longer for its console ISR than the real
+ * 1.04 ms character time. A byte handed over in that window is read by a
+ * nested handler before the outer one has committed the previous byte, and
+ * the guest ends up with two adjacent characters swapped (T.IMG -> TI.MG).
+ * The feed therefore holds the next byte while CPU.interruptDepth > 0; this
+ * test raises the depth for several character times after every read and
+ * fails if a byte slips through (and then checks the final order too).
+ */
+async function coreOrderAcrossInterrupts() {
+  const { ConsoleDL11 } = require(
+    path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const cpu = { interruptRequested: 0, runState: 0, interruptDepth: 0 };
+  const machine = {
+    io: {
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h),
+    },
+    host: { cpu },
+  };
+  const dev = new ConsoleDL11(machine, "console", { unit: 0, vector: 0o60 });
+
+  dev.receive(orderBytes);
+  const got = [];
+  for (let i = 0; i < orderBytes.length; i++) {
+    let waited = 0;
+    while (!(dev.access(0o0, -1, false) & DL_RCSR_DONE)) {
+      if (waited > 2000) throw new Error("core: byte " + i + " never arrived");
+      await delay(5);
+      waited += 5;
+    }
+    cpu.interruptDepth = 1;                // the guest enters its ISR
+    got.push(dev.access(0o2, -1, false));  // ...and reads the character
+    await delay(40);                       // the ISR outlasts several char times
+    assert.strictEqual(dev.access(0o0, -1, false) & DL_RCSR_DONE, 0,
+      "core: no byte may be handed over while the guest is inside an " +
+      "interrupt handler — a nested handler would reorder it");
+    cpu.interruptDepth = 0;                // RTI
+  }
+  assert.deepStrictEqual(got, orderBytes,
+    "core: RBUF delivers the line in the exact order it was sent");
+}
+
+/**
+ * legacyOrderAcrossInterrupts — the same contract on the iopage.js stack
+ * (the rollback path), driven through the bridge and its own CPU global.
+ */
+async function legacyOrderAcrossInterrupts() {
+  const s = loadConsole();
+  const dev = s.dev;
+
+  s.window.__yapdpBridge.dlReceiveQueue(0, orderBytes);
+  const got = [];
+  for (let i = 0; i < orderBytes.length; i++) {
+    let waited = 0;
+    while (!(dev.access(RCSR, -1, false) & DL_RCSR_DONE)) {
+      if (waited > 2000) throw new Error("legacy: byte " + i + " never arrived");
+      await delay(5);
+      waited += 5;
+    }
+    s.CPU.interruptDepth = 1;              // the guest enters its ISR
+    got.push(dev.access(RBUF, -1, false)); // ...and reads the character
+    await delay(40);
+    assert.strictEqual(dev.access(RCSR, -1, false) & DL_RCSR_DONE, 0,
+      "legacy: no byte may be handed over while the guest is inside an " +
+      "interrupt handler — a nested handler would reorder it");
+    s.CPU.interruptDepth = 0;              // RTI
+  }
+  assert.deepStrictEqual(got, orderBytes,
+    "legacy: RBUF delivers the line in the exact order it was sent");
+}
+
 async function run() {
   // ------------------------------------------------------------------
   // Test 1: polling mode — ^C sets DONE, RBUF holds 0x03, no interrupt.
@@ -152,6 +234,16 @@ async function run() {
   assert.strictEqual(dev3.access(RBUF, -1, false), 3, "first byte is ^C");
   await delay(20);
   assert.strictEqual(dev3.access(RBUF, -1, false), 4, "second byte is ^D after RBUF read");
+
+  // ------------------------------------------------------------------
+  // Test 4: order is preserved while the guest is inside its console ISR.
+  // ------------------------------------------------------------------
+  await coreOrderAcrossInterrupts();
+
+  // ------------------------------------------------------------------
+  // Test 5: the same contract on the legacy iopage.js stack.
+  // ------------------------------------------------------------------
+  await legacyOrderAcrossInterrupts();
 
   console.log("dl11 receive tests: all passed");
 }

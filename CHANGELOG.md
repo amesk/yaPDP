@@ -161,6 +161,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
 
+- **A typed console line can no longer arrive with two characters swapped.**
+  The 9600-baud input feed holds the next character until the guest returns from
+  its console interrupt handler, so a slow emulated CPU no longer lets a nested
+  handler consume the next byte first (`T.IMG` read as `TI.MG`).
+  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
+  `tests/dl11-recv.test.js`)
+
 ## [0.4.0] - 2026-10-30
 
 ### Added

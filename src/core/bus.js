@@ -102,6 +102,11 @@
                 priority = pir & mask;
             }
 
+            // The guest CPU is told how deep it is in interrupt service: the
+            // console feed holds the next character until RTI leaves the
+            // handler (see _pump in devices/dl11.js).
+            const cpu = this.host.cpu || null;
+
             // Devices are sorted highest-priority last → scan backwards
             for (let i = this.devicePoll.length - 1; i >= 0; i--) {
                 const devPri = this.devicePoll[i](0); // poll(0) → priority + pending flag
@@ -110,6 +115,7 @@
                     break;
                 }
                 if (devPri & 1) {
+                    if (cpu) cpu.interruptDepth = (cpu.interruptDepth || 0) + 1;
                     if (this.host.trap) this.host.trap(this.devicePoll[i](1), 0x00);
                     return true;
                 }
@@ -117,6 +123,7 @@
 
             // PIR interrupt
             if (priority > (psw & mask)) {
+                if (cpu) cpu.interruptDepth = (cpu.interruptDepth || 0) + 1;
                 if (this.host.trap) this.host.trap(0o240, 0x00);
                 return true;
             }

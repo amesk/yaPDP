@@ -162,6 +162,15 @@ Object.defineProperty(CPU, "stepActive", {
     value: 0, writable: true, enumerable: false, configurable: true
 });
 
+// Interrupt service depth: incremented by the bus/iopage poll() when a device
+// interrupt is handed to the CPU, decremented by RTI/RTT. The console DL11
+// uses it to hold the next input character while the guest is still inside
+// an interrupt handler (see _pump() in devices/dl11.js). NON-ENUMERABLE for
+// the same reason as stepActive: captureCPU() must not persist it.
+Object.defineProperty(CPU, "interruptDepth", {
+    value: 0, writable: true, enumerable: false, configurable: true
+});
+
 // === notifyCpuHalt() ===
 // Purpose:
 //   Single publication point for "the machine stopped on its own" — the HALT
@@ -1541,6 +1550,10 @@ function pdp11Processor() {
                                                 case 2: // RTI 000002
                                                 case 6: // RTT 000006
                                                     //LOG_INSTRUCTION(instruction, "rtt", 0);
+                                                    // This RTI/RTT leaves the interrupt
+                                                    // service opened by poll(); the console
+                                                    // input feed waits on it (_pump).
+                                                    if (CPU.interruptDepth > 0) CPU.interruptDepth--;
                                                     if ((dst = popWord()) >= 0) { // new PC
                                                         if ((result = popWord()) >= 0) { // get new PSW
                                                             result &= 0xf8ff;
@@ -2626,6 +2639,7 @@ function boot(opts) {
     CPU.trapMask = 0;
     CPU.trapPSW = -1;              // -1 means "no trap in progress"
     CPU.interruptRequested = 1;
+    CPU.interruptDepth = 0;        // no interrupt handler survives a power cycle
     CPU.haltReason = null;         // a clean start carries no previous stop
 
     CPU.flagC = NaN;
