@@ -1300,8 +1300,11 @@ function dl11(vt52Unit, deviceVector) {
         // byte delivered in that window is read by a nested handler before the
         // outer one commits the previous byte — the two arrive swapped
         // (T.IMG -> TI.MG). The byte waits until the handler returns, however
-        // long that takes: a leaked depth delays the feed, it never silently
-        // releases a byte early.
+        // long that takes. First let the CPU release the levels of hardware
+        // frames the guest abandoned (the boot ROM starts the loaded
+        // bootstrap through a PIR interrupt and never returns to it); a live
+        // handler's level is untouched.
+        if (typeof reconcileInterruptFrames === "function") reconcileInterruptFrames();
         const guestInInterrupt = (typeof CPU !== "undefined" && CPU &&
             CPU.interruptDepth > 0);
 

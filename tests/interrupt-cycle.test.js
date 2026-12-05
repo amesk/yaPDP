@@ -760,6 +760,108 @@ async function abandonedEmtFrameCore() {
     "abandoned EMT: the delivered byte is 'I'");
 }
 
+/**
+ * abandonedHardwareFrameCore — a guest may also leave a HARDWARE frame
+ * behind without an RTI/RTT and never return to it.
+ *
+ * The yaPDP boot ROM dispatches a typed command by triggering a PIR interrupt
+ * and the command then jumps into the loaded bootstrap (CLR PC in
+ * macro-asm/boot.mac). The loaded bootstrap takes the stack over and its
+ * pushes overwrite the frame's return PC, so the frame can never return. The
+ * leaked level used to hold the console feed for the rest of the session:
+ * Unix V5 and 2.11BSD stopped accepting input at the '@' prompt after
+ * `boot rk0` / `boot rp1`. The feed must release such a level — and only
+ * such a level: moving SP over the frame without overwriting it (the
+ * stackFaultInRtiCore path) must keep holding.
+ *
+ * Guest (the "boot ROM command"):
+ *   MOV #STACK, SP        ; the bootstrap takes the stack over
+ *   MOV #0x1111, -(SP)    ; over the frame's PSW word
+ *   MOV #0x2222, -(SP)    ; over the frame's return PC word
+ *   JMP @#BG              ; never RTI/RTT
+ */
+async function abandonedHardwareFrameCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+
+  const clock = makeFakeClock();
+  const machine = new Machine({}, makeHostGlue(sb, CPU), clock.io);
+  const consoleDev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: CON_VECTOR,
+    regions: [{ address: CON_RCSR, count: 4 }],
+  });
+  machine.addDevice(consoleDev);
+  consoleDev.install();
+  attachIopageAdapter(sb, machine, clock);
+
+  const ABANDON_ISR = 0o3400;
+
+  primeKernel(sb, CPU);
+
+  // Background: WAIT; BR .-2
+  word(CPU, BG, 0o000001);
+  word(CPU, BG + 2, 0o000776);
+  // The "boot ROM command": abandon the frame, never return through it.
+  word(CPU, ABANDON_ISR, 0o012706);      // MOV #STACK, SP
+  word(CPU, ABANDON_ISR + 2, STACK);
+  word(CPU, ABANDON_ISR + 4, 0o012746);  // MOV #0x1111, -(SP)
+  word(CPU, ABANDON_ISR + 6, 0x1111);
+  word(CPU, ABANDON_ISR + 8, 0o012746);  // MOV #0x2222, -(SP)
+  word(CPU, ABANDON_ISR + 10, 0x2222);
+  word(CPU, ABANDON_ISR + 12, 0o000137); // JMP @#BG
+  word(CPU, ABANDON_ISR + 14, BG);
+  word(CPU, PIR_VECTOR, ABANDON_ISR);
+  word(CPU, PIR_VECTOR + 2, 0);
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const frames = () => trapFrameMarkers(sb);
+  const step = makeStepper(sb);
+
+  // The ROM writes the PIR register: poll() takes the command interrupt.
+  CPU.PIR = 0o200;
+  CPU.interruptRequested = 1;
+  assert.strictEqual(step(), 1,
+    "abandoned hardware frame: the PIR command frame owns one level");
+  assert.deepStrictEqual(frames(), [1],
+    "abandoned hardware frame: the command pushed marker 1");
+  CPU.PIR = 0; // the command acknowledged the PIR line (the ROM clears it)
+
+  // A console byte queued now waits: the handler is still live.
+  consoleDev.receive([0x48]);
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 1,
+    "abandoned hardware frame: 'H' waits while the command handler is live");
+  assert.strictEqual(consoleDev.rcsr & DL_RCSR_DONE, 0,
+    "abandoned hardware frame: no byte is handed over at depth 1");
+
+  // The handler has moved SP over the frame but not overwritten it yet:
+  // moving SP alone must not release the level (stackFaultInRtiCore).
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 1,
+    "abandoned hardware frame: a live frame is not judged by SP alone");
+
+  // Two pushes land on the abandoned frame; the return PC is gone.
+  assert.strictEqual(step(), 1, "abandoned hardware frame: first push over the frame");
+  assert.strictEqual(step(), 1, "abandoned hardware frame: second push over the return PC");
+  assert.strictEqual(step(), 1, "abandoned hardware frame: the guest jumps to the background");
+  assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
+    "abandoned hardware frame: the guest never returned through the frame");
+
+  // The next feed cycle sees a frame that can never return and releases the
+  // level, so the held byte goes through instead of wedging the console.
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(depth(), 0,
+    "abandoned hardware frame: the dead frame's level is released");
+  assert.deepStrictEqual(frames(), [],
+    "abandoned hardware frame: the dead marker is dropped");
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "abandoned hardware frame: the held byte is delivered");
+  assert.strictEqual(consoleDev.rbuf, 0x48,
+    "abandoned hardware frame: the delivered byte is 'H'");
+}
+
 // ----------------------------------------------------------------------
 // A return frame that cannot be read: RTI/RTT bookkeeping
 // ----------------------------------------------------------------------
@@ -1160,6 +1262,7 @@ async function run() {
   await trapFrameLifoCore();
   await trapFrameLifoLegacy();
   await abandonedEmtFrameCore();
+  await abandonedHardwareFrameCore();
 
   // ---- An aborted RTI must keep the hardware frame and its level ----
   await stackFaultInRtiCore();
