@@ -1597,20 +1597,37 @@ function pdp11Processor() {
                                                 case 2: // RTI 000002
                                                 case 6: // RTT 000006
                                                     //LOG_INSTRUCTION(instruction, "rtt", 0);
-                                                    // Leave the frame trap() pushed
-                                                    // for this return: pop its marker
-                                                    // and release one interrupt level
-                                                    // only when it was a hardware
-                                                    // interrupt frame. The console
-                                                    // input feed waits on that depth
-                                                    // (_pump). A frame-less RTI
-                                                    // (restored state, abnormal
-                                                    // return) keeps the old
-                                                    // "decrement if any" behaviour.
-                                                    frameKind = CPU.trapFrames.length ? CPU.trapFrames.pop() : 1;
-                                                    if (frameKind && CPU.interruptDepth > 0) CPU.interruptDepth--;
+                                                    // Read BOTH words of the return
+                                                    // frame before touching the frame
+                                                    // bookkeeping: popWord() itself
+                                                    // may take a synchronous trap
+                                                    // (MMU fault, non-existent memory,
+                                                    // odd address), and trap() has
+                                                    // then already pushed its own
+                                                    // frame on top of this one. The
+                                                    // RTI is aborted, so this frame
+                                                    // was NOT left: popping its marker
+                                                    // or lowering the depth now would
+                                                    // leave the still-open hardware
+                                                    // frame with no level, and the
+                                                    // console input feed (_pump)
+                                                    // would release held input early.
                                                     if ((dst = popWord()) >= 0) { // new PC
                                                         if ((result = popWord()) >= 0) { // get new PSW
+                                                            // Both words left the stack:
+                                                            // this return really leaves
+                                                            // the frame trap() pushed.
+                                                            // Pop its marker and release
+                                                            // one interrupt level only
+                                                            // when it was a hardware
+                                                            // interrupt frame. A
+                                                            // frame-less RTI (restored
+                                                            // state, abnormal return)
+                                                            // keeps the old
+                                                            // "decrement if any"
+                                                            // behaviour.
+                                                            frameKind = CPU.trapFrames.length ? CPU.trapFrames.pop() : 1;
+                                                            if (frameKind && CPU.interruptDepth > 0) CPU.interruptDepth--;
                                                             result &= 0xf8ff;
                                                             if (CPU.mmuMode) { // user / super restrictions
                                                                 // keep SPL and allow lower only for modes and register set

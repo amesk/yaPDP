@@ -167,8 +167,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler consume the next byte first (`T.IMG` read as `TI.MG`). The hold follows
   the return frames: only a hardware interrupt frame raises the nesting level, so
   an EMT/TRAP/BPT/IOT, trace or MMU trap taken inside a handler no longer releases
-  the outer handler's level when its own RTI runs. Identical on the core bus and
-  the legacy `iopage.js` stack.
+  the outer handler's level when its own RTI runs, and an RTI/RTT that cannot read
+  its return frame (MMU fault, non-existent memory, odd address) keeps the frame
+  marker and its level, so the still-open handler keeps holding the input.
+  Identical on the core bus and the legacy `iopage.js` stack.
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
   `tests/dl11-recv.test.js`, `tests/interrupt-cycle.test.js`)
 
