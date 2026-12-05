@@ -174,6 +174,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
   `tests/dl11-recv.test.js`, `tests/interrupt-cycle.test.js`)
 
+- **Console input is released when a bootstrap abandons its boot-ROM interrupt
+  frame.** The boot ROM dispatches a typed command by taking a PIR interrupt and
+  jumping into the loaded bootstrap, so nothing ever RTIs through that frame; the
+  input hold, which follows the guest's open hardware frames, stayed raised for
+  the rest of the session and Unix V5 and 2.11BSD stopped accepting input after
+  `@boot rk0` and `boot rp1`. A frame now counts as open only while its return PC
+  word still sits at the recorded stack address, and the CPU releases the level
+  of a frame whose words the guest has overwritten
+  (`CPU.trapFrames` / `trapFramePC` / `trapFramePhys`, `reconcileInterruptFrames()`).
+  (`src/pdp11.js`, `src/devices/dl11.js`, `src/iopage.js`,
+  `tests/interrupt-cycle.test.js`)
+
 ## [0.4.0] - 2026-10-30
 
 ### Added

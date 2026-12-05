@@ -311,13 +311,23 @@
          * by a nested handler before the outer one has committed the previous
          * one, and RT-11's shared console handler then puts the two characters
          * into its buffer swapped (observed: T.IMG -> TI.MG). The byte waits
-         * until the handler returns, however long that takes: a leaked depth
-         * delays the feed, it never silently releases a byte early.
+         * until the handler returns, however long that takes.
+         *
+         * Before trusting the counter, let the CPU release the levels of
+         * hardware frames the guest walked away from (the boot ROM starts the
+         * loaded bootstrap through a PIR interrupt and never returns to it):
+         * those frames can never RTI, so holding on them wedged the feed for
+         * the rest of the session (Unix V5 / 2.11BSD after `boot rk0`). A live
+         * handler's level is untouched.
          */
         _holdForInterrupt() {
             const machine = this.machine;
             const cpu = machine && machine.host ? machine.host.cpu : null;
-            return !!(cpu && cpu.interruptDepth > 0);
+            if (!cpu) return false;
+            if (typeof cpu.reconcileInterruptFrames === "function") {
+                cpu.reconcileInterruptFrames();
+            }
+            return cpu.interruptDepth > 0;
         }
 
         _pump() {

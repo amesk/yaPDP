@@ -187,6 +187,23 @@ Object.defineProperty(CPU, "trapFrames", {
     value: [], writable: true, enumerable: false, configurable: true
 });
 
+// trapFramePC / trapFramePhys — for every marker in trapFrames (same index)
+// the return PC word trap() pushed and the physical address it landed at.
+// A live handler keeps that word on its stack; the RTI/RTT that leaves the
+// handler pops the marker with it. A guest may instead walk away from the
+// frame — the yaPDP boot ROM dispatches a typed command by triggering a PIR
+// interrupt and then jumps into the loaded bootstrap (CLR PC in
+// macro-asm/boot.mac), so nothing ever returns to the ROM's PIR "handler" —
+// and the stack reuses the frame words. reconcileInterruptFrames() reads that
+// mismatch as "the guest can no longer return through this frame" and
+// releases the level.
+Object.defineProperty(CPU, "trapFramePC", {
+    value: [], writable: true, enumerable: false, configurable: true
+});
+Object.defineProperty(CPU, "trapFramePhys", {
+    value: [], writable: true, enumerable: false, configurable: true
+});
+
 // interruptFramePending — set by Bus/iopage poll() right before it hands a
 // hardware interrupt (device IRQ or PIR) to trap(), consumed at trap() entry.
 // trap() cannot tell a device interrupt from a synchronous trap otherwise:
@@ -669,6 +686,13 @@ function trap(vector, errorMask) {
                     CPU.mmuEnable = 0; // Disable MMU: real PDP-11/70 does this on double trap
                 }
                 if (pushWord(CPU.trapPSW, doubleTrap) >= 0 && pushWord(CPU.registerVal[7], doubleTrap) >= 0) {
+                    // Capture before the PC register takes the handler entry
+                    // address: the return PC word and the physical address it
+                    // landed at (mapVirtualToPhysical leaves the latter in
+                    // displayPhysical). reconcileInterruptFrames() reads frame
+                    // liveness from this pair.
+                    const frameReturnPC = CPU.registerVal[7];
+                    const frameReturnPhys = CPU.displayPhysical;
                     CPU.registerVal[7] = newPC;
                     // Record the frame we just pushed. RTI/RTT pops the marker
                     // of the frame it actually leaves and only a hardware
@@ -683,9 +707,13 @@ function trap(vector, errorMask) {
                     if (CPU.trapFrames.length > 256) { // stale abandoned-frame markers
                         while (CPU.trapFrames.length > 256 && CPU.trapFrames[0] === 0) {
                             CPU.trapFrames.shift();
+                            CPU.trapFramePC.shift();
+                            CPU.trapFramePhys.shift();
                         }
                     }
                     CPU.trapFrames.push(interruptFrame);
+                    CPU.trapFramePC.push(frameReturnPC);
+                    CPU.trapFramePhys.push(frameReturnPhys);
                     if (interruptFrame) CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
                 }
             }
@@ -698,6 +726,77 @@ function trap(vector, errorMask) {
     }
     return -1; // signal that a trap has occurred
 }
+
+/**
+ * reconcileInterruptFrames() — release levels of hardware frames the guest
+ * left without RTI/RTT.
+ *
+ * trap() records, for every frame it pushes, the return PC word and the
+ * physical address of that word (CPU.trapFramePC / CPU.trapFramePhys, same
+ * index as CPU.trapFrames). The RTI/RTT that leaves a handler pops the marker
+ * with it. A guest may instead walk away from a hardware frame: the yaPDP
+ * boot ROM dispatches a typed command by triggering a PIR interrupt and then
+ * jumps into the loaded bootstrap (CLR PC in macro-asm/boot.mac), so nothing
+ * ever returns to the ROM's PIR "handler". The stack then reuses the frame
+ * words, so the word at the recorded address is no longer the return PC and
+ * the frame can never return. Leaving that level counted held the console
+ * feed for the rest of the session (Unix V5 / 2.11BSD: after `boot rk0` the
+ * '@' prompt stopped accepting input).
+ *
+ * Only markers of hardware frames (1) are dropped; a synchronous marker (0)
+ * owns no level and keeps its old place, and a frame whose return PC is still
+ * intact is kept, so the depth follows the frames and no byte is released
+ * early. This runs between instructions (called by the console feed before it
+ * reads CPU.interruptDepth, see _pump in devices/dl11.js and dlPump in
+ * iopage.js), so it never races a frame push or pop.
+ *
+ * Returns the number of interrupt levels released.
+ */
+function reconcileInterruptFrames() {
+    "use strict";
+    const frames = CPU.trapFrames;
+    if (!frames || frames.length === 0) return 0;
+    const pcs = CPU.trapFramePC;
+    const phys = CPU.trapFramePhys;
+    const memory = CPU.memory;
+    let live = 0;
+    let released = 0;
+    for (let i = 0; i < frames.length; i++) {
+        let stale = false;
+        if (frames[i] && phys[i] !== undefined) {
+            const word = phys[i] >>> 1;
+            // The return PC is still where trap() put it: the handler can
+            // still RTI through this frame. Any other word means the guest
+            // has reused that stack slot without returning.
+            stale = word >= memory.length || memory[word] !== pcs[i];
+        }
+        if (stale) {
+            released++;
+            continue;
+        }
+        if (live !== i) {
+            frames[live] = frames[i];
+            pcs[live] = pcs[i];
+            phys[live] = phys[i];
+        }
+        live++;
+    }
+    frames.length = live;
+    pcs.length = live;
+    phys.length = live;
+    if (released && CPU.interruptDepth > 0) {
+        CPU.interruptDepth = Math.max(0, CPU.interruptDepth - released);
+    }
+    return released;
+}
+
+// The console DL11 holds input while the guest is inside an interrupt handler;
+// it reaches the reconciler through the CPU object it already reads
+// (machine.host.cpu). NON-ENUMERABLE like the other runtime-only state so
+// captureCPU() does not try to persist a function.
+Object.defineProperty(CPU, "reconcileInterruptFrames", {
+    value: reconcileInterruptFrames, writable: true, enumerable: false, configurable: true
+});
 
 // === Physical Memory Access (22-bit addresses) ===
 
@@ -1627,6 +1726,8 @@ function pdp11Processor() {
                                                             // "decrement if any"
                                                             // behaviour.
                                                             frameKind = CPU.trapFrames.length ? CPU.trapFrames.pop() : 1;
+                                                            if (CPU.trapFramePC && CPU.trapFramePC.length) CPU.trapFramePC.pop();
+                                                            if (CPU.trapFramePhys && CPU.trapFramePhys.length) CPU.trapFramePhys.pop();
                                                             if (frameKind && CPU.interruptDepth > 0) CPU.interruptDepth--;
                                                             result &= 0xf8ff;
                                                             if (CPU.mmuMode) { // user / super restrictions
@@ -2715,6 +2816,8 @@ function boot(opts) {
     // ...and no pushed frame is left to return to (guarded: boot() also runs
     // against a bare CPU object in tests/tools that has no frame stack).
     if (CPU.trapFrames) CPU.trapFrames.length = 0;
+    if (CPU.trapFramePC) CPU.trapFramePC.length = 0;
+    if (CPU.trapFramePhys) CPU.trapFramePhys.length = 0;
     CPU.interruptFramePending = 0;
     CPU.haltReason = null;         // a clean start carries no previous stop
 
