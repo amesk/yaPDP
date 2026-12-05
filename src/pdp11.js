@@ -162,12 +162,36 @@ Object.defineProperty(CPU, "stepActive", {
     value: 0, writable: true, enumerable: false, configurable: true
 });
 
-// Interrupt service depth: incremented by the bus/iopage poll() when a device
-// interrupt is handed to the CPU, decremented by RTI/RTT. The console DL11
-// uses it to hold the next input character while the guest is still inside
-// an interrupt handler (see _pump() in devices/dl11.js). NON-ENUMERABLE for
-// the same reason as stepActive: captureCPU() must not persist it.
+// Interrupt service depth: one level per LIVE hardware interrupt frame
+// (device IRQ or PIR). trap() raises it when it pushes the frame, RTI/RTT
+// lowers it when the frame that pushed it is left (see CPU.trapFrames below).
+// The console DL11 uses it to hold the next input character while the guest
+// is still inside an interrupt handler (see _pump() in devices/dl11.js).
+// A synchronous trap (EMT/TRAP/BPT/IOT, trace, MMU fault) taken inside a
+// handler pushes its own frame but owns no level, so its RTI leaves the depth
+// of the outer ISR intact. NON-ENUMERABLE for the same reason as stepActive:
+// captureCPU() must not persist it.
 Object.defineProperty(CPU, "interruptDepth", {
+    value: 0, writable: true, enumerable: false, configurable: true
+});
+
+// trapFrames — one marker per return frame trap() pushed, in push order:
+// 1 = hardware interrupt frame (owns a level of interruptDepth), 0 = a
+// synchronous trap frame (owns none). RTI/RTT pops the marker of the frame it
+// leaves, so the depth follows the FRAME and not the interrupt source. Real
+// guests abandon frames instead of returning from them (RT-11's .EXIT and its
+// boot path reset SP and re-enter KMON, leaving EMT frames behind); an
+// abandoned frame is never popped, so its marker stays at the bottom of the
+// stack and cannot disturb the live levels above it.
+Object.defineProperty(CPU, "trapFrames", {
+    value: [], writable: true, enumerable: false, configurable: true
+});
+
+// interruptFramePending — set by Bus/iopage poll() right before it hands a
+// hardware interrupt (device IRQ or PIR) to trap(), consumed at trap() entry.
+// trap() cannot tell a device interrupt from a synchronous trap otherwise:
+// the host call for both is (vector, errorMask).
+Object.defineProperty(CPU, "interruptFramePending", {
     value: 0, writable: true, enumerable: false, configurable: true
 });
 
@@ -592,6 +616,12 @@ function setByteNZVC(result, flagV) {
 function trap(vector, errorMask) {
     "use strict";
     let newPC, newPSW, doubleTrap = 0;
+    // A hardware interrupt (device IRQ / PIR) marks the frame it is about to
+    // push; anything else reaching trap() is a synchronous exception and
+    // pushes a frame that owns no interrupt level. Captured once at entry, so
+    // a recursive trap() (failed frame push) cannot inherit the mark.
+    let interruptFrame = CPU.interruptFramePending ? 1 : 0;
+    CPU.interruptFramePending = 0;
     if (typeof window !== "undefined" && window.__trapTrace) {
         window.__trapTrace.depth++;
         if (window.__trapTrace.depth > 8 && window.__trapTrace.depth < 12) {
@@ -640,6 +670,23 @@ function trap(vector, errorMask) {
                 }
                 if (pushWord(CPU.trapPSW, doubleTrap) >= 0 && pushWord(CPU.registerVal[7], doubleTrap) >= 0) {
                     CPU.registerVal[7] = newPC;
+                    // Record the frame we just pushed. RTI/RTT pops the marker
+                    // of the frame it actually leaves and only a hardware
+                    // interrupt frame releases a level of interruptDepth (see
+                    // the RTI/RTT case). Counting the interrupt in poll() was
+                    // asymmetric: an EMT inside an ISR pushed a frame RTI
+                    // could not tell apart from the ISR's own, so the nested
+                    // handler's RTI zeroed the depth of the still-running ISR
+                    // and released the held console byte too early. Entries
+                    // that push NO frame (double-trap runaway halt, console
+                    // trapPSW === -2) record nothing.
+                    if (CPU.trapFrames.length > 256) { // stale abandoned-frame markers
+                        while (CPU.trapFrames.length > 256 && CPU.trapFrames[0] === 0) {
+                            CPU.trapFrames.shift();
+                        }
+                    }
+                    CPU.trapFrames.push(interruptFrame);
+                    if (interruptFrame) CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
                 }
             }
         }
@@ -1409,7 +1456,7 @@ function cancelPdp11Processor() {
 function pdp11Processor() {
     "use strict";
     if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
-    let dst, instruction, src, reg, result, virtualAddress;
+    let dst, instruction, src, reg, result, virtualAddress, frameKind;
     let loopTime, loopCount;
 
     // Arm/disarm the STEP marker for this batch: STATE_STEP runs one
@@ -1550,10 +1597,18 @@ function pdp11Processor() {
                                                 case 2: // RTI 000002
                                                 case 6: // RTT 000006
                                                     //LOG_INSTRUCTION(instruction, "rtt", 0);
-                                                    // This RTI/RTT leaves the interrupt
-                                                    // service opened by poll(); the console
-                                                    // input feed waits on it (_pump).
-                                                    if (CPU.interruptDepth > 0) CPU.interruptDepth--;
+                                                    // Leave the frame trap() pushed
+                                                    // for this return: pop its marker
+                                                    // and release one interrupt level
+                                                    // only when it was a hardware
+                                                    // interrupt frame. The console
+                                                    // input feed waits on that depth
+                                                    // (_pump). A frame-less RTI
+                                                    // (restored state, abnormal
+                                                    // return) keeps the old
+                                                    // "decrement if any" behaviour.
+                                                    frameKind = CPU.trapFrames.length ? CPU.trapFrames.pop() : 1;
+                                                    if (frameKind && CPU.interruptDepth > 0) CPU.interruptDepth--;
                                                     if ((dst = popWord()) >= 0) { // new PC
                                                         if ((result = popWord()) >= 0) { // get new PSW
                                                             result &= 0xf8ff;
@@ -2640,6 +2695,10 @@ function boot(opts) {
     CPU.trapPSW = -1;              // -1 means "no trap in progress"
     CPU.interruptRequested = 1;
     CPU.interruptDepth = 0;        // no interrupt handler survives a power cycle
+    // ...and no pushed frame is left to return to (guarded: boot() also runs
+    // against a bare CPU object in tests/tools that has no frame stack).
+    if (CPU.trapFrames) CPU.trapFrames.length = 0;
+    CPU.interruptFramePending = 0;
     CPU.haltReason = null;         // a clean start carries no previous stop
 
     CPU.flagC = NaN;

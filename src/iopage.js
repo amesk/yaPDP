@@ -142,10 +142,12 @@ var iopage = (function() {
                     break;
                 }
                 if (devPri & 1) {
-                    // Count the handler the guest is about to enter: the
-                    // console input feed holds the next character until RTI
-                    // brings this back to zero (see dlPump below).
-                    CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
+                    // Mark the frame trap() is about to push as a hardware
+                    // interrupt frame; trap()/RTI keep interruptDepth in sync
+                    // with the frames actually pushed and left (see trap() in
+                    // pdp11.js), so a synchronous trap inside a handler cannot
+                    // mask the handler's own level.
+                    CPU.interruptFramePending = 1;
                     trap(devicePoll[i](1), 0x00); // take device interrupt
                     return true;
                 }
@@ -153,7 +155,7 @@ var iopage = (function() {
 
             // PIR interrupt
             if (priority > (CPU.PSW & PSW_PRIORITY_MASK)) {
-                CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
+                CPU.interruptFramePending = 1;
                 trap(0o240, 0x00);
                 return true;
             }
