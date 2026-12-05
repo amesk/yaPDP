@@ -14,7 +14,9 @@
  *   - reading RBUF clears DONE and lets the next character through;
  *   - a line is read back in the exact order it was sent even when the guest
  *     stays inside a console ISR for several character times (a nested
- *     handler used to consume the next byte first and swap two characters).
+ *     handler used to consume the next byte first and swap two characters);
+ *   - the input hold has no cap: the byte stays queued for as long as the
+ *     guest stays inside an interrupt handler (100 character cycles checked).
  *
  * Run with:  node tests/dl11-recv.test.js
  *
@@ -70,11 +72,13 @@ function extractBlock(src, startMarker, tail) {
 }
 
 // Fresh sandbox containing a real dl11() console device (unit 0, vector 60)
-// with only the helpers it needs stubbed.
-function loadConsole() {
+// with only the helpers it needs stubbed. An optional manual clock replaces
+// the host timers so the feed can be stepped one character time at a time.
+function loadConsole(clock) {
   const src = fs.readFileSync(SOURCE_PATH, "utf8");
   const dl11 = extractBlock(src, "function dl11(vt52Unit, deviceVector)", "");
   const insertData = extractBlock(src, "function insertData", "");
+  const nowMs = extractBlock(src, "function nowMs", "");
   const requestInterrupt = extractBlock(src, "function requestInterrupt", "");
 
   const sandbox = {};
@@ -87,11 +91,12 @@ function loadConsole() {
   sandbox.vt52Initialize = function () { return null; };
   sandbox.vt52Write = function () { return null; };
   sandbox.vt52Get = function () { return null; };
-  sandbox.setTimeout = setTimeout;
+  sandbox.setTimeout = clock ? clock.setTimeout : setTimeout;
+  sandbox.clearTimeout = clock ? clock.clearTimeout : clearTimeout;
 
   vm.createContext(sandbox);
   vm.runInContext(
-    insertData + "\n" + requestInterrupt + "\n" + dl11 +
+    insertData + "\n" + nowMs + "\n" + requestInterrupt + "\n" + dl11 +
       "\n; this.dev = dl11(0, 0o60);",
     sandbox
   );
@@ -179,6 +184,114 @@ async function legacyOrderAcrossInterrupts() {
     "legacy: RBUF delivers the line in the exact order it was sent");
 }
 
+/**
+ * makeManualClock — host clock whose timers fire only when the test moves
+ * it. The console feed re-arms one character-time timer per pump cycle, so
+ * counting advances counts character cycles exactly.
+ */
+function makeManualClock() {
+  let now = 1000;
+  let nextId = 1;
+  const timers = new Map();
+  function schedule(fn, ms) {
+    const id = nextId++;
+    timers.set(id, { id, fn, due: now + Math.max(0, ms || 0) });
+    return id;
+  }
+  function cancel(id) { timers.delete(id); }
+  function advance(ms) {
+    now += ms;
+    for (let guard = 0; guard < 100; guard++) {
+      const ready = [...timers.values()]
+        .filter((t) => t.due <= now)
+        .sort((a, b) => a.due - b.due);
+      if (!ready.length) break;
+      const t = ready[0];
+      timers.delete(t.id);
+      t.fn();
+    }
+  }
+  return {
+    now: () => now,
+    setTimeout: schedule,
+    clearTimeout: cancel,
+    setTimer: schedule,
+    clearTimer: cancel,
+    advance: advance,
+  };
+}
+
+// One character on the 9600-baud line: 10 bits (start + 8 data + stop).
+const DL_INPUT_DELAY = (10 / 9600) * 1000;
+
+// Hold a byte for this many character cycles, well past the 64-cycle cap the
+// device used to impose (64 × DL_INPUT_DELAY ≈ 66.7 ms).
+const HOLD_CYCLES = 100;
+
+/**
+ * coreHoldWithoutCap — the core stack must keep holding a byte for as long
+ * as the guest stays inside an interrupt handler.
+ *
+ * The old device leaked the byte after a fixed 64 character delays; a guest
+ * whose ISR outlasts that window then got the next character delivered into
+ * a nested handler and reordered the line. There is no cap now: the byte
+ * waits until interruptDepth returns to 0, however long that takes.
+ */
+async function coreHoldWithoutCap() {
+  const { ConsoleDL11 } = require(
+    path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const clock = makeManualClock();
+  const cpu = { interruptRequested: 0, runState: 0, interruptDepth: 1 };
+  const machine = {
+    io: { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer },
+    host: { cpu },
+  };
+  const dev = new ConsoleDL11(machine, "console", { unit: 0, vector: 0o60 });
+
+  dev.receive([0x41]);
+  for (let cycle = 1; cycle <= HOLD_CYCLES; cycle++) {
+    clock.advance(DL_INPUT_DELAY + 0.05);
+    assert.strictEqual(dev.access(0o0, -1, false) & DL_RCSR_DONE, 0,
+      "core: the byte must stay held on cycle " + cycle + " of " +
+      HOLD_CYCLES + " (no cap at 64 character times)");
+    assert.strictEqual(dev.typeAhead.length, 1,
+      "core: the held byte is still queued on cycle " + cycle);
+  }
+
+  cpu.interruptDepth = 0; // RTI
+  clock.advance(DL_INPUT_DELAY + 0.05);
+  assert.ok(dev.access(0o0, -1, false) & DL_RCSR_DONE,
+    "core: the byte arrives on the first cycle after interruptDepth returns to 0");
+  assert.strictEqual(dev.access(0o2, -1, false), 0x41,
+    "core: the held byte is the one that was sent");
+}
+
+/**
+ * legacyHoldWithoutCap — the same no-cap contract on the iopage.js stack,
+ * driven through the bridge and its own CPU global.
+ */
+async function legacyHoldWithoutCap() {
+  const clock = makeManualClock();
+  const s = loadConsole(clock);
+  const dev = s.dev;
+
+  s.CPU.interruptDepth = 1; // the guest enters its ISR
+  s.window.__yapdpBridge.dlReceiveQueue(0, [0x41]);
+  for (let cycle = 1; cycle <= HOLD_CYCLES; cycle++) {
+    clock.advance(DL_INPUT_DELAY + 0.05);
+    assert.strictEqual(dev.access(RCSR, -1, false) & DL_RCSR_DONE, 0,
+      "legacy: the byte must stay held on cycle " + cycle + " of " +
+      HOLD_CYCLES + " (no cap at 64 character times)");
+  }
+
+  s.CPU.interruptDepth = 0; // RTI
+  clock.advance(DL_INPUT_DELAY + 0.05);
+  assert.ok(dev.access(RCSR, -1, false) & DL_RCSR_DONE,
+    "legacy: the byte arrives on the first cycle after interruptDepth returns to 0");
+  assert.strictEqual(dev.access(RBUF, -1, false), 0x41,
+    "legacy: the held byte is the one that was sent");
+}
+
 async function run() {
   // ------------------------------------------------------------------
   // Test 1: polling mode — ^C sets DONE, RBUF holds 0x03, no interrupt.
@@ -244,6 +357,17 @@ async function run() {
   // Test 5: the same contract on the legacy iopage.js stack.
   // ------------------------------------------------------------------
   await legacyOrderAcrossInterrupts();
+
+  // ------------------------------------------------------------------
+  // Test 6: the hold has no cap — 100 character cycles inside an ISR keep
+  // the byte queued, and it arrives the moment the handler returns.
+  // ------------------------------------------------------------------
+  await coreHoldWithoutCap();
+
+  // ------------------------------------------------------------------
+  // Test 7: the same no-cap hold on the legacy iopage.js stack.
+  // ------------------------------------------------------------------
+  await legacyHoldWithoutCap();
 
   console.log("dl11 receive tests: all passed");
 }
