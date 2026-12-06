@@ -1278,10 +1278,13 @@
                 // Detect the pager's CR + spaces + CR prompt erase without
                 // changing nroff's CR-overstrike treatment of positional spaces.
                 if (this.crSpaceRun) {
-                    if (this.overHang > 0 && !this.overHangFromBS && ch === 32 &&
-                        row === this.crSpaceRun.row &&
+                    if (ch === 32 && row === this.crSpaceRun.row &&
                         col === this.crSpaceRun.count) {
-                        this.crSpaceRun.count++;
+                        // Only the cells that existed before the CR need to be
+                        // cleared; extra padding spaces may extend the row.
+                        if (this.crSpaceRun.count < this.crSpaceRun.limit) {
+                            this.crSpaceRun.count++;
+                        }
                     } else {
                         this.crSpaceRun = null;
                     }
@@ -1508,7 +1511,7 @@
                 this.repaintCursor();
                 this.overHang = n;
                 this.overHangFromBS = false;
-                this.crSpaceRun = { row, count: 0 };
+                this.crSpaceRun = { row, count: 0, limit: n };
             } else {
                 // Hardcopy mode: trim buffer if too large
                 if (this.textArea.value.length > MAX_BUFFER) {
