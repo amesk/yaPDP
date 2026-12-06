@@ -1442,6 +1442,7 @@ function dl11(vt52Unit, deviceVector) {
         },
         reset: initDL,
         snapshot: function() {
+            updateTransmitReady();
             return {
                 rcsr: rcsr,
                 rbuf: rbuf,
@@ -1463,9 +1464,20 @@ function dl11(vt52Unit, deviceVector) {
             if (typeof state.xbuf === "number") xbuf = state.xbuf;
             if (typeof state.xdelay === "number") xdelay = state.xdelay;
             if (typeof state.iMask === "number") iMask = state.iMask;
-            if (typeof state.xreadyRemainingMs === "number" && state.xreadyRemainingMs > 0) {
+            if (typeof state.xreadyRemainingMs === "number") {
+                if (state.xreadyRemainingMs > 0) {
+                    xcsr &= ~DL_XCSR_DONE;
+                    scheduleTransmit(state.xreadyRemainingMs);
+                } else if (!(xcsr & DL_XCSR_DONE)) {
+                    // A zero remainder means the saved in-flight byte had
+                    // reached its deadline before the snapshot was serialized.
+                    xcsr |= DL_XCSR_DONE;
+                    if (xcsr & DL_XCSR_IE) iMask |= DL_IMASK_TRANSMIT;
+                }
+            } else if (typeof state.xdelay === "number" && state.xdelay > 0) {
+                // Older snapshots stored a poll-count delay rather than time.
                 xcsr &= ~DL_XCSR_DONE;
-                scheduleTransmit(state.xreadyRemainingMs);
+                scheduleTransmit(dlCharacterTimeMs());
             } else {
                 if (xTimer !== null) clearTimeout(xTimer);
                 xTimer = null;
