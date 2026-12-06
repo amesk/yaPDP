@@ -82,6 +82,7 @@
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
             this.baudRate = Number(config.baudRate) > 0 ? Number(config.baudRate) : DEFAULT_BAUD_RATE;
+            this.getBaudRate = typeof config.getBaudRate === "function" ? config.getBaudRate : null;
             this._outputHook = null;
             this._timer = null; // RX/typeahead timer
             this._txTimer = null;
@@ -139,7 +140,9 @@
         }
 
         _characterTimeMs() {
-            return 10000 / this.baudRate;
+            const configured = this.getBaudRate ? Number(this.getBaudRate()) : this.baudRate;
+            const baud = configured > 0 ? configured : DEFAULT_BAUD_RATE;
+            return 10000 / baud;
         }
 
         _now() {
