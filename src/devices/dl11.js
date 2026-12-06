@@ -48,8 +48,8 @@
     const DL_XCSR_DONE = 0x80;  // Transmit done
     const DL_XCSR_IE = 0x40;    // Transmit interrupt enable
 
-    // Time between input characters (important for paste)
-    const DL_INPUT_DELAY = 3;
+    // Ten serial bits per character: start + 8 data + stop.
+    const DEFAULT_BAUD_RATE = 9600;
 
     /**
      * insertData — merge a byte/word write into an existing word
@@ -72,7 +72,7 @@
          * @param {Machine} machine  owning machine (provides bus, io, host)
          * @param {string} id        device id ("console", "tty1", ...)
          * @param {object} config    { unit, vector, onOutput, onDrained,
-         *                            onFlush, regions }
+         *                            onFlush, baudRate, regions }
          */
         constructor(machine, id, config = {}) {
             super(machine, id, config);
@@ -81,8 +81,12 @@
             this.onOutput = typeof config.onOutput === "function" ? config.onOutput : null;
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
+            this.baudRate = Number(config.baudRate) > 0 ? Number(config.baudRate) : DEFAULT_BAUD_RATE;
             this._outputHook = null;
-            this._timer = null;
+            this._timer = null; // RX/typeahead timer
+            this._txTimer = null;
+            this._txReadyAt = 0;
+            this._txGeneration = 0;
 
             // --- DL11 state ---
             this.rcsr = 0;
@@ -126,8 +130,57 @@
             this.xcsr = DL_XCSR_DONE;
             this.xbuf = 0;
             this.xdelay = 0;
+            this._clearTimer(this._txTimer);
+            this._txTimer = null;
+            this._txReadyAt = 0;
+            this._txGeneration++;
             this.typeAhead = [];
             this.iMask = 0;
+        }
+
+        _characterTimeMs() {
+            return 10000 / this.baudRate;
+        }
+
+        _now() {
+            return (typeof performance !== "undefined" && performance.now)
+                ? performance.now() : Date.now();
+        }
+
+        _setTimer(fn, ms) {
+            const io = this.machine ? this.machine.io : null;
+            return io && typeof io.setTimer === "function"
+                ? io.setTimer(fn, ms) : setTimeout(fn, ms);
+        }
+
+        _clearTimer(handle) {
+            if (handle === null || handle === undefined) return;
+            const io = this.machine ? this.machine.io : null;
+            if (io && typeof io.clearTimer === "function") io.clearTimer(handle);
+            else clearTimeout(handle);
+        }
+
+        _updateTransmitReady() {
+            if (!this._txReadyAt || (this.xcsr & DL_XCSR_DONE) ||
+                this._now() < this._txReadyAt) return;
+            this._txReadyAt = 0;
+            this._clearTimer(this._txTimer);
+            this._txTimer = null;
+            this.xcsr |= DL_XCSR_DONE;
+            if (this.xcsr & DL_XCSR_IE) {
+                this.iMask |= DL_IMASK_TRANSMIT;
+                this._requestInterrupt();
+            }
+        }
+
+        _scheduleTransmit(remainingMs) {
+            this._clearTimer(this._txTimer);
+            const generation = ++this._txGeneration;
+            const delay = Math.max(0, remainingMs);
+            this._txReadyAt = this._now() + delay;
+            this._txTimer = this._setTimer(() => {
+                if (generation === this._txGeneration) this._updateTransmitReady();
+            }, delay);
         }
 
         // ------------------------------------------------------------------
@@ -219,9 +272,9 @@
                 this._pump();
             };
             if (io && typeof io.setTimer === "function") {
-                this._timer = io.setTimer(clear, DL_INPUT_DELAY);
+                this._timer = io.setTimer(clear, this._characterTimeMs());
             } else {
-                this._timer = setTimeout(clear, DL_INPUT_DELAY);
+                this._timer = setTimeout(clear, this._characterTimeMs());
             }
         }
 
@@ -285,6 +338,7 @@
                     break;
                 }
                 case 0o4: { // XCSR
+                    if (data < 0) this._updateTransmitReady();
                     result = insertData(this.xcsr, physicalAddress, data, byteFlag);
                     if (result >= 0) {
                         if (data >= 0) { // write
@@ -296,25 +350,14 @@
                                         this._requestInterrupt();
                                     } else {
                                         this.xcsr = DL_XCSR_IE;
-                                        const dev = this;
-                                        setTimeout(() => {
-                                            dev.xcsr |= DL_XCSR_DONE;
-                                            if (dev.xcsr & DL_XCSR_IE) {
-                                                dev.iMask |= DL_IMASK_TRANSMIT;
-                                                dev._requestInterrupt();
-                                            }
-                                        }, 1);
+                                        // Keep the current frame deadline.
                                     }
                                 } else {
-                                    this.xcsr = DL_XCSR_DONE;
+                                    this.xcsr &= ~DL_XCSR_IE;
                                     this.iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
-                        } else { // read
-                            if (this.xdelay > 0 && --this.xdelay <= 0) {
-                                this.xcsr |= DL_XCSR_DONE;
-                            }
-                        }
+                        } // read: deadline was checked before insertData
                     }
                     break;
                 }
@@ -326,13 +369,10 @@
                         if (this.xbuf >= 7 && this.xbuf < 127) {
                             this._emit(this.xbuf);
                         }
-                        if (this.xcsr & DL_XCSR_IE) {
-                            this.iMask |= DL_IMASK_TRANSMIT;
-                            this._requestInterrupt();
-                        } else {
-                            this.xcsr &= ~DL_XCSR_DONE;
-                            this.xdelay = 3;
-                        }
+                        // One complete serial frame before transmitter DONE.
+                        this.xcsr &= ~DL_XCSR_DONE;
+                        this.xdelay = 0;
+                        this._scheduleTransmit(this._characterTimeMs());
                     }
                     break;
                 }
@@ -361,12 +401,15 @@
         // L2 persistence
         // ------------------------------------------------------------------
         snapshot() {
+            this._updateTransmitReady();
             return {
                 rcsr: this.rcsr,
                 rbuf: this.rbuf,
                 xcsr: this.xcsr,
                 xbuf: this.xbuf,
                 xdelay: this.xdelay,
+                xreadyRemainingMs: this._txReadyAt
+                    ? Math.max(0, this._txReadyAt - this._now()) : 0,
                 iMask: this.iMask,
                 typeAhead: this.typeAhead.slice(),
                 receiverBusy: this.receiverBusy,
@@ -382,6 +425,23 @@
             if (typeof state.xbuf === "number") this.xbuf = state.xbuf;
             if (typeof state.xdelay === "number") this.xdelay = state.xdelay;
             if (typeof state.iMask === "number") this.iMask = state.iMask;
+            this._clearTimer(this._txTimer);
+            this._txTimer = null;
+            this._txReadyAt = 0;
+            this._txGeneration++;
+            if (typeof state.xreadyRemainingMs === "number") {
+                if (state.xreadyRemainingMs > 0) {
+                    this.xcsr &= ~DL_XCSR_DONE;
+                    this._scheduleTransmit(state.xreadyRemainingMs);
+                } else if (!(this.xcsr & DL_XCSR_DONE)) {
+                    this.xcsr |= DL_XCSR_DONE;
+                    if (this.xcsr & DL_XCSR_IE) this.iMask |= DL_IMASK_TRANSMIT;
+                }
+            } else if (typeof state.xdelay === "number" && state.xdelay > 0) {
+                // Older snapshots stored a poll-count delay, not elapsed time.
+                this.xcsr &= ~DL_XCSR_DONE;
+                this._scheduleTransmit(this._characterTimeMs());
+            }
             if (Array.isArray(state.typeAhead)) this.typeAhead = state.typeAhead.slice();
             if (typeof state.receiverBusy === "boolean") this.receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") this.pasteCR = state.pasteCR;
