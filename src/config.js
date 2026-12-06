@@ -97,6 +97,7 @@ var Config = (function () {
         printWidth: 72,          // 72 | 80 (console teletype, Model 33 ASR)
         printerWidth: 132,       // 72 | 80 | 100 | 132 (LP11 printer page)
         teletypeSpeed: "authentic", // 'authentic' | 'fast' (console teletype echo)
+        dl11Baud: 9600,           // serial line speed for all emulated DL11 terminals
         upperCaseOnly: false,    // boolean (physical keyboard upper-case only)
         // boolean (print PDP output upper case; the punch keeps the raw code)
         forceUpperCaseOut: true,
@@ -173,6 +174,8 @@ var Config = (function () {
     // Console teletype echo speeds. 'authentic' is the real Model 33 ASR at 110 baud
     // (~100 ms/char, 10 chars/sec); 'fast' is the accelerated dev pace (~30 ms).
     var TELETYPE_SPEEDS = Object.freeze(["authentic", "fast"]);
+    // Ten serial bits per character (start + 8 data + stop), shared by DL11 RX/TX.
+    var DL11_BAUD_RATES = Object.freeze([110, 300, 1200, 2400, 4800, 9600, 19200]);
 
     function getStorage() {
         try {
@@ -222,6 +225,9 @@ var Config = (function () {
             printerWidth: normalizePrintWidth(o.printerWidth, DEFAULTS.printerWidth),
             // Absent/garbage falls back to 'authentic' (the real Model 33 ASR speed).
             teletypeSpeed: o.teletypeSpeed === "fast" ? "fast" : DEFAULTS.teletypeSpeed,
+            dl11Baud: isOneOf(Number(o.dl11Baud), DL11_BAUD_RATES)
+                ? Number(o.dl11Baud)
+                : DEFAULTS.dl11Baud,
             upperCaseOnly: Boolean(o.upperCaseOnly),
             // Absent key falls back to TRUE (authentic Model 33 ASR: the print
             // mechanism only has upper-case type), so configs saved before the
@@ -331,6 +337,7 @@ var Config = (function () {
         PRINT_WIDTHS: PRINT_WIDTHS,
         PRINT_WIDTHS_TTY: PRINT_WIDTHS_TTY,
         TELETYPE_SPEEDS: TELETYPE_SPEEDS,
+        DL11_BAUD_RATES: DL11_BAUD_RATES,
         BOOT_DEVICES: BOOT_DEVICES,
         getStorage: getStorage,
         validate: validate,
