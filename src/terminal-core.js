@@ -856,8 +856,17 @@
             // otherwise the squeezed fillRect would only cover scaleX of the
             // width, leaving a stale band on the right edge.
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            this.setForeground(false);
+
+            // A full redraw must not trust the cached fgMode flag here. The
+            // canvas may have been repainted through another path (e.g. a
+            // transient bell/phosphor change), leaving the cache out of sync
+            // with the actual context fillStyle. If the clear uses the
+            // foreground colour, old glyphs survive wherever the new screen
+            // contains spaces — most visibly after a VT100 scroll.
+            ctx.fillStyle = this.bgColor;
+            this.fgMode = false;
             ctx.fillRect(0, 0, this.screenCanvas.width, this.screenCanvas.height);
+
             ctx.setTransform((this.canvas.scaleX || 1), 0, 0, 1, 0, 0);
 
             // Redraw all rows
