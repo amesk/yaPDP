@@ -116,8 +116,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot, an abandoned boot-ROM PIR frame (Unix V5 and 2.11BSD keep taking input
   after `@boot rk0` and `boot rp1`) or a second kernel stack cannot wedge the
   teletype, and two typed characters cannot arrive swapped (`T.IMG` read as
-  `TI.MG`). An EMT/TRAP/BPT/IOT, trace or MMU trap inside a handler releases
-  nothing when it returns, an RTI/RTT that cannot read its frame keeps it open,
+  `TI.MG`). A new frame written into a slot that still held the abandoned
+  record of an earlier frame retires that record at push time — one physical
+  slot keeps one record — so a guest that drops a frame (a DL11 receive frame,
+  say) and later reuses the same slot for a frame of the same vector gets no
+  phantom hold, and that device's input unlocks after the RTI of the new frame
+  instead of staying blocked. An EMT/TRAP/BPT/IOT, trace or MMU trap inside a
+  handler releases nothing when it returns, an RTI/RTT that cannot read its
+  frame keeps it open,
   and the legacy stack behaves the same. The frame book is capped, evicting the
   oldest records of any marker, so a guest that abandons hardware frames cannot
   grow it for the rest of the session.
