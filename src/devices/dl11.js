@@ -311,10 +311,9 @@
         /**
          * _holdForInterrupt() — true while the guest is still inside a handler
          * of THIS device's own vector (a live hardware interrupt frame, raised
-         * by trap() and released by RTI/RTT). A frame of another device, and a
-         * frame belonging to a stack generation the guest has left behind,
-         * holds nothing: dropping input there would wedge the feed for the rest
-         * of the session (Unix V5 / 2.11BSD after `boot rk0`).
+         * by trap() and released by RTI/RTT). A frame of another device holds
+         * nothing: dropping input there would wedge the feed for the rest of
+         * the session (Unix V5 / 2.11BSD after `boot rk0`).
          *
          * The emulated CPU needs far longer for its console ISR than the real
          * 1.04 ms character time. A character delivered in that window is read
