@@ -27,7 +27,7 @@
  * The frame stack itself is checked too: CPU.trapFrames must stay a balanced
  * LIFO (IRQ → EMT inside the handler → IRQ → three returns) on both stacks,
  * and a guest that throws its EMT frame away (SP reset, no RTI) must leave
- * only a stale marker 0 that cannot hold the level of a later live ISR.
+ * only a dormant marker 0 that owns no level and cannot hold a later live ISR.
  *
  * The sandbox is a minimal headless machine: pdp11-panel.js + pdp11.js in a
  * VM context (same loading contract as tools/headless-machine.js), a Bus
@@ -648,9 +648,13 @@ async function trapFrameLifoLegacy() {
 /**
  * abandonedEmtFrameCore — a guest cannot be forced to return from a
  * synchronous trap: it may reset SP and walk away from the EMT frame. The
- * abandoned marker 0 stays at the bottom of CPU.trapFrames, but the NEXT
- * hardware IRQ still owns exactly one level and its own RTI releases it
- * (depth → 0); the console feed keeps holding input while that live ISR runs.
+ * abandoned marker 0 stays at the bottom of CPU.trapFrames (an SP move alone
+ * is not proof that the frame is unreachable, so reconcile keeps it), but it
+ * owns no level and cannot satisfy hasInterruptHold(): a marker 0 is a
+ * synchronous trap, and the NEXT hardware IRQ starts a new stack generation
+ * anyway, so the EMT record is dormant. The live IRQ owns exactly one level
+ * and its own RTI releases it (depth → 0); the console feed keeps holding
+ * input while that live ISR runs.
  *
  * Guest:         EMT ; JMP @#BG
  * EMT handler:   MOV #STACK,SP ; JMP @#BG     (no RTI: the frame is thrown away)
@@ -729,12 +733,14 @@ async function abandonedEmtFrameCore() {
 
   assert.strictEqual(step(), 1,
     "abandoned EMT: the live hardware IRQ raises the depth to 1");
-  // The feed that delivered 'H' reconciles before it decides: the EMT frame
-  // now sits ABOVE the reset SP, so it can never be returned through and its
-  // record is gone. Frame liveness is positional (return-PC address + SP),
-  // not "whatever the slot happens to hold".
-  assert.deepStrictEqual(frames(), [1],
-    "abandoned EMT: the abandoned marker 0 is dropped, the live frame is alone");
+  // The feed that delivered 'H' reconciled before it decided. The abandoned
+  // EMT record is NOT dropped on the SP reset — the guest may simply have
+  // moved SP — but the IRQ frame landed on the same slot and started a new
+  // generation, so the EMT record is dormant: kept, holding nothing.
+  assert.deepStrictEqual(frames(), [0, 1],
+    "abandoned EMT: the dormant marker 0 stays below the live frame");
+  assert.strictEqual(vm.runInContext("CPU.trapFrameStack[0] !== CPU.trapStackId", sb),
+    true, "abandoned EMT: the abandoned record belongs to another generation");
   assert.strictEqual(consoleDev.rcsr & DL_RCSR_DONE, 0,
     "abandoned EMT: the live ISR consumed 'H'");
 
@@ -752,8 +758,8 @@ async function abandonedEmtFrameCore() {
     "abandoned EMT: the live ISR stored the byte it read");
   assert.strictEqual(step(), 0,
     "abandoned EMT: the live ISR's own RTI releases its level (1 → 0)");
-  assert.deepStrictEqual(frames(), [],
-    "abandoned EMT: the live frame is gone and no stale marker is left");
+  assert.deepStrictEqual(frames(), [0],
+    "abandoned EMT: the live frame is gone, the dormant marker 0 stays");
   assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
     "abandoned EMT: the live RTI returned to the background program");
 
@@ -775,11 +781,13 @@ async function abandonedEmtFrameCore() {
  * rest of the session: Unix V5 and 2.11BSD stopped accepting input at the '@'
  * prompt after `boot rk0` / `boot rp1`.
  *
- * Two independent guards keep the console alive now:
- *   • the hold is scoped by vector — a PIR frame (vector 240) is not the
- *     console's (60), so it never stalls console input even while it counts;
- *   • a frame of the current generation whose return-PC word is above SP can
- *     never be returned through, so the next reconcile drops its record.
+ * The console stays alive because the hold is scoped by vector and by stack
+ * generation, not by the raw depth: a PIR frame (vector 240) is not the
+ * console's (60), so it never stalls console input even while it counts. The
+ * record itself is NOT dropped when SP moves above it — an SP move may be a
+ * switch to another kernel stack, and the frame there is still live — so it
+ * stays in the book until an RTI removes it, its address leaves memory, or
+ * the accumulation cap drops it.
  *
  * Guest (the "boot ROM command"):
  *   MOV #STACK, SP        ; the bootstrap takes the stack over
@@ -843,15 +851,15 @@ async function abandonedHardwareFrameCore() {
   assert.strictEqual(consoleDev.typeAhead.length, 0,
     "abandoned hardware frame: nothing stays queued behind the PIR frame");
 
-  // That feed cycle also reconciled: SP is above the current generation's
-  // frame, so its record is gone and the level is released.
-  assert.strictEqual(depth(), 0,
-    "abandoned hardware frame: SP above the frame releases the level");
-  assert.deepStrictEqual(frames(), [],
-    "abandoned hardware frame: the unreachable record is dropped");
+  // That feed cycle also reconciled: the record is kept (SP above a frame is
+  // not proof of an unwind), but it is vector-scoped, so the console is free.
+  assert.strictEqual(depth(), 1,
+    "abandoned hardware frame: the record survives the SP move");
+  assert.deepStrictEqual(frames(), [1],
+    "abandoned hardware frame: the unreachable record is kept, not dropped");
 
   // The command jumps into the bootstrap and never returns through the frame.
-  assert.strictEqual(step(), 0, "abandoned hardware frame: the guest jumps to the background");
+  assert.strictEqual(step(), 1, "abandoned hardware frame: the guest jumps to the background");
   assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
     "abandoned hardware frame: the guest never returned through the frame");
   assert.strictEqual(consoleDev.rbuf, 0x48,

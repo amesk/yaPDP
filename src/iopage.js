@@ -1359,20 +1359,18 @@ function dl11(vt52Unit, deviceVector) {
     function dlPump(unit) {
         if (receiverBusy || typeAhead.length === 0) return;
 
-        // Hold the feed while the guest is still inside a device interrupt
-        // handler (mirror of _pump in devices/dl11.js). At interpreter speed
-        // the guest's console ISR outlasts the 1.04 ms character time, so a
-        // byte delivered in that window is read by a nested handler before the
-        // outer one commits the previous byte — the two arrive swapped
-        // (T.IMG -> TI.MG). The byte waits until the handler returns, however
-        // long that takes. First let the CPU release the levels of hardware
-        // frames the guest abandoned (the boot ROM starts the loaded
-        // bootstrap through a PIR interrupt and never returns to it); a live
-        // handler's level is untouched.
-        // The CPU answers per interrupt vector (mirror of _holdForInterrupt in
-        // devices/dl11.js): a frame of another device, or of a stack the guest
-        // has walked away from, owns no hold for this one. A CPU without the
-        // frame book (a device extracted by a unit test) answers by depth.
+        // Hold the feed while the guest is still inside a handler of this
+        // device's own vector (mirror of _pump in devices/dl11.js). At
+        // interpreter speed the guest's console ISR outlasts the 1.04 ms
+        // character time, so a byte delivered in that window is read by a
+        // nested handler before the outer one commits the previous byte — the
+        // two arrive swapped (T.IMG -> TI.MG). The byte waits until the
+        // handler returns, however long that takes.
+        // The CPU answers per interrupt vector and stack generation (mirror of
+        // _holdForInterrupt in devices/dl11.js): a frame of another device, or
+        // of a stack the guest has walked away from, owns no hold for this one.
+        // A CPU without the frame book (a device extracted by a unit test)
+        // answers by depth.
         let guestInInterrupt = false;
         if (typeof CPU !== "undefined" && CPU) {
             if (typeof CPU.hasInterruptHold === "function") {
