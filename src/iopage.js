@@ -1358,7 +1358,9 @@ function dl11(vt52Unit, deviceVector) {
                                         // Preserve the in-flight character's original deadline.
                                     }
                                 } else {
-                                    xcsr = DL_XCSR_DONE;
+                                    // Disabling IE must not make a busy transmitter
+                                    // appear ready; preserve its current DONE state.
+                                    xcsr &= ~DL_XCSR_IE;
                                     iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
