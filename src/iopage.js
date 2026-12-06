@@ -1005,6 +1005,11 @@ function dl11(vt52Unit, deviceVector) {
 
     let rcsr, rbuf;
     let xcsr, xbuf;
+    // Transmitter holding register (mirror of _xbufNext in devices/dl11.js):
+    // a write that arrives while the shift register is busy replaces the
+    // waiting character instead of retriggering the line. Never serialised —
+    // a saved state carries the character on the line, not the one behind it.
+    let xbufNext = null;
     let xdelay;
     let iMask;
     let textArea;
@@ -1074,6 +1079,54 @@ function dl11(vt52Unit, deviceVector) {
         return xmitTimer !== null || xmitDeadlineId !== null;
     }
 
+    // Sends the current xbuf character to the operator's terminal (console
+    // teletype/VT52 or a user VT52). Called by the XBUF write path and by
+    // finishTransmit() when the holding register takes the line over.
+    function emitXbuf() {
+        // Route everything from BEL (0x07) up to DEL (exclusive). The lower
+        // bound was lowered from 8 to 7 so that BEL reaches the terminal too —
+        // without it `printf "\a"` would never ring the bell.
+        if (xbuf < 7 || xbuf >= 127) return;
+        if (!textArea) {
+            textArea = ensureTtyUI(unit); // lazy creation
+        }
+        // Route console (tty0) to the configured terminal type;
+        // user terminals (1+) always use VT52.
+        if (unit === 0) {
+            var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+            // Both graphical consoles take the byte through their own writer;
+            // a teletype prints it instead.
+            if (cfg && (cfg.consoleType === 'vt52' || cfg.consoleType === 'vt100')) {
+                vt52Write(0, xbuf);
+            } else if (typeof g60ConsoleWrite !== 'undefined') {
+                g60ConsoleWrite(xbuf);
+            }
+            // Console output hook (quick-boot wizard, rt11-term, headless
+            // tools): feed every console character to prompt-waiting logic.
+            // Fire-and-forget per the bridge contract — a throwing hook must
+            // not break console I/O. Routed through the closure slot
+            // (outputHook), set via __yapdpBridge.setOutputHook or the legacy
+            // window.__consoleOutputHook shim.
+            if (outputHook) {
+                try {
+                    outputHook(xbuf);
+                } catch (e) { /* ignore hook errors */ }
+            }
+        } else {
+            vt52Write(unit, xbuf);
+        }
+
+        // Sidebar activity lamp: blink the button of the terminal that just
+        // received output (navactivity.js).
+        if (typeof NavActivity !== 'undefined') {
+            if (unit === 0) {
+                NavActivity.pulseConsole(cfg && cfg.consoleType);
+            } else {
+                NavActivity.pulseTerminal(unit);
+            }
+        }
+    }
+
     function finishTransmit() {
         if (xmitDeadlineId !== null) {
             // A CSR read (syncTransmit) can beat the queue here; drop the
@@ -1089,6 +1142,17 @@ function dl11(vt52Unit, deviceVector) {
         if (!xmitPending && (xcsr & DL_XCSR_DONE)) return;
         xmitPending = false;
         xmitLeft = 0;
+        // A write that arrived while this character was on the line sits in
+        // the holding register: the transmitter immediately starts it and
+        // DONE stays clear, so the guest (and its TX interrupt) sees one
+        // continuous stream instead of a line that went idle in between.
+        if (xbufNext !== null) {
+            xbuf = xbufNext;
+            xbufNext = null;
+            emitXbuf();
+            beginTransmit();
+            return;
+        }
         xcsr |= DL_XCSR_DONE;
         if (xcsr & DL_XCSR_IE) {
             iMask |= DL_IMASK_TRANSMIT;
@@ -1171,6 +1235,7 @@ function dl11(vt52Unit, deviceVector) {
         rbuf = 0;
         xcsr = DL_XCSR_DONE; // ready to transmit
         xbuf = 0;
+        xbufNext = null;
         xdelay = 0;
         typeAhead = [];
         iMask = 0;
@@ -1304,9 +1369,19 @@ function dl11(vt52Unit, deviceVector) {
         // frames the guest abandoned (the boot ROM starts the loaded
         // bootstrap through a PIR interrupt and never returns to it); a live
         // handler's level is untouched.
-        if (typeof reconcileInterruptFrames === "function") reconcileInterruptFrames();
-        const guestInInterrupt = (typeof CPU !== "undefined" && CPU &&
-            CPU.interruptDepth > 0);
+        // The CPU answers per interrupt vector (mirror of _holdForInterrupt in
+        // devices/dl11.js): a frame of another device, or of a stack the guest
+        // has walked away from, owns no hold for this one. A CPU without the
+        // frame book (a device extracted by a unit test) answers by depth.
+        let guestInInterrupt = false;
+        if (typeof CPU !== "undefined" && CPU) {
+            if (typeof CPU.hasInterruptHold === "function") {
+                guestInInterrupt = CPU.hasInterruptHold(vector);
+            } else {
+                if (typeof reconcileInterruptFrames === "function") reconcileInterruptFrames();
+                guestInInterrupt = CPU.interruptDepth > 0;
+            }
+        }
 
         // Try to deliver the next byte
         if (!guestInInterrupt && dlReceiveChar(unit, typeAhead[0])) {
@@ -1585,57 +1660,21 @@ function dl11(vt52Unit, deviceVector) {
                 case 0o6: { // XBUF
                     result = insertData(xbuf, physicalAddress, data, byteFlag);
                     if (data >= 0 && result >= 0) {
-                        if (!textArea) {
-                            textArea = ensureTtyUI(unit); // lazy creation
+                        const ch = result & 0x7f;
+                        if (xcsr & DL_XCSR_DONE) {
+                            xbuf = ch;
+                            emitXbuf();
+                            // The transmitter is busy for one character time;
+                            // DONE (and the interrupt with IE) follows the line.
+                            beginTransmit();
+                        } else {
+                            // The shift register is still busy: load the
+                            // holding register instead. The line deadline is
+                            // NOT restarted and nothing is emitted yet, so the
+                            // last write before the shift register frees up
+                            // wins and a write cannot stretch a character time.
+                            xbufNext = ch;
                         }
-                        xbuf = result & 0x7f;
-                        // Route everything from BEL (0x07) up to DEL (exclusive).
-                        // The lower bound was lowered from 8 to 7 so that BEL
-                        // reaches the terminal too — without it `printf "\a"`
-                        // would never ring the bell.
-                        if (xbuf >= 7 && xbuf < 127) {
-                            // Route console (tty0) to the configured terminal type;
-                            // user terminals (1+) always use VT52.
-                            if (unit === 0) {
-                                var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-                                // Both graphical consoles take the byte through
-                                // their own writer; a teletype prints it instead.
-                                if (cfg && (cfg.consoleType === 'vt52' ||
-                                            cfg.consoleType === 'vt100')) {
-                                    vt52Write(0, xbuf);
-                                } else if (typeof g60ConsoleWrite !== 'undefined') {
-                                    g60ConsoleWrite(xbuf);
-                                }
-                                // Console output hook (quick-boot wizard,
-                                // rt11-term, headless tools): feed every
-                                // console character to prompt-waiting logic.
-                                // Fire-and-forget per the bridge contract —
-                                // a throwing hook must not break console I/O.
-                                // Routed through the closure slot (outputHook),
-                                // set via __yapdpBridge.setOutputHook or the
-                                // legacy window.__consoleOutputHook shim.
-                                if (outputHook) {
-                                    try {
-                                        outputHook(xbuf);
-                                    } catch (e) { /* ignore hook errors */ }
-                                }
-                            } else {
-                                vt52Write(unit, xbuf);
-                            }
-
-                            // Sidebar activity lamp: blink the button of the
-                            // terminal that just received output (navactivity.js).
-                            if (typeof NavActivity !== 'undefined') {
-                                if (unit === 0) {
-                                    NavActivity.pulseConsole(cfg && cfg.consoleType);
-                                } else {
-                                    NavActivity.pulseTerminal(unit);
-                                }
-                            }
-                        }
-                        // The transmitter is busy for one character time;
-                        // DONE (and the interrupt with IE) follows the line.
-                        beginTransmit();
                     }
                     break;
                 }

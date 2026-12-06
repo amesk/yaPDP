@@ -544,6 +544,211 @@ async function legacyReceiveDeadline() {
 }
 
 // ----------------------------------------------------------------------
+// Transmitter holding register (shift register + holding register)
+// ----------------------------------------------------------------------
+function coreTransmitHolding() {
+  const io = makeFakeIo();
+  const machine = makeCoreMachine(io);
+  const { ConsoleDL11 } = require(path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const out = [];
+  const dev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: 0o60, onOutput: (ch) => out.push(ch),
+  });
+
+  dev.access(XBUF, 0x41); // 'A' goes out at once
+  dev.access(XBUF, 0x42); // 'B' waits in the holding register
+  dev.access(XBUF, 0x43); // 'C' replaces it: the last write wins
+  assert.deepStrictEqual(out, [0x41],
+    "core holding: only 'A' is on the line so far");
+  assert.strictEqual(io.deadlineCount(), 1,
+    "core holding: a write to the busy transmitter adds no deadline");
+
+  io.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  io.drain();
+  assert.deepStrictEqual(out, [0x41, 0x43],
+    "core holding: 'C' follows 'A', the overwritten 'B' is never sent");
+  assert.strictEqual(dev.access(XCSR, -1, false) & DL_XCSR_DONE, 0,
+    "core holding: DONE stays clear while the held character is on the line");
+  assert.strictEqual(io.deadlineCount(), 1,
+    "core holding: one deadline at a time, not one per write");
+
+  io.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  io.drain();
+  assert.ok(dev.access(XCSR, -1, false) & DL_XCSR_DONE,
+    "core holding: DONE only after both character times");
+  assert.deepStrictEqual(out, [0x41, 0x43], "core holding: nothing else was sent");
+}
+
+function coreHoldingSuppressesTxInterrupt() {
+  const io = makeFakeIo();
+  const machine = makeCoreMachine(io);
+  const { ConsoleDL11 } = require(path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const dev = new ConsoleDL11(machine, "console", { unit: 0, vector: 0o60 });
+
+  dev.access(XCSR, DL_XCSR_IE, false); // ready → immediate interrupt
+  machine.cpu.interruptRequested = 0;
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  io.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  io.drain();
+  assert.strictEqual(machine.cpu.interruptRequested, 0,
+    "core holding: no TX interrupt while the holding register feeds the line");
+
+  io.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  io.drain();
+  assert.strictEqual(machine.cpu.interruptRequested, 1,
+    "core holding: the TX interrupt waits until the line is idle again");
+}
+
+function coreResetClearsHolding() {
+  const io = makeFakeIo();
+  const machine = makeCoreMachine(io);
+  const { ConsoleDL11 } = require(path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const out = [];
+  const dev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: 0o60, onOutput: (ch) => out.push(ch),
+  });
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  dev.reset();
+  assert.strictEqual(io.deadlineCount(), 0,
+    "core holding: reset drops the line deadline");
+  assert.ok(dev.access(XCSR, -1, false) & DL_XCSR_DONE,
+    "core holding: reset leaves the transmitter ready");
+
+  io.advance(DL_CHAR_TIME_MS * 3);
+  assert.deepStrictEqual(out, [0x41],
+    "core holding: reset discards the held character");
+
+  dev.access(XBUF, 0x44);
+  assert.deepStrictEqual(out, [0x41, 0x44],
+    "core holding: a fresh write after reset goes out at once");
+}
+
+function coreRestoreDropsHolding() {
+  const io = makeFakeIo();
+  const machine = makeCoreMachine(io);
+  const { ConsoleDL11 } = require(path.join(__dirname, "..", "src", "devices", "dl11.js"));
+  const out = [];
+  const dev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: 0o60, onOutput: (ch) => out.push(ch),
+  });
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  const state = dev.snapshot();
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state, "xbufNext"), false,
+    "core holding: the holding register is not part of the saved state");
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state, "_xbufNext"), false,
+    "core holding: the internal holding slot is not serialised either");
+
+  dev.reset();
+  dev.restore(state);
+  io.advance(DL_CHAR_TIME_MS + 0.01);
+  assert.deepStrictEqual(out, [0x41],
+    "core holding: restore does not resurrect the held character");
+  assert.ok(dev.access(XCSR, -1, false) & DL_XCSR_DONE,
+    "core holding: DONE returns after the re-armed character time");
+}
+
+// ----------------------------------------------------------------------
+// The same holding-register contract on the legacy iopage.js DL11.
+// ----------------------------------------------------------------------
+function legacyWithOutput() {
+  const { sandbox, helper } = loadLegacy();
+  const out = [];
+  // The legacy XBUF path writes the console byte through this global.
+  sandbox.g60ConsoleWrite = (ch) => out.push(ch);
+  return { sandbox, helper, dev: sandbox.dev, out };
+}
+
+function legacyTransmitHolding() {
+  const { helper, dev, out } = legacyWithOutput();
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  dev.access(XBUF, 0x43);
+  assert.deepStrictEqual(out, [0x41],
+    "legacy holding: only 'A' is on the line so far");
+  assert.strictEqual(helper.deadlineCount(), 1,
+    "legacy holding: a write to the busy transmitter adds no deadline");
+
+  helper.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  helper.drain();
+  assert.deepStrictEqual(out, [0x41, 0x43],
+    "legacy holding: 'C' follows 'A', the overwritten 'B' is never sent");
+  assert.strictEqual(readCSR(dev) & DL_XCSR_DONE, 0,
+    "legacy holding: DONE stays clear while the held character is on the line");
+  assert.strictEqual(helper.deadlineCount(), 1,
+    "legacy holding: one deadline at a time, not one per write");
+
+  helper.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  helper.drain();
+  assert.ok(readCSR(dev) & DL_XCSR_DONE,
+    "legacy holding: DONE only after both character times");
+  assert.deepStrictEqual(out, [0x41, 0x43], "legacy holding: nothing else was sent");
+}
+
+function legacyHoldingSuppressesTxInterrupt() {
+  const { sandbox, helper } = loadLegacy();
+  const dev = sandbox.dev;
+
+  dev.access(XCSR, DL_XCSR_IE, false); // ready → immediate interrupt
+  sandbox.CPU.interruptRequested = 0;
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  helper.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  helper.drain();
+  assert.strictEqual(sandbox.CPU.interruptRequested, 0,
+    "legacy holding: no TX interrupt while the holding register feeds the line");
+
+  helper.advanceClock(DL_CHAR_TIME_MS + 0.01);
+  helper.drain();
+  assert.strictEqual(sandbox.CPU.interruptRequested, 1,
+    "legacy holding: the TX interrupt waits until the line is idle again");
+}
+
+function legacyResetClearsHolding() {
+  const { helper, dev, out } = legacyWithOutput();
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  dev.reset();
+  assert.strictEqual(helper.deadlineCount(), 0,
+    "legacy holding: reset drops the line deadline");
+  assert.ok(readCSR(dev) & DL_XCSR_DONE,
+    "legacy holding: reset leaves the transmitter ready");
+
+  helper.advance(DL_CHAR_TIME_MS * 3);
+  assert.deepStrictEqual(out, [0x41],
+    "legacy holding: reset discards the held character");
+
+  dev.access(XBUF, 0x44);
+  assert.deepStrictEqual(out, [0x41, 0x44],
+    "legacy holding: a fresh write after reset goes out at once");
+}
+
+function legacyRestoreDropsHolding() {
+  const { helper, dev, out } = legacyWithOutput();
+
+  dev.access(XBUF, 0x41);
+  dev.access(XBUF, 0x42);
+  const state = dev.snapshot();
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state, "xbufNext"), false,
+    "legacy holding: the holding register is not part of the saved state");
+
+  dev.reset();
+  dev.restore(state);
+  helper.advance(DL_CHAR_TIME_MS + 0.01);
+  assert.deepStrictEqual(out, [0x41],
+    "legacy holding: restore does not resurrect the held character");
+  assert.ok(readCSR(dev) & DL_XCSR_DONE,
+    "legacy holding: DONE returns after the re-armed character time");
+}
+
 async function run() {
   coreTransmitTiming();
   console.log("OK  core:   XBUF write drops DONE for one 9600-baud character time");
@@ -566,6 +771,18 @@ async function run() {
   await coreReceiveDeadline();
   console.log("OK  core:   receive DONE is delivered by the feed deadline");
 
+  coreTransmitHolding();
+  console.log("OK  core:   a busy transmitter buffers the last write and keeps DONE clear");
+
+  coreHoldingSuppressesTxInterrupt();
+  console.log("OK  core:   the TX interrupt waits for the holding register to empty");
+
+  coreResetClearsHolding();
+  console.log("OK  core:   reset drops the held character");
+
+  coreRestoreDropsHolding();
+  console.log("OK  core:   restore does not resurrect the held character");
+
   legacyTransmitTiming();
   console.log("OK  legacy: XBUF write drops DONE for one 9600-baud character time");
 
@@ -586,6 +803,18 @@ async function run() {
 
   await legacyReceiveDeadline();
   console.log("OK  legacy: receive DONE is delivered by the feed deadline");
+
+  legacyTransmitHolding();
+  console.log("OK  legacy: a busy transmitter buffers the last write and keeps DONE clear");
+
+  legacyHoldingSuppressesTxInterrupt();
+  console.log("OK  legacy: the TX interrupt waits for the holding register to empty");
+
+  legacyResetClearsHolding();
+  console.log("OK  legacy: reset drops the held character");
+
+  legacyRestoreDropsHolding();
+  console.log("OK  legacy: restore does not resurrect the held character");
 
   console.log("dl11 transmit timing tests: all passed");
 }

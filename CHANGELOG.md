@@ -64,6 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The DL11 transmitter has a holding register.** A character written while the
+  previous one is still on the line replaces the waiting character instead of
+  restarting the line — the last write wins — and DONE plus the transmit
+  interrupt wait until both characters have gone out.
+  (`src/devices/dl11.js`, `src/iopage.js`, `tests/dl11-tx-timing.test.js`)
+
 - **Every DL11 line runs at 9600 baud — interrupts included.** A character
   occupies one 9600-baud character time (10 bits, ≈1.04 ms) in both directions,
   and XCSR/RCSR DONE with the matching interrupt is delivered by the CPU cycle
@@ -95,6 +101,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
 
 ### Fixed
+
+- **Console input is held by the return frames actually on the stack, not by the
+  values left in their slots.** A frame is identified by the stack position of
+  its saved PC, the interrupt vector that created it and the stack generation it
+  belongs to, and only a live frame of the console's own vector holds the next
+  typed character — so a saved PC rewritten by a handler, a reused stack slot, an
+  abandoned boot-ROM PIR frame (Unix V5 and 2.11BSD keep taking input after
+  `@boot rk0` and `boot rp1`) or a second kernel stack cannot wedge the teletype,
+  and two typed characters cannot arrive swapped (`T.IMG` read as `TI.MG`). An
+  EMT/TRAP/BPT/IOT, trace or MMU trap inside a handler releases nothing when it
+  returns, an RTI/RTT that cannot read its frame keeps it open, and the legacy
+  stack behaves the same.
+  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
+  `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The
   disk-overlay and snapshot stores now bound their IndexedDB open: a database
@@ -160,31 +180,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paper in a saved state carry, so a listing keeps its column alignment.
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
-
-- **A typed console line can no longer arrive with two characters swapped.**
-  The 9600-baud input feed holds the next character until the guest returns from
-  its console interrupt handler, so a slow emulated CPU no longer lets a nested
-  handler consume the next byte first (`T.IMG` read as `TI.MG`). The hold follows
-  the return frames: only a hardware interrupt frame raises the nesting level, so
-  an EMT/TRAP/BPT/IOT, trace or MMU trap taken inside a handler no longer releases
-  the outer handler's level when its own RTI runs, and an RTI/RTT that cannot read
-  its return frame (MMU fault, non-existent memory, odd address) keeps the frame
-  marker and its level, so the still-open handler keeps holding the input.
-  Identical on the core bus and the legacy `iopage.js` stack.
-  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
-  `tests/dl11-recv.test.js`, `tests/interrupt-cycle.test.js`)
-
-- **Console input is released when a bootstrap abandons its boot-ROM interrupt
-  frame.** The boot ROM dispatches a typed command by taking a PIR interrupt and
-  jumping into the loaded bootstrap, so nothing ever RTIs through that frame; the
-  input hold, which follows the guest's open hardware frames, stayed raised for
-  the rest of the session and Unix V5 and 2.11BSD stopped accepting input after
-  `@boot rk0` and `boot rp1`. A frame now counts as open only while its return PC
-  word still sits at the recorded stack address, and the CPU releases the level
-  of a frame whose words the guest has overwritten
-  (`CPU.trapFrames` / `trapFramePC` / `trapFramePhys`, `reconcileInterruptFrames()`).
-  (`src/pdp11.js`, `src/devices/dl11.js`, `src/iopage.js`,
-  `tests/interrupt-cycle.test.js`)
 
 ## [0.4.0] - 2026-10-30
 

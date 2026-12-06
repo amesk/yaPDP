@@ -177,31 +177,53 @@ Object.defineProperty(CPU, "interruptDepth", {
 
 // trapFrames — one marker per return frame trap() pushed, in push order:
 // 1 = hardware interrupt frame (owns a level of interruptDepth), 0 = a
-// synchronous trap frame (owns none). RTI/RTT pops the marker of the frame it
-// leaves, so the depth follows the FRAME and not the interrupt source. Real
-// guests abandon frames instead of returning from them (RT-11's .EXIT and its
-// boot path reset SP and re-enter KMON, leaving EMT frames behind); an
-// abandoned frame is never popped, so its marker stays at the bottom of the
-// stack and cannot disturb the live levels above it.
+// synchronous trap frame (owns none). RTI/RTT removes the marker of the frame
+// it actually leaves, so the depth follows the FRAME and not the interrupt
+// source. Real guests abandon frames instead of returning from them (RT-11's
+// .EXIT and its boot path reset SP and re-enter KMON, leaving EMT frames
+// behind); an abandoned frame is never popped, so its marker stays at the
+// bottom of the stack and cannot disturb the live levels above it.
 Object.defineProperty(CPU, "trapFrames", {
     value: [], writable: true, enumerable: false, configurable: true
 });
 
-// trapFramePC / trapFramePhys — for every marker in trapFrames (same index)
-// the return PC word trap() pushed and the physical address it landed at.
-// A live handler keeps that word on its stack; the RTI/RTT that leaves the
-// handler pops the marker with it. A guest may instead walk away from the
-// frame — the yaPDP boot ROM dispatches a typed command by triggering a PIR
-// interrupt and then jumps into the loaded bootstrap (CLR PC in
-// macro-asm/boot.mac), so nothing ever returns to the ROM's PIR "handler" —
-// and the stack reuses the frame words. reconcileInterruptFrames() reads that
-// mismatch as "the guest can no longer return through this frame" and
-// releases the level.
-Object.defineProperty(CPU, "trapFramePC", {
+// trapFrameSP / trapFramePhys — for every marker in trapFrames (same index)
+// the SP after both pushes (the virtual address of the return-PC word trap()
+// pushed) and the physical address that word landed at. RTI/RTT reads the
+// first word of the return frame and looks that frame up by its physical
+// address (see the RTI/RTT case); the SP is the secondary key for a frame
+// whose first word was read through another mapping. The CONTENT of the word
+// is never compared: a guest that rewrites its own saved PC would otherwise
+// look like a frame that can never return.
+Object.defineProperty(CPU, "trapFrameSP", {
     value: [], writable: true, enumerable: false, configurable: true
 });
 Object.defineProperty(CPU, "trapFramePhys", {
     value: [], writable: true, enumerable: false, configurable: true
+});
+
+// trapFrameVec — the vector trap() was entered with (after the double-trap
+// override). The console feed holds input only for frames of its own vector
+// (the RX vector and the TX vector of the same DL11 both count), so a frame
+// that belongs to another device or to the PIR line cannot stall an
+// unrelated terminal.
+Object.defineProperty(CPU, "trapFrameVec", {
+    value: [], writable: true, enumerable: false, configurable: true
+});
+
+// trapFrameStack / trapStackId — the stack generation a frame belongs to and
+// the generation currently in use. A trap that pushes its frame at or above
+// the youngest frame of the current generation lands on a stack the guest has
+// switched or unwound without an RTI (or on a slot it reused), so trap()
+// starts a new generation: the older frames stay in the book as dormant
+// records but own no hold. RTI/RTT returning through a frame makes that
+// frame's generation current again. This is what keeps a reused stack slot
+// from reviving an abandoned frame.
+Object.defineProperty(CPU, "trapFrameStack", {
+    value: [], writable: true, enumerable: false, configurable: true
+});
+Object.defineProperty(CPU, "trapStackId", {
+    value: 0, writable: true, enumerable: false, configurable: true
 });
 
 // interruptFramePending — set by Bus/iopage poll() right before it hands a
@@ -687,33 +709,57 @@ function trap(vector, errorMask) {
                 }
                 if (pushWord(CPU.trapPSW, doubleTrap) >= 0 && pushWord(CPU.registerVal[7], doubleTrap) >= 0) {
                     // Capture before the PC register takes the handler entry
-                    // address: the return PC word and the physical address it
-                    // landed at (mapVirtualToPhysical leaves the latter in
-                    // displayPhysical). reconcileInterruptFrames() reads frame
-                    // liveness from this pair.
-                    const frameReturnPC = CPU.registerVal[7];
-                    const frameReturnPhys = CPU.displayPhysical;
+                    // address. SP now points at the return-PC word; the
+                    // physical address of that write is left in
+                    // displayPhysical by mapVirtualToPhysical.
+                    const frameSP = CPU.registerVal[6];
+                    const framePhys = CPU.displayPhysical;
+                    // Stack generation: a hardware frame pushed at or above
+                    // the youngest frame of the current generation lands on a
+                    // stack the guest switched or unwound without an RTI
+                    // (or on a slot it reused), so the older frames become
+                    // dormant instead of live. A double trap forces SP to 4 —
+                    // a new stack by definition. Synchronous traps never start
+                    // a generation: they own no level, and an MMU fault taken
+                    // by an already-popped RTI must not retire the hardware
+                    // frame that is still open around it.
+                    if (doubleTrap) {
+                        CPU.trapStackId++;
+                    } else if (interruptFrame) {
+                        const stacks = CPU.trapFrameStack;
+                        const physBook = CPU.trapFramePhys;
+                        for (let i = CPU.trapFrames.length - 1; i >= 0; i--) {
+                            if (stacks[i] === CPU.trapStackId) {
+                                if (framePhys >= physBook[i]) CPU.trapStackId++;
+                                break;
+                            }
+                        }
+                    }
                     CPU.registerVal[7] = newPC;
-                    // Record the frame we just pushed. RTI/RTT pops the marker
-                    // of the frame it actually leaves and only a hardware
-                    // interrupt frame releases a level of interruptDepth (see
-                    // the RTI/RTT case). Counting the interrupt in poll() was
-                    // asymmetric: an EMT inside an ISR pushed a frame RTI
-                    // could not tell apart from the ISR's own, so the nested
-                    // handler's RTI zeroed the depth of the still-running ISR
-                    // and released the held console byte too early. Entries
-                    // that push NO frame (double-trap runaway halt, console
-                    // trapPSW === -2) record nothing.
+                    // Record the frame we just pushed. RTI/RTT removes the
+                    // marker of the frame it actually leaves and only a
+                    // hardware interrupt frame releases a level of
+                    // interruptDepth (see the RTI/RTT case). Counting the
+                    // interrupt in poll() was asymmetric: an EMT inside an ISR
+                    // pushed a frame RTI could not tell apart from the ISR's
+                    // own, so the nested handler's RTI zeroed the depth of the
+                    // still-running ISR and released the held console byte too
+                    // early. Entries that push NO frame (double-trap runaway
+                    // halt, console trapPSW === -2) record nothing.
                     if (CPU.trapFrames.length > 256) { // stale abandoned-frame markers
                         while (CPU.trapFrames.length > 256 && CPU.trapFrames[0] === 0) {
                             CPU.trapFrames.shift();
-                            CPU.trapFramePC.shift();
+                            CPU.trapFrameSP.shift();
                             CPU.trapFramePhys.shift();
+                            CPU.trapFrameVec.shift();
+                            CPU.trapFrameStack.shift();
                         }
                     }
                     CPU.trapFrames.push(interruptFrame);
-                    CPU.trapFramePC.push(frameReturnPC);
-                    CPU.trapFramePhys.push(frameReturnPhys);
+                    CPU.trapFrameSP.push(frameSP);
+                    CPU.trapFramePhys.push(framePhys);
+                    CPU.trapFrameVec.push(vector & 0xffff);
+                    CPU.trapFrameStack.push(CPU.trapStackId);
                     if (interruptFrame) CPU.interruptDepth = (CPU.interruptDepth || 0) + 1;
                 }
             }
@@ -728,74 +774,130 @@ function trap(vector, errorMask) {
 }
 
 /**
- * reconcileInterruptFrames() — release levels of hardware frames the guest
- * left without RTI/RTT.
+ * reconcileInterruptFrames() — drop the frame records the guest can never
+ * return through and recompute interruptDepth from what is left.
  *
- * trap() records, for every frame it pushes, the return PC word and the
- * physical address of that word (CPU.trapFramePC / CPU.trapFramePhys, same
- * index as CPU.trapFrames). The RTI/RTT that leaves a handler pops the marker
- * with it. A guest may instead walk away from a hardware frame: the yaPDP
- * boot ROM dispatches a typed command by triggering a PIR interrupt and then
- * jumps into the loaded bootstrap (CLR PC in macro-asm/boot.mac), so nothing
- * ever returns to the ROM's PIR "handler". The stack then reuses the frame
- * words, so the word at the recorded address is no longer the return PC and
- * the frame can never return. Leaving that level counted held the console
- * feed for the rest of the session (Unix V5 / 2.11BSD: after `boot rk0` the
- * '@' prompt stopped accepting input).
+ * A record is dropped when
+ *   • the physical address of its return-PC word lies outside main memory —
+ *     the frame can never be read back, or
+ *   • it belongs to the CURRENT stack generation and SP (in kernel mode) now
+ *     sits ABOVE the frame: the stack was unwound over it without RTI/RTT.
+ * A record of another generation is dormant: kept (a switch to a second
+ * kernel stack would otherwise lose it) but owning no hold, because
+ * hasInterruptHold() only looks at the current generation.
  *
- * Only markers of hardware frames (1) are dropped; a synchronous marker (0)
- * owns no level and keeps its old place, and a frame whose return PC is still
- * intact is kept, so the depth follows the frames and no byte is released
- * early. This runs between instructions (called by the console feed before it
- * reads CPU.interruptDepth, see _pump in devices/dl11.js and dlPump in
- * iopage.js), so it never races a frame push or pop.
+ * Liveness is positional — the address of the return-PC word and the SP trap()
+ * left behind. The CONTENT of the word is never read: a handler that rewrites
+ * its own saved PC, or a slot reused with a coincidentally equal value, must
+ * not change the bookkeeping. This runs between instructions (the console feed
+ * calls it before it decides to hold), so it never races a push or a pop.
  *
- * Returns the number of interrupt levels released.
+ * Returns the number of hardware frame records removed.
  */
 function reconcileInterruptFrames() {
     "use strict";
     const frames = CPU.trapFrames;
     if (!frames || frames.length === 0) return 0;
-    const pcs = CPU.trapFramePC;
+    const span = CPU.trapFrameSP;
     const phys = CPU.trapFramePhys;
-    const memory = CPU.memory;
+    const vecs = CPU.trapFrameVec;
+    const stacks = CPU.trapFrameStack;
+    const maxPhys = CPU.memory ? CPU.memory.length * 2 : 0;
+    const sp = CPU.registerVal[6] & 0xffff;
+    const kernel = CPU.mmuMode === 0;
+    // Is SP still at or below some frame of the current generation? Then the
+    // stack pointer lies inside the recorded frame area and those frames are
+    // still open: a nested trap may have moved SP far above them (an aborted
+    // RTI whose second word faulted does exactly that) without the guest
+    // having left them. Only when SP is above EVERY current-generation frame
+    // has the stack been unwound over all of them.
+    let inFrameArea = false;
+    for (let i = 0; i < frames.length; i++) {
+        if (stacks[i] === CPU.trapStackId && span[i] >= sp) { inFrameArea = true; break; }
+    }
     let live = 0;
     let released = 0;
     for (let i = 0; i < frames.length; i++) {
-        let stale = false;
-        if (frames[i] && phys[i] !== undefined) {
-            const word = phys[i] >>> 1;
-            // The return PC is still where trap() put it: the handler can
-            // still RTI through this frame. Any other word means the guest
-            // has reused that stack slot without returning.
-            stale = word >= memory.length || memory[word] !== pcs[i];
+        const p = phys[i];
+        let dead = !(p >= 0 && p < maxPhys);
+        if (!dead && kernel && !inFrameArea && stacks[i] === CPU.trapStackId &&
+            span[i] < sp) {
+            // The stack was unwound over the frame instead of returning
+            // through it: the guest can never RTI here again.
+            dead = true;
         }
-        if (stale) {
-            released++;
+        if (dead) {
+            if (frames[i] === 1) released++;
             continue;
         }
         if (live !== i) {
             frames[live] = frames[i];
-            pcs[live] = pcs[i];
+            span[live] = span[i];
             phys[live] = phys[i];
+            vecs[live] = vecs[i];
+            stacks[live] = stacks[i];
         }
         live++;
     }
     frames.length = live;
-    pcs.length = live;
+    span.length = live;
     phys.length = live;
-    if (released && CPU.interruptDepth > 0) {
-        CPU.interruptDepth = Math.max(0, CPU.interruptDepth - released);
+    vecs.length = live;
+    stacks.length = live;
+    // Safety net against an unbounded book: a guest that never returns may
+    // leave dormant records behind for a long time. The oldest goes first.
+    if (frames.length > 64) {
+        const drop = frames.length - 64;
+        frames.splice(0, drop);
+        span.splice(0, drop);
+        phys.splice(0, drop);
+        vecs.splice(0, drop);
+        stacks.splice(0, drop);
     }
+    // The depth is derived state: one level per hardware frame recorded.
+    let depth = 0;
+    for (let i = 0; i < frames.length; i++) {
+        if (frames[i] === 1) depth++;
+    }
+    CPU.interruptDepth = depth;
     return released;
 }
 
-// The console DL11 holds input while the guest is inside an interrupt handler;
-// it reaches the reconciler through the CPU object it already reads
-// (machine.host.cpu). NON-ENUMERABLE like the other runtime-only state so
-// captureCPU() does not try to persist a function.
+// The console DL11 holds input while the guest is inside a handler that
+// belongs to its own vector; it reaches the reconciler through the CPU object
+// it already reads (machine.host.cpu). NON-ENUMERABLE like the other
+// runtime-only state so captureCPU() does not try to persist a function.
 Object.defineProperty(CPU, "reconcileInterruptFrames", {
     value: reconcileInterruptFrames, writable: true, enumerable: false, configurable: true
+});
+
+/**
+ * hasInterruptHold(vector) — should the feed of the device at `vector` wait?
+ *
+ * True while a LIVE hardware frame of this device is on the stack: one entered
+ * through the device's own receive or transmit vector (the two are adjacent),
+ * in the current stack generation. A frame that belongs to another device, to
+ * the PIR line, or to a stack the guest has left behind owns no hold. A stub
+ * CPU without the frame book (unit tests that drive a device alone) falls back
+ * to "any interrupt in progress".
+ */
+Object.defineProperty(CPU, "hasInterruptHold", {
+    value: function (vector) {
+        "use strict";
+        const frames = CPU.trapFrames;
+        if (!frames) return (CPU.interruptDepth || 0) > 0;
+        reconcileInterruptFrames();
+        const vec = vector & 0xffff;
+        const txVec = (vec + 4) & 0xffff; // RX and TX vectors of one DL11
+        for (let i = frames.length - 1; i >= 0; i--) {
+            if (frames[i] !== 1) continue;
+            if (CPU.trapFrameStack[i] !== CPU.trapStackId) continue;
+            const fv = CPU.trapFrameVec[i];
+            if (fv === vec || fv === txVec) return true;
+        }
+        return false;
+    },
+    writable: true, enumerable: false, configurable: true
 });
 
 // === Physical Memory Access (22-bit addresses) ===
@@ -1555,7 +1657,7 @@ function cancelPdp11Processor() {
 function pdp11Processor() {
     "use strict";
     if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
-    let dst, instruction, src, reg, result, virtualAddress, frameKind;
+    let dst, instruction, src, reg, result, virtualAddress;
     let loopTime, loopCount;
 
     // Arm/disarm the STEP marker for this batch: STATE_STEP runs one
@@ -1696,39 +1798,81 @@ function pdp11Processor() {
                                                 case 2: // RTI 000002
                                                 case 6: // RTT 000006
                                                     //LOG_INSTRUCTION(instruction, "rtt", 0);
-                                                    // Read BOTH words of the return
-                                                    // frame before touching the frame
-                                                    // bookkeeping: popWord() itself
-                                                    // may take a synchronous trap
-                                                    // (MMU fault, non-existent memory,
-                                                    // odd address), and trap() has
-                                                    // then already pushed its own
-                                                    // frame on top of this one. The
-                                                    // RTI is aborted, so this frame
-                                                    // was NOT left: popping its marker
-                                                    // or lowering the depth now would
-                                                    // leave the still-open hardware
-                                                    // frame with no level, and the
-                                                    // console input feed (_pump)
-                                                    // would release held input early.
+                                                    // Read BOTH words of the return frame before
+                                                    // touching the frame bookkeeping: popWord()
+                                                    // itself may take a synchronous trap (MMU
+                                                    // fault, non-existent memory, odd address), and
+                                                    // trap() has then already pushed its own frame
+                                                    // on top of this one. The RTI is aborted, so
+                                                    // this frame was NOT left and its record must
+                                                    // survive (see the address match below).
+                                                    {
+                                                    const entrySP = CPU.registerVal[6] & 0xffff;
                                                     if ((dst = popWord()) >= 0) { // new PC
+                                                        // Physical address of the return-PC word
+                                                        // just read — the frame's positional key.
+                                                        const retPhys = CPU.displayPhysical;
                                                         if ((result = popWord()) >= 0) { // get new PSW
-                                                            // Both words left the stack:
-                                                            // this return really leaves
-                                                            // the frame trap() pushed.
-                                                            // Pop its marker and release
-                                                            // one interrupt level only
-                                                            // when it was a hardware
-                                                            // interrupt frame. A
-                                                            // frame-less RTI (restored
-                                                            // state, abnormal return)
-                                                            // keeps the old
-                                                            // "decrement if any"
-                                                            // behaviour.
-                                                            frameKind = CPU.trapFrames.length ? CPU.trapFrames.pop() : 1;
-                                                            if (CPU.trapFramePC && CPU.trapFramePC.length) CPU.trapFramePC.pop();
-                                                            if (CPU.trapFramePhys && CPU.trapFramePhys.length) CPU.trapFramePhys.pop();
-                                                            if (frameKind && CPU.interruptDepth > 0) CPU.interruptDepth--;
+                                                            // Both words left the stack: this return
+                                                            // really leaves a frame. Find it by
+                                                            // ADDRESS (youngest match first), never by
+                                                            // content — a handler may rewrite its own
+                                                            // saved PC and a reused slot may hold a
+                                                            // coincidentally equal value. The SP the
+                                                            // RTI started from is the secondary key for
+                                                            // a frame whose first word was read through
+                                                            // a different mapping. Only kernel mode
+                                                            // matches: trap() always enters the kernel
+                                                            // stack bank, so an RTI in user/super must
+                                                            // not disturb the kernel's book.
+                                                            if (CPU.mmuMode === 0) {
+                                                                const frames = CPU.trapFrames;
+                                                                const spans = CPU.trapFrameSP;
+                                                                const phys = CPU.trapFramePhys;
+                                                                const vecs = CPU.trapFrameVec;
+                                                                const stacks = CPU.trapFrameStack;
+                                                                let hit = -1;
+                                                                for (let i = frames.length - 1; i >= 0; i--) {
+                                                                    if (phys[i] === retPhys) { hit = i; break; }
+                                                                }
+                                                                if (hit < 0) {
+                                                                    for (let i = frames.length - 1; i >= 0; i--) {
+                                                                        if (spans[i] === entrySP) { hit = i; break; }
+                                                                    }
+                                                                }
+                                                                if (hit >= 0) {
+                                                                    // Remove the frame that was left and
+                                                                    // every younger frame of the SAME
+                                                                    // generation: the guest has returned
+                                                                    // past them, they can never be entered
+                                                                    // again. Younger frames of another
+                                                                    // generation (another kernel stack)
+                                                                    // stay.
+                                                                    const found = stacks[hit];
+                                                                    for (let i = frames.length - 1; i > hit; i--) {
+                                                                        if (stacks[i] !== found) continue;
+                                                                        frames.splice(i, 1);
+                                                                        spans.splice(i, 1);
+                                                                        phys.splice(i, 1);
+                                                                        vecs.splice(i, 1);
+                                                                        stacks.splice(i, 1);
+                                                                    }
+                                                                    frames.splice(hit, 1);
+                                                                    spans.splice(hit, 1);
+                                                                    phys.splice(hit, 1);
+                                                                    vecs.splice(hit, 1);
+                                                                    stacks.splice(hit, 1);
+                                                                    CPU.trapStackId = found;
+                                                                    // The depth follows the records left,
+                                                                    // so a frame-less RTI (restored state,
+                                                                    // abnormal return) changes nothing.
+                                                                    let depth = 0;
+                                                                    for (let i = 0; i < frames.length; i++) {
+                                                                        if (frames[i] === 1) depth++;
+                                                                    }
+                                                                    CPU.interruptDepth = depth;
+                                                                }
+                                                            }
                                                             result &= 0xf8ff;
                                                             if (CPU.mmuMode) { // user / super restrictions
                                                                 // keep SPL and allow lower only for modes and register set
@@ -1741,6 +1885,7 @@ function pdp11Processor() {
                                                                 CPU.trapMask |= CPU.PSW & 0x10; // RTI enables immediate trace
                                                             }
                                                         }
+                                                    }
                                                     }
                                                     break;
                                                     //case 7: // MFPT 000007
@@ -2816,8 +2961,11 @@ function boot(opts) {
     // ...and no pushed frame is left to return to (guarded: boot() also runs
     // against a bare CPU object in tests/tools that has no frame stack).
     if (CPU.trapFrames) CPU.trapFrames.length = 0;
-    if (CPU.trapFramePC) CPU.trapFramePC.length = 0;
+    if (CPU.trapFrameSP) CPU.trapFrameSP.length = 0;
     if (CPU.trapFramePhys) CPU.trapFramePhys.length = 0;
+    if (CPU.trapFrameVec) CPU.trapFrameVec.length = 0;
+    if (CPU.trapFrameStack) CPU.trapFrameStack.length = 0;
+    if (CPU.trapFrames) CPU.trapStackId = 0; // no generation survives a power cycle
     CPU.interruptFramePending = 0;
     CPU.haltReason = null;         // a clean start carries no previous stop
 

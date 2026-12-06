@@ -346,17 +346,22 @@ const p8 = (async () => {
     assert.strictEqual(dev.access(0o17775602, -1, 0), 0x42); // RBUF (clears DONE)
     ok("dl11: receive interrupt requested and taken at the console vector");
 
-    // output: XBUF write emits through the output channel
+    // output: XBUF write emits through the output channel. The transmitter is
+    // a shift register plus a holding register: a write that lands while the
+    // previous character is still on the line waits for its turn, so give the
+    // line one character time before the next write.
     dev.access(0x17775606, 0x48, 0); // 'H' → XBUF
+    await sleep(5);                  // one 9600-baud character time
     dev.access(0x17775606, 0x49, 0); // 'I'
     assert.deepStrictEqual(out, [0x48, 0x49]);
-    assert.strictEqual(dev.xcsr & 0x80, 0); // DONE cleared, xdelay set
+    assert.strictEqual(dev.xcsr & 0x80, 0); // DONE cleared by 'I'
     ok("dl11: XBUF writes emit through the output channel");
 
     // output hook: chains, fire-and-forget on throw
     const hooked = [];
     dev.installOutputHook((ch) => hooked.push(ch));
     const throwing = dev.installOutputHook(() => { throw new Error("hook"); });
+    await sleep(5);                  // let 'I' leave the line first
     dev.access(0x17775606, 0x58, 0); // 'X'
     assert.deepStrictEqual(hooked, [0x58]);
     dev.clearOutputHook();
