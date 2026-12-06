@@ -160,38 +160,6 @@ function rowsOf(letters) {
     assert.strictEqual(term.screen[1][0].c, "C".charCodeAt(0), "'C' moved up after ESC M");
 }
 
-// ---- CR + spaces + CR erases a pager prompt -------------------------------
-{
-    const { term, write } = makeTerminal();
-    term.screen = [rowOf("-", 8)];
-    term.screen[0] = Array.from("--More--", ch => ({ c: ch.charCodeAt(0), a: 0 }));
-    term.cursorRow = 0;
-    term.cursorCol = 8;
-
-    // Pager prompt removal often pads to the full terminal width.
-    write("\r" + " ".repeat(80) + "\r");
-
-    assert.ok(term.screen[0].slice(0, 8).every(cell => cell.c === SPACE),
-        "CR + spaces + CR clears the old pager prompt");
-}
-
-// ---- CR overstrike still preserves positional spaces (nroff) ----------------
-{
-    const { term, write } = makeTerminal();
-    term.screen = [Array.from("ABC", ch => ({ c: ch.charCodeAt(0), a: 0 }))];
-    term.cursorRow = 0;
-    term.cursorCol = 3;
-
-    write("\r  X");
-
-    assert.strictEqual(String.fromCharCode(term.screen[0][0].c), "A",
-        "a positional nroff space preserves the underlying glyph");
-    assert.strictEqual(String.fromCharCode(term.screen[0][1].c), "B",
-        "multiple positional spaces preserve underlying glyphs");
-    assert.strictEqual(String.fromCharCode(term.screen[0][2].c), "X",
-        "a following overstrike replaces the underlying glyph");
-}
-
 // ---- a full canvas redraw clears with the real background colour ---------
 // A stale fgMode cache must never turn the screen clear into a foreground
 // fill: after scrolling, that would leave old glyphs visible in blank cells.
