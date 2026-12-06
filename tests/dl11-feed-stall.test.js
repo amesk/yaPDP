@@ -64,6 +64,7 @@ function loadLegacy() {
   const src = fs.readFileSync(path.join(__dirname, "..", "src", "iopage.js"), "utf8");
   const dl11 = extractBlock(src, "function dl11(vt52Unit, deviceVector)", "");
   const insertData = extractBlock(src, "function insertData", "");
+  const nowMs = extractBlock(src, "function nowMs", "");
   const requestInterrupt = extractBlock(src, "function requestInterrupt", "");
 
   const sandbox = {};
@@ -81,7 +82,7 @@ function loadLegacy() {
 
   vm.createContext(sandbox);
   vm.runInContext(
-    insertData + "\n" + requestInterrupt + "\n" + dl11 +
+    insertData + "\n" + nowMs + "\n" + requestInterrupt + "\n" + dl11 +
       "\n; this.dev = dl11(0, 0o60);",
     sandbox
   );

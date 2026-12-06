@@ -18,6 +18,12 @@ var StepEngine = (function () {
     // must follow emulated time: a global pause must not consume boot delays or
     // the prompt-wait budget, and must never send a console byte while paused.
     var root = (typeof window !== "undefined") ? window : globalThis;
+    // Monotonic host clock for the pause accounting: performance.now() when
+    // the environment provides it (browser), Date.now() as the fallback.
+    // The host timers themselves still use setTimeout.
+    var perf = (root.performance && typeof root.performance.now === "function")
+        ? root.performance : null;
+    function hostNow() { return perf ? perf.now() : Date.now(); }
     var emulationPaused = !!(root.EmulationControl &&
         typeof root.EmulationControl.isPaused === "function" &&
         root.EmulationControl.isPaused());
@@ -33,12 +39,12 @@ var StepEngine = (function () {
         : (typeof clearTimeout === "function"
             ? function (timerId) { clearTimeout(timerId); }
             : function () {});
-    var pauseStartedAt = emulationPaused ? Date.now() : 0;
+    var pauseStartedAt = emulationPaused ? hostNow() : 0;
     var totalPausedMs = 0;
     var scheduledTimers = [];
 
     function logicalNow() {
-        var now = Date.now();
+        var now = hostNow();
         return now - totalPausedMs - (emulationPaused ? now - pauseStartedAt : 0);
     }
 
@@ -49,7 +55,7 @@ var StepEngine = (function () {
 
     function armTimer(entry) {
         if (!entry.active || emulationPaused) return;
-        entry.startedAt = Date.now();
+        entry.startedAt = hostNow();
         entry.timerId = hostSetTimeout(function () {
             entry.timerId = null;
             if (!entry.active) return;
@@ -75,18 +81,18 @@ var StepEngine = (function () {
     function pauseScheduledTimers() {
         if (emulationPaused) return;
         emulationPaused = true;
-        pauseStartedAt = Date.now();
+        pauseStartedAt = hostNow();
         scheduledTimers.forEach(function (entry) {
             if (entry.timerId === null) return;
             hostClearTimeout(entry.timerId);
-            entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+            entry.remaining = Math.max(0, entry.remaining - (hostNow() - entry.startedAt));
             entry.timerId = null;
         });
     }
 
     function resumeScheduledTimers() {
         if (!emulationPaused) return;
-        totalPausedMs += Date.now() - pauseStartedAt;
+        totalPausedMs += hostNow() - pauseStartedAt;
         emulationPaused = false;
         scheduledTimers.slice().forEach(armTimer);
     }

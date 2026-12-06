@@ -87,9 +87,9 @@ function buildSandbox() {
   const sandbox = {
     console, Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array,
     Int32Array, Float32Array, Float64Array, ArrayBuffer, DataView, Map, Set,
-    WeakMap, Promise, Math, Date, JSON, RegExp, Error, TypeError, RangeError,
-    parseInt, parseFloat, isNaN, isFinite, String, Number, Boolean, Array,
-    Object, Symbol, BigInt, Proxy, Reflect, decodeURIComponent,
+    WeakMap, Promise, Math, Date, performance, JSON, RegExp, Error, TypeError,
+    RangeError, parseInt, parseFloat, isNaN, isFinite, String, Number, Boolean,
+    Array, Object, Symbol, BigInt, Proxy, Reflect, decodeURIComponent,
     encodeURIComponent, setTimeout, clearTimeout, setInterval, clearInterval,
     window, document,
   };
@@ -141,6 +141,7 @@ async function bootRT11(opts = {}) {
   load(sb, "src/dataloader.js"); // DataLoader moved out of iopage.js (refactor)
   load(sb, "src/diskstore.js");  // DiskStore moved out of iopage.js (refactor)
   load(sb, "src/lp11paper.js");  // LP11 paper copy moved out of iopage.js (refactor)
+  load(sb, "src/core/deadline-queue.js"); // shared device-deadline queue
   load(sb, "src/iopage.js");
   load(sb, "src/boot-mailbox.js"); // Boot ROM's booted-device register
 

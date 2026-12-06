@@ -102,6 +102,14 @@
                 priority = pir & mask;
             }
 
+            // The guest CPU is told how deep it is in interrupt service: the
+            // console feed holds the next character until RTI leaves the
+            // handler (see _pump in devices/dl11.js). The depth itself lives
+            // in trap()/RTI: poll() only MARKS the frame it is about to have
+            // pushed as a hardware interrupt frame, so a synchronous trap
+            // taken inside a handler cannot mask the handler's own level.
+            const cpu = this.host.cpu || null;
+
             // Devices are sorted highest-priority last → scan backwards
             for (let i = this.devicePoll.length - 1; i >= 0; i--) {
                 const devPri = this.devicePoll[i](0); // poll(0) → priority + pending flag
@@ -110,14 +118,20 @@
                     break;
                 }
                 if (devPri & 1) {
-                    if (this.host.trap) this.host.trap(this.devicePoll[i](1), 0x00);
+                    if (this.host.trap) {
+                        if (cpu) cpu.interruptFramePending = 1;
+                        this.host.trap(this.devicePoll[i](1), 0x00);
+                    }
                     return true;
                 }
             }
 
             // PIR interrupt
             if (priority > (psw & mask)) {
-                if (this.host.trap) this.host.trap(0o240, 0x00);
+                if (this.host.trap) {
+                    if (cpu) cpu.interruptFramePending = 1;
+                    this.host.trap(0o240, 0x00);
+                }
                 return true;
             }
 
