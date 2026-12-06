@@ -52,6 +52,17 @@ async function run() {
         assert.strictEqual(dev.access(RBUF, -1, false), 0x42, "second RX byte is preserved");
     }
 
+    // Callers without an explicit baud setting retain the legacy
+    // poll-count TX cadence; the RX fallback remains a 3 ms timer.
+    {
+        const { dev } = makeDevice(0);
+        dev.access(XBUF, 0x41, false);
+        assert.strictEqual(dev.xcsr & DONE, 0, "legacy TX starts busy");
+        assert.strictEqual(dev.access(XCSR, -1, false) & DONE, 0, "legacy TX remains busy after poll 1");
+        assert.strictEqual(dev.access(XCSR, -1, false) & DONE, 0, "legacy TX remains busy after poll 2");
+        assert.ok(dev.access(XCSR, -1, false) & DONE, "legacy TX completes after poll 3");
+    }
+
     // An in-flight transmit resumes with its remaining time after restore.
     {
         const { dev } = makeDevice(300);
