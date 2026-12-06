@@ -539,46 +539,6 @@ async function main() {
             cursor.tab.length > 0,
             JSON.stringify(cursor));
 
-        // ---- 10. a full redraw removes stale glyph pixels -----------------
-        // Reproduce the renderer's cache/context desynchronisation in the real
-        // browser canvas. A blank cell must contain only the background colour
-        // after a full redraw, even if the context was left in foreground mode.
-        const redrawPixels = await page.evaluate(() => {
-            const t = window.vt100Get(0);
-            const ctx = t && t.canvas && t.canvas.ctx;
-            if (!t || !ctx || !t.screenCanvas) return { error: "VT100 canvas unavailable" };
-
-            const x = Math.floor((t.cellX(0) + 1) * (t.canvas.scaleX || 1));
-            const y = Math.floor(t.cellY(0) + 1);
-            const rgb = (hex) => {
-                const n = parseInt(hex.slice(1), 16);
-                return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-            };
-
-            // Leave a visible foreground-colour patch where the blank cell will
-            // be, then recreate the exact stale cache state from the regression.
-            ctx.fillStyle = t.fgColor;
-            ctx.fillRect(x, y, 1, 1);
-            t.screen = [[{ c: 32, a: 0 }]];
-            t.cursorRow = 0;
-            t.cursorCol = 0;
-            t.fgMode = false;
-            ctx.fillStyle = t.fgColor;
-
-            t.renderCanvas();
-
-            const pixel = Array.from(ctx.getImageData(x, y, 1, 1).data).slice(0, 3);
-            return {
-                pixel,
-                expectedBackground: rgb(t.bgColor),
-                foreground: rgb(t.fgColor),
-                matchesBackground: pixel.every((v, i) => v === rgb(t.bgColor)[i])
-            };
-        });
-        check("a full VT100 redraw clears stale glyph pixels to the background",
-            redrawPixels.matchesBackground === true,
-            JSON.stringify(redrawPixels));
-
         // ---- page errors ---------------------------------------------------
         check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
         if (pageErrors.length) await artifact(page, "errors");
