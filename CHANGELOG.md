@@ -106,13 +106,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values left in their slots.** A frame is identified by the stack position of
   its saved PC, the interrupt vector that created it and the stack generation it
   belongs to, and only a live frame of the console's own vector holds the next
-  typed character — so a saved PC rewritten by a handler, a reused stack slot, an
-  abandoned boot-ROM PIR frame (Unix V5 and 2.11BSD keep taking input after
-  `@boot rk0` and `boot rp1`) or a second kernel stack cannot wedge the teletype,
-  and two typed characters cannot arrive swapped (`T.IMG` read as `TI.MG`). An
-  EMT/TRAP/BPT/IOT, trace or MMU trap inside a handler releases nothing when it
-  returns, an RTI/RTT that cannot read its frame keeps it open, and the legacy
-  stack behaves the same.
+  typed character. A frame is retired only when its saved PC falls outside
+  memory or its own RTI/RTT returns through it: a stack-pointer move retires
+  nothing, because the guest may have switched to another kernel stack while the
+  frame on the old one is still open. Frames of a previous stack generation stay
+  dormant — kept for a late RTI, holding no input — so a character typed while
+  the first handler is suspended waits for that handler and arrives in order. A
+  saved PC rewritten by a handler, a reused stack slot, an abandoned boot-ROM PIR
+  frame (Unix V5 and 2.11BSD keep taking input after `@boot rk0` and `boot rp1`)
+  or a second kernel stack cannot wedge the teletype, and two typed characters
+  cannot arrive swapped (`T.IMG` read as `TI.MG`). An EMT/TRAP/BPT/IOT, trace or
+  MMU trap inside a handler releases nothing when it returns, an RTI/RTT that
+  cannot read its frame keeps it open, and the legacy stack behaves the same.
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
   `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
 

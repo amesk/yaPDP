@@ -162,11 +162,14 @@ Object.defineProperty(CPU, "stepActive", {
     value: 0, writable: true, enumerable: false, configurable: true
 });
 
-// Interrupt service depth: one level per LIVE hardware interrupt frame
+// Interrupt service depth: one level per RECORDED hardware interrupt frame
 // (device IRQ or PIR). trap() raises it when it pushes the frame, RTI/RTT
 // lowers it when the frame that pushed it is left (see CPU.trapFrames below).
-// The console DL11 uses it to hold the next input character while the guest
-// is still inside an interrupt handler (see _pump() in devices/dl11.js).
+// The count follows the records, so it is only a coarse "an interrupt frame
+// exists" signal; whether a particular feed must wait is decided per vector
+// and per stack generation by hasInterruptHold(). The console DL11 uses that
+// to hold the next input character while the guest is still inside a handler
+// of its own device (see _pump() in devices/dl11.js).
 // A synchronous trap (EMT/TRAP/BPT/IOT, trace, MMU fault) taken inside a
 // handler pushes its own frame but owns no level, so its RTI leaves the depth
 // of the outer ISR intact. NON-ENUMERABLE for the same reason as stepActive:
@@ -777,19 +780,26 @@ function trap(vector, errorMask) {
  * reconcileInterruptFrames() — drop the frame records the guest can never
  * return through and recompute interruptDepth from what is left.
  *
- * A record is dropped when
- *   • the physical address of its return-PC word lies outside main memory —
- *     the frame can never be read back, or
- *   • it belongs to the CURRENT stack generation and SP (in kernel mode) now
- *     sits ABOVE the frame: the stack was unwound over it without RTI/RTT.
- * A record of another generation is dormant: kept (a switch to a second
- * kernel stack would otherwise lose it) but owning no hold, because
- * hasInterruptHold() only looks at the current generation.
+ * A record is dropped only when the physical address of its return-PC word
+ * lies outside main memory: the frame can never be read back. The current SP
+ * is deliberately NOT a liveness test. "SP above the frame" proves nothing —
+ * the guest may have switched to ANOTHER kernel stack (a context switch)
+ * whose frames sit elsewhere, while the frame on the first stack is still
+ * open and its own RTI/RTT will pop it later. Dropping it there lost the
+ * console hold and the input order. Which stack is current is tracked by
+ * GENERATION instead: CPU.trapFrameStack records the generation of every
+ * frame and CPU.trapStackId names the one in use. trap() starts a new
+ * generation when a frame lands at or above the youngest frame of the
+ * current one (a switched or unwound stack, or a reused slot); RTI/RTT make
+ * the generation of the frame it leaves current again. A record of another
+ * generation is DORMANT: kept, so the returning RTI can still find it by
+ * address, but owning no hold, because hasInterruptHold() only looks at the
+ * current generation.
  *
- * Liveness is positional — the address of the return-PC word and the SP trap()
- * left behind. The CONTENT of the word is never read: a handler that rewrites
- * its own saved PC, or a slot reused with a coincidentally equal value, must
- * not change the bookkeeping. This runs between instructions (the console feed
+ * Liveness is positional — the address of the return-PC word trap() pushed.
+ * The CONTENT of the word is never read: a handler that rewrites its own
+ * saved PC, or a slot reused with a coincidentally equal value, must not
+ * change the bookkeeping. This runs between instructions (the console feed
  * calls it before it decides to hold), so it never races a push or a pop.
  *
  * Returns the number of hardware frame records removed.
@@ -803,30 +813,13 @@ function reconcileInterruptFrames() {
     const vecs = CPU.trapFrameVec;
     const stacks = CPU.trapFrameStack;
     const maxPhys = CPU.memory ? CPU.memory.length * 2 : 0;
-    const sp = CPU.registerVal[6] & 0xffff;
-    const kernel = CPU.mmuMode === 0;
-    // Is SP still at or below some frame of the current generation? Then the
-    // stack pointer lies inside the recorded frame area and those frames are
-    // still open: a nested trap may have moved SP far above them (an aborted
-    // RTI whose second word faulted does exactly that) without the guest
-    // having left them. Only when SP is above EVERY current-generation frame
-    // has the stack been unwound over all of them.
-    let inFrameArea = false;
-    for (let i = 0; i < frames.length; i++) {
-        if (stacks[i] === CPU.trapStackId && span[i] >= sp) { inFrameArea = true; break; }
-    }
     let live = 0;
     let released = 0;
     for (let i = 0; i < frames.length; i++) {
         const p = phys[i];
-        let dead = !(p >= 0 && p < maxPhys);
-        if (!dead && kernel && !inFrameArea && stacks[i] === CPU.trapStackId &&
-            span[i] < sp) {
-            // The stack was unwound over the frame instead of returning
-            // through it: the guest can never RTI here again.
-            dead = true;
-        }
-        if (dead) {
+        if (!(p >= 0 && p < maxPhys)) {
+            // The return-PC word is outside main memory: the guest can never
+            // read the frame back, so the record can go.
             if (frames[i] === 1) released++;
             continue;
         }

@@ -309,9 +309,12 @@
         }
 
         /**
-         * _holdForInterrupt() — true while the guest is still inside a device
-         * interrupt handler (CPU.interruptDepth > 0: one level per live
-         * hardware interrupt frame, raised by trap() and released by RTI/RTT).
+         * _holdForInterrupt() — true while the guest is still inside a handler
+         * of THIS device's own vector (a live hardware interrupt frame, raised
+         * by trap() and released by RTI/RTT). A frame of another device, and a
+         * frame belonging to a stack generation the guest has left behind,
+         * holds nothing: dropping input there would wedge the feed for the rest
+         * of the session (Unix V5 / 2.11BSD after `boot rk0`).
          *
          * The emulated CPU needs far longer for its console ISR than the real
          * 1.04 ms character time. A character delivered in that window is read
@@ -319,13 +322,6 @@
          * one, and RT-11's shared console handler then puts the two characters
          * into its buffer swapped (observed: T.IMG -> TI.MG). The byte waits
          * until the handler returns, however long that takes.
-         *
-         * Before trusting the counter, let the CPU release the levels of
-         * hardware frames the guest walked away from (the boot ROM starts the
-         * loaded bootstrap through a PIR interrupt and never returns to it):
-         * those frames can never RTI, so holding on them wedged the feed for
-         * the rest of the session (Unix V5 / 2.11BSD after `boot rk0`). A live
-         * handler's level is untouched.
          */
         _holdForInterrupt() {
             const machine = this.machine;
