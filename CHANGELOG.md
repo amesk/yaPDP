@@ -104,20 +104,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Console input is held by the return frames actually on the stack, not by the
   values left in their slots.** A frame is identified by the stack position of
-  its saved PC, the interrupt vector that created it and the stack generation it
-  belongs to, and only a live frame of the console's own vector holds the next
-  typed character. A frame is retired only when its saved PC falls outside
-  memory or its own RTI/RTT returns through it: a stack-pointer move retires
-  nothing, because the guest may have switched to another kernel stack while the
-  frame on the old one is still open. Frames of a previous stack generation stay
-  dormant — kept for a late RTI, holding no input — so a character typed while
-  the first handler is suspended waits for that handler and arrives in order. A
-  saved PC rewritten by a handler, a reused stack slot, an abandoned boot-ROM PIR
-  frame (Unix V5 and 2.11BSD keep taking input after `@boot rk0` and `boot rp1`)
-  or a second kernel stack cannot wedge the teletype, and two typed characters
-  cannot arrive swapped (`T.IMG` read as `TI.MG`). An EMT/TRAP/BPT/IOT, trace or
-  MMU trap inside a handler releases nothing when it returns, an RTI/RTT that
-  cannot read its frame keeps it open, and the legacy stack behaves the same.
+  its saved PC and the interrupt vector that created it; only a live hardware
+  frame of a device's own vector holds that device's next typed character. A
+  frame is retired only by its own RTI/RTT or by its saved PC leaving memory: a
+  stack-pointer move retires nothing, because the guest may have switched to
+  another kernel stack while the frame on the old one is still open, and how the
+  two stacks sit relative to each other never enters the decision. A character
+  typed while the first handler is suspended waits for that handler and arrives
+  in order, and a handler that hands control to a frame on another stack keeps
+  its level until its own RTI. A saved PC rewritten by a handler, a reused stack
+  slot, an abandoned boot-ROM PIR frame (Unix V5 and 2.11BSD keep taking input
+  after `@boot rk0` and `boot rp1`) or a second kernel stack cannot wedge the
+  teletype, and two typed characters cannot arrive swapped (`T.IMG` read as
+  `TI.MG`). An EMT/TRAP/BPT/IOT, trace or MMU trap inside a handler releases
+  nothing when it returns, an RTI/RTT that cannot read its frame keeps it open,
+  and the legacy stack behaves the same. The frame book is capped, evicting the
+  oldest records of any marker, so a guest that abandons hardware frames cannot
+  grow it for the rest of the session.
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
   `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
 

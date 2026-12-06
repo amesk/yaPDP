@@ -4,15 +4,20 @@
  * pdp11.js CPU.
  *
  * A return frame is identified by the ADDRESS of the return-PC word trap()
- * pushed (virtual SP plus the physical address it landed at) and by the stack
- * generation it belongs to. The CONTENT of that word is never inspected, so a
- * handler that rewrites its own saved PC keeps its level, while a reused stack
- * slot that happens to hold the old value cannot revive an abandoned frame.
+ * pushed (virtual SP plus the physical address it landed at). The CONTENT of
+ * that word is never inspected, so a handler that rewrites its own saved PC
+ * keeps its level, while a reused stack slot that happens to hold the old
+ * value cannot revive an abandoned frame.
+ *
+ * Liveness carries no address-order heuristic: a record leaves the book when
+ * its own RTI/RTT pops it, or when its return-PC word falls outside main
+ * memory. Nothing else retires it, and the LAYOUT of the stacks cannot matter
+ * — the guest may move to a kernel stack placed above or below the first one,
+ * hand control back, and return through both frames in either order.
  *
  * The console DL11 asks hasInterruptHold(vector): it holds input only while a
  * LIVE hardware frame of ITS OWN vector is on the stack. A frame of another
- * device, of the PIR line, or of a stack the guest has left behind holds
- * nothing.
+ * device or of the PIR line holds nothing.
  *
  * Covered here:
  *   1. the handler rewrites its saved PC before RTI — the level is held until
@@ -27,13 +32,19 @@
  *   3b. a suspended A: A's handler switches SP to B and a console byte arrives
  *      in that window — reconcile must NOT drop A's frame, the byte waits, and
  *      after A's RTI it is delivered in order;
+ *   3c. the same preserved-frames scenario with stack B placed BELOW stack A —
+ *      the mirrored layout behaves identically, so nothing depends on the
+ *      relative addresses of the two stacks;
  *   4. an EMT taken inside a hardware ISR — its RTI leaves the ISR level;
  *   5. an RTI aborted on its second word (MMU fault) — the frame record, the
  *      level and the console hold all survive;
  *   6. an abandoned PIR frame (vector 240) never holds the console (60);
  *   7. the hold is scoped by vector (a tty1 frame does not hold the console,
  *      the console does), and a stub CPU without the book falls back to the
- *      interrupt depth.
+ *      interrupt depth;
+ *   8. the frame book stays bounded: a long series of abandoned HARDWARE
+ *      frames is evicted oldest-first once it passes the cap, and
+ *      interruptDepth follows the records that survive.
  *
  * Run with:  node tests/interrupt-frames.test.js
  *
@@ -75,8 +86,8 @@ const BG = 0o2000;          // background: BR . (an interrupt here saves o2000)
 const BG_ALT = 0o2010;      // second idle loop, the rewritten return address
 const STACK = 0o10000;      // kernel stack top (frame words at o7776 / o7774)
 const STACK_B = 0o20000;    // a second kernel stack (higher than STACK)
+const MIRROR_STACK_B = 0o1000; // the same second stack placed BELOW STACK
 const FRAME_PC = STACK - 4; // virtual address of the return-PC word
-const B_FRAME_SP = STACK_B - 4; // SP after B's trap pushed its two words
 const CON_ISR = 0o4000;
 const CON_BUF = 0o6000;
 const MISC_ISR = 0o4200;
@@ -207,8 +218,6 @@ function primeKernel(sb, CPU) {
   CPU.trapFrameSP.length = 0;
   CPU.trapFramePhys.length = 0;
   CPU.trapFrameVec.length = 0;
-  CPU.trapFrameStack.length = 0;
-  CPU.trapStackId = 0;
   CPU.registerVal[6] = STACK;   // SP
   CPU.registerVal[7] = BG;      // PC
   vm.runInContext("CPU.runState = STATE_HALT", sb);
@@ -353,34 +362,35 @@ function reusedSlotCore() {
   assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
     "reused slot: the guest is back at the idle loop");
 
-  // Frame 2 lands on the SAME stack slot with the SAME saved PC. The previous
-  // generation is retired, so the old record becomes dormant.
+  // Frame 2 lands on the SAME stack slot with the SAME saved PC. The old PIR
+  // record is dead — its words were overwritten — but a record is retired only
+  // by its own RTI/RTT or by a return-PC outside memory, so it stays in the
+  // book, scoped to the PIR vector, where it cannot stall the console.
   consoleDev.access(0, DL_RCSR_IE, false);
   consoleDev.breakSignal(); // a console IRQ without touching the input feed
   assert.strictEqual(step(), 2,
     "reused slot: the console interrupt raises the depth to 2");
-  assert.strictEqual(vm.runInContext("CPU.trapStackId", sb), 1,
-    "reused slot: the reuse starts a new stack generation");
   assert.strictEqual(CPU.memory[FRAME_PC >>> 1], BG,
     "reused slot: the new frame holds a coincidentally equal PC");
   assert.strictEqual(hasHold(sb, CON_VECTOR), true,
     "reused slot: the new frame holds the console");
-  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
-    "reused slot: the dormant PIR record holds nothing");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), true,
+    "reused slot: the leftover PIR record still answers for its own vector");
 
   assert.strictEqual(step(), 2, "reused slot: the console ISR stores its byte");
   assert.strictEqual(step(), 1, "reused slot: the console RTI releases its own level");
   assert.deepStrictEqual(trapFrameMarkers(sb), [1],
-    "reused slot: only the dormant record is left");
+    "reused slot: only the abandoned PIR record is left");
   assert.strictEqual(depth(), 1,
-    "reused slot: the dormant record is still counted in the book");
+    "reused slot: the abandoned record is still counted in the book");
 
-  // The stale PIR record cannot hold anything: neither the console nor its own
-  // vector — it belongs to a stack the guest has left behind.
+  // The hold is scoped by the vector that created the frame: the console is
+  // free, and the leftover PIR record answers only for the PIR line, which has
+  // no input feed of its own.
   assert.strictEqual(hasHold(sb, CON_VECTOR), false,
     "reused slot: the stale record does not hold the console");
-  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
-    "reused slot: the stale record does not hold its own vector either");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), true,
+    "reused slot: the stale record only answers for the PIR vector");
 
   consoleDev.receive([0x43]);
   assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
@@ -482,10 +492,13 @@ function twoKernelStacksCore() {
 // A's handler leaves its context for stack B, B's handler takes its own
 // hardware frame there and hands control back to A WITHOUT returning through
 // its frame. A's RTI must remove only A's record; B's record must survive the
-// switch and be removed by B's own RTI later. A positional "SP above the
-// frame" rule would either drop B at the hand-over or drop A on the switch.
+// switch and be removed by B's own RTI later.
+//
+// The run is repeated with stack B ABOVE stack A and BELOW it (3c): a frame is
+// keyed by the address of its OWN return-PC word, never by the order of the
+// addresses against each other, so the layout of the stacks cannot matter.
 // ----------------------------------------------------------------------
-function preservedFramesCore() {
+function preservedFramesCore(stackB, label) {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/pdp11.js");
@@ -511,6 +524,8 @@ function preservedFramesCore() {
 
   primeKernel(sb, CPU);
 
+  const bFrameSP = stackB - 4; // SP after B's trap pushed its two words
+
   // Background: JMP @#RESUME_B — runs after A's RTI.
   word(CPU, BG, 0o000137);
   word(CPU, BG + 2, RESUME_B);
@@ -518,7 +533,7 @@ function preservedFramesCore() {
   word(CPU, CON_ISR, 0o013700);
   word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
   word(CPU, CON_ISR + 4, 0o012706);
-  word(CPU, CON_ISR + 6, STACK_B);
+  word(CPU, CON_ISR + 6, stackB);
   word(CPU, CON_ISR + 8, 0o000137);
   word(CPU, CON_ISR + 10, B_CODE);
   word(CPU, CON_ISR + 12, 0o000002); // A's RTI (A_CONTINUE)
@@ -535,7 +550,7 @@ function preservedFramesCore() {
   word(CPU, MISC_ISR + 10, CON_ISR + 12);
   // RESUME_B: MOV #B_FRAME_SP,SP ; RTI
   word(CPU, RESUME_B, 0o012706);
-  word(CPU, RESUME_B + 2, B_FRAME_SP);
+  word(CPU, RESUME_B + 2, bFrameSP);
   word(CPU, RESUME_B + 4, 0o000002);
   word(CPU, CON_VECTOR, CON_ISR);
   word(CPU, CON_VECTOR + 2, 0);
@@ -547,64 +562,74 @@ function preservedFramesCore() {
   consoleDev.receive([0x41]); // taken first; the tty interrupt comes later
 
   const depth = () => vm.runInContext("CPU.interruptDepth", sb);
-  const stackId = () => vm.runInContext("CPU.trapStackId", sb);
   const pc = () => vm.runInContext("CPU.registerVal[7]", sb);
   const sp = () => vm.runInContext("CPU.registerVal[6]", sb);
   const step = makeStepper(sb);
 
   // A step takes a pending interrupt AND runs the handler's first instruction.
-  assert.strictEqual(step(), 1, "preserved frames: A's frame raises the depth to 1");
+  assert.strictEqual(step(), 1, label + ": A's frame raises the depth to 1");
   assert.strictEqual(vm.runInContext("CPU.registerVal[0]", sb), 0x41,
-    "preserved frames: A's handler read the console byte");
-  assert.strictEqual(step(), 1, "preserved frames: A switches to stack B");
-  assert.strictEqual(sp(), STACK_B, "preserved frames: SP points into stack B");
-  assert.strictEqual(step(), 1, "preserved frames: A jumps into the stack-B code");
-  assert.strictEqual(pc(), B_CODE, "preserved frames: the guest runs on stack B");
+    label + ": A's handler read the console byte");
+  assert.strictEqual(step(), 1, label + ": A switches to stack B");
+  assert.strictEqual(sp(), stackB, label + ": SP points into stack B");
+  assert.strictEqual(step(), 1, label + ": A jumps into the stack-B code");
+  assert.strictEqual(pc(), B_CODE, label + ": the guest runs on stack B");
   // B takes its own hardware interrupt on the second stack (an operator
   // BREAK is a genuine tty IRQ through the bus, not a hand-set flag).
   tty1.breakSignal();
-  assert.strictEqual(step(), 2, "preserved frames: the tty BREAK raises B's frame");
+  assert.strictEqual(step(), 2, label + ": the tty BREAK raises B's frame");
   assert.strictEqual(tty1.rcsr & DL_RCSR_BREAK, DL_RCSR_BREAK,
-    "preserved frames: the tty interrupt is the BREAK condition");
+    label + ": the tty interrupt is the BREAK condition");
   assert.strictEqual(pc(), MISC_ISR + 4,
-    "preserved frames: B's handler started on its own stack");
-  assert.strictEqual(stackId(), 1,
-    "preserved frames: B's frame starts a new stack generation");
+    label + ": B's handler started on its own stack");
   assert.deepStrictEqual(trapFrameMarkers(sb), [1, 1],
-    "preserved frames: BOTH hardware frames are recorded");
-  assert.strictEqual(step(), 2, "preserved frames: B hands control back to A");
+    label + ": BOTH hardware frames are recorded");
+  assert.strictEqual(step(), 2, label + ": B hands control back to A");
   assert.strictEqual(sp(), FRAME_PC,
-    "preserved frames: SP points at A's return-PC word");
-  assert.strictEqual(step(), 2, "preserved frames: control is at A's continuation");
-  assert.strictEqual(pc(), CON_ISR + 12, "preserved frames: A is about to RTI");
+    label + ": SP points at A's return-PC word");
+  assert.strictEqual(step(), 2, label + ": control is at A's continuation");
+  assert.strictEqual(pc(), CON_ISR + 12, label + ": A is about to RTI");
 
-  // A's RTI removes A alone: B belongs to another generation and stays
-  // recorded, not thrown away by the switch.
+  // A's RTI removes A alone: B is still open, on whichever stack it sits, and
+  // its own RTI will remove it later.
   assert.strictEqual(step(), 1,
-    "preserved frames: A's RTI removes A and leaves B's level (2 → 1)");
+    label + ": A's RTI removes A and leaves B's level (2 → 1)");
   assert.deepStrictEqual(trapFrameMarkers(sb), [1],
-    "preserved frames: only B's frame is left after A returned");
-  assert.strictEqual(depth(), 1, "preserved frames: B's level is intact");
-  assert.strictEqual(stackId(), 0,
-    "preserved frames: A's generation is current again after its RTI");
-  assert.strictEqual(pc(), BG, "preserved frames: A returned to the background");
+    label + ": only B's frame is left after A returned");
+  assert.strictEqual(depth(), 1, label + ": B's level is intact");
+  assert.strictEqual(pc(), BG, label + ": A returned to the background");
   assert.strictEqual(hasHold(sb, CON_VECTOR), false,
-    "preserved frames: A's console frame is gone");
-  assert.strictEqual(hasHold(sb, TTY_VECTOR), false,
-    "preserved frames: B's record is dormant while another stack is current");
+    label + ": A's console frame is gone");
+  // B belongs to another device: it keeps its OWN feed waiting while its
+  // handler is open, and it must not hold the console.
+  assert.strictEqual(hasHold(sb, TTY_VECTOR), true,
+    label + ": B's open frame still holds the tty feed");
+
+  // The console feed really is free: a byte typed now is handed over on the
+  // next feed cycle, not parked behind the remaining frame. (The first byte of
+  // the run left the receiver pacing, hence the clock advance.)
+  consoleDev.receive([0x43]);
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 0,
+    label + ": the console byte is not held by the remaining tty frame");
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    label + ": the console byte was delivered");
+  // Drop that byte and its pending interrupt: the trampoline below must run.
+  consoleDev.access(0, 0, false);
+  consoleDev.iMask = 0;
+  CPU.interruptRequested = 0;
 
   // The background trampoline returns through B's preserved frame.
-  assert.strictEqual(step(), 1, "preserved frames: the background enters RESUME_B");
-  assert.strictEqual(step(), 1, "preserved frames: RESUME_B restores B's frame pointer");
-  assert.strictEqual(sp(), B_FRAME_SP, "preserved frames: SP points at B's return-PC word");
+  assert.strictEqual(step(), 1, label + ": the background enters RESUME_B");
+  assert.strictEqual(step(), 1, label + ": RESUME_B restores B's frame pointer");
+  assert.strictEqual(sp(), bFrameSP, label + ": SP points at B's return-PC word");
   assert.strictEqual(step(), 0,
-    "preserved frames: B's own RTI removes B's frame and the depth falls to 0");
+    label + ": B's own RTI removes B's frame and the depth falls to 0");
   assert.deepStrictEqual(trapFrameMarkers(sb), [],
-    "preserved frames: both frames were removed by their own RTIs");
-  assert.strictEqual(depth(), 0, "preserved frames: the book is balanced");
-  assert.strictEqual(stackId(), 1, "preserved frames: B's generation is current again");
+    label + ": both frames were removed by their own RTIs");
+  assert.strictEqual(depth(), 0, label + ": the book is balanced");
   assert.strictEqual(pc(), B_CODE,
-    "preserved frames: B returned through its own frame");
+    label + ": B returned through its own frame");
 }
 
 // ----------------------------------------------------------------------
@@ -980,6 +1005,84 @@ function vectorScopingCore() {
   assert.strictEqual(step(), 0, "vector scoping: the TX RTI releases the level");
 }
 
+// ----------------------------------------------------------------------
+// 8. The frame book stays bounded: the cap evicts the OLDEST records of any
+//    marker, hardware frames included, and interruptDepth follows them.
+//
+// ABANDON_ISR: SUB #4,SP ; JMP @#BG — every console interrupt it takes leaves
+// one more hardware frame behind at a LOWER address, and the guest never
+// returns through it. When only marker 0 records were evicted from the front,
+// a run of abandoned hardware frames grew the book without limit.
+// ----------------------------------------------------------------------
+function frameBookCapCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+
+  const SERIES = 300;
+  // The series walks SP down ~8 bytes per interrupt, from o7774 towards
+  // o3240, so the handler lives well below that: CON_ISR (o4000) would be
+  // overwritten by the guest's own abandoned frames.
+  const ABANDON_ISR = 0o400;
+  word(CPU, BG, 0o000777); // BR . — idle background
+  word(CPU, ABANDON_ISR, 0o162706);     // SUB #4, SP
+  word(CPU, ABANDON_ISR + 2, 4);
+  word(CPU, ABANDON_ISR + 4, 0o000137); // JMP @#BG — never RTI
+  word(CPU, ABANDON_ISR + 6, BG);
+  word(CPU, CON_VECTOR, ABANDON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const step = makeStepper(sb);
+
+  for (let i = 0; i < SERIES; i++) {
+    consoleDev.breakSignal(); // a console IRQ, no input feed involved
+    step();                   // takes it and runs SUB #4,SP
+    step();                   // JMP @#BG — the frame is abandoned
+  }
+
+  const frames = trapFrameMarkers(sb);
+  assert.ok(frames.length < SERIES,
+    "frame cap: the book does not grow with the abandoned frames (" +
+    frames.length + " records after " + SERIES + ")");
+  assert.ok(frames.length > 0, "frame cap: the newest frames are kept");
+  assert.ok(frames.every((m) => m === 1),
+    "frame cap: every surviving record is a hardware frame");
+  assert.strictEqual(depth(), frames.length,
+    "frame cap: interruptDepth matches the hardware records left");
+
+  // Oldest-first: the surviving records are a contiguous TAIL of the series,
+  // so their SPs keep falling and the first frame of the series (STACK - 4) is
+  // gone.
+  const spans = Array.from(vm.runInContext("CPU.trapFrameSP", sb));
+  assert.strictEqual(spans.length, frames.length,
+    "frame cap: every marker still has its stack position");
+  assert.ok(spans[0] < STACK - 4,
+    "frame cap: the oldest hardware record was evicted");
+  for (let i = 1; i < spans.length; i++) {
+    assert.ok(spans[i] < spans[i - 1],
+      "frame cap: the surviving records keep their push order");
+  }
+
+  // The newest record still returns: its own RTI leaves the book one shorter
+  // and drops the depth by one.
+  word(CPU, BG + 2, 0o000002); // RTI, reached by pointing PC at it
+  CPU.registerVal[6] = spans[spans.length - 1];
+  CPU.registerVal[7] = BG + 2;
+  assert.strictEqual(step(), frames.length - 1,
+    "frame cap: the RTI of the newest frame drops the depth by one");
+  assert.strictEqual(trapFrameMarkers(sb).length, frames.length - 1,
+    "frame cap: the newest record left the book");
+  assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
+    "frame cap: the RTI returned through the newest frame to the background");
+}
+
 function stubFallback() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
@@ -1001,12 +1104,14 @@ function run() {
   rewrittenReturnPcCore();
   reusedSlotCore();
   twoKernelStacksCore();
-  preservedFramesCore();
+  preservedFramesCore(STACK_B, "preserved frames (stack B above)");
+  preservedFramesCore(MIRROR_STACK_B, "preserved frames (stack B below)");
   suspendedStackDeliveryCore();
   emtInsideIsrCore();
   abortedRtiCore();
   abandonedPirCore();
   vectorScopingCore();
+  frameBookCapCore();
   stubFallback();
 
   console.log("interrupt-frame tests: all passed");

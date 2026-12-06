@@ -1366,8 +1366,8 @@ function dl11(vt52Unit, deviceVector) {
         // nested handler before the outer one commits the previous byte — the
         // two arrive swapped (T.IMG -> TI.MG). The byte waits until the
         // handler returns, however long that takes.
-        // The CPU answers per interrupt vector and stack generation (mirror of
-        // _holdForInterrupt in devices/dl11.js): a frame of another device, or
+        // The CPU answers per interrupt vector (mirror of _holdForInterrupt in
+        // devices/dl11.js): a frame of another device, or
         // of a stack the guest has walked away from, owns no hold for this one.
         // A CPU without the frame book (a device extracted by a unit test)
         // answers by depth.
