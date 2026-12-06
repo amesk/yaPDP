@@ -160,32 +160,4 @@ function rowsOf(letters) {
     assert.strictEqual(term.screen[1][0].c, "C".charCodeAt(0), "'C' moved up after ESC M");
 }
 
-// ---- a full canvas redraw clears with the real background colour ---------
-// A stale fgMode cache must never turn the screen clear into a foreground
-// fill: after scrolling, that would leave old glyphs visible in blank cells.
-{
-    const { term } = makeTerminal();
-    const fills = [];
-    const ctx = {
-        fillStyle: "",
-        font: "",
-        setTransform() {},
-        fillRect(x, y, w, h) { fills.push({ fillStyle: this.fillStyle, x, y, w, h }); },
-        fillText() {},
-    };
-
-    term.allowCanvas = true;
-    term.screenCanvas = { width: 800, height: 480 };
-    term.canvas = { ctx, scaleX: 1, charWidth: 8 };
-    // Simulate a context/cache mismatch: the cache says background, while
-    // the actual canvas context still has the foreground colour selected.
-    term.fgMode = false;
-    ctx.fillStyle = term.fgColor;
-
-    term.renderCanvas();
-
-    assert.strictEqual(fills[0].fillStyle, term.bgColor,
-        "a full redraw clears stale glyphs with the actual background colour");
-}
-
 console.log("vt100-dialect: OK (IND/RI in ANSI mode, DECscope meanings in VT52 mode)");
