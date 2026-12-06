@@ -345,6 +345,17 @@ async function main() {
             await waitFor(async () => !await readerHasTape(page), 10000),
             "readerRows=" + (await readerRows(page)));
 
+        // The reader being empty only means its last byte has been accepted
+        // into the DL11 receive register; the guest may not have read/echoed
+        // that byte yet. Do not inject the HERE IS answerback into the middle
+        // of the final tape character (the 9600-baud receiver and guest ISR
+        // are deliberately asynchronous).
+        check("AUTO reader's final byte has reached the guest",
+            await waitFor(async () => await outputContains(page, "ABCDEFGH"), 15000),
+            "output tail: " + JSON.stringify(await page.evaluate(() =>
+                (window.__osShotOutput || "").slice(-80))));
+        await waitStable(page, 1000, 10000);
+
         // ---- 8. HERE IS (answerback drum) --------------------------------
         await setTtyMode(page, "line");
         await pressSpecial(page, "hereis");
