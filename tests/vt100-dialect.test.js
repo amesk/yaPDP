@@ -169,7 +169,7 @@ function rowsOf(letters) {
     term.cursorCol = 8;
 
     // Pager prompt removal often pads to the full terminal width.
-    write("\\r" + " ".repeat(80) + "\\r");
+    write("\r" + " ".repeat(80) + "\r");
 
     assert.ok(term.screen[0].slice(0, 8).every(cell => cell.c === SPACE),
         "CR + spaces + CR clears the old pager prompt");
@@ -182,7 +182,7 @@ function rowsOf(letters) {
     term.cursorRow = 0;
     term.cursorCol = 3;
 
-    write("\\r  X");
+    write("\r  X");
 
     assert.strictEqual(String.fromCharCode(term.screen[0][0].c), "A",
         "a positional nroff space preserves the underlying glyph");
