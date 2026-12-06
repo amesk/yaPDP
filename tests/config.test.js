@@ -80,6 +80,7 @@ function run() {
             printWidth: 72,
             printerWidth: 132,
             teletypeSpeed: "authentic",
+            dl11Baud: 9600,
             upperCaseOnly: false,
             forceUpperCaseOut: true,
             keyClick: false,
@@ -135,6 +136,12 @@ function run() {
         assert.strictEqual(C.validate({ teletypeSpeed: "fast" }).teletypeSpeed, "fast");
         assert.strictEqual(C.validate({ teletypeSpeed: "authentic" }).teletypeSpeed, "authentic");
         assert.strictEqual(C.validate({ teletypeSpeed: "garbage" }).teletypeSpeed, "authentic");
+        // DL11 serial speed is a validated, shared RX/TX setting.
+        assert.strictEqual(C.validate({}).dl11Baud, 9600);
+        assert.strictEqual(C.validate({ dl11Baud: "110" }).dl11Baud, 110);
+        assert.strictEqual(C.validate({ dl11Baud: 19200 }).dl11Baud, 19200);
+        assert.strictEqual(C.validate({ dl11Baud: 12345 }).dl11Baud, 9600);
+        assert.deepStrictEqual(plain(C.DL11_BAUD_RATES), [110, 300, 1200, 2400, 4800, 9600, 19200]);
         assert.deepStrictEqual(plain(C.TELETYPE_SPEEDS), ["authentic", "fast"], "teletype speed list");
 
         // booleans coerced.
