@@ -939,6 +939,10 @@ function dl11(vt52Unit, deviceVector) {
     const DL_XCSR_IE = 0x40; // Transmit interrupt enable
 
     // Ten serial bits per character: start + 8 data + stop.
+    function dlHasConfiguredBaudRate() {
+        const cfg = (typeof Config !== "undefined" && Config.get) ? Config.get() : null;
+        return !!(cfg && Number(cfg.dl11Baud) > 0);
+    }
     function dlCharacterTimeMs() {
         const cfg = (typeof Config !== "undefined" && Config.get) ? Config.get() : null;
         // The legacy headless harness does not load CONFIG. Preserve its
@@ -1346,7 +1350,13 @@ function dl11(vt52Unit, deviceVector) {
                     break;
                 }
                 case 0o4: { // XCSR
-                    if (data < 0) updateTransmitReady();
+                    if (data < 0) {
+                        if (dlHasConfiguredBaudRate()) {
+                            updateTransmitReady();
+                        } else if (xdelay > 0 && --xdelay <= 0) {
+                            xcsr |= DL_XCSR_DONE;
+                        }
+                    }
                     result = insertData(xcsr, physicalAddress, data, byteFlag);
                     if (result >= 0) {
                         if (data >= 0) { // write
@@ -1358,12 +1368,23 @@ function dl11(vt52Unit, deviceVector) {
                                         requestInterrupt();
                                     } else {
                                         xcsr = DL_XCSR_IE;
-                                        // Preserve the in-flight character's original deadline.
+                                        if (!dlHasConfiguredBaudRate()) {
+                                            setTimeout(() => {
+                                                xcsr |= DL_XCSR_DONE;
+                                                if (xcsr & DL_XCSR_IE) {
+                                                    iMask |= DL_IMASK_TRANSMIT;
+                                                    requestInterrupt();
+                                                }
+                                            }, 1);
+                                        }
+                                        // With configured baud, preserve the in-flight frame deadline.
                                     }
-                                } else {
-                                    // Disabling IE must not make a busy transmitter
-                                    // appear ready; preserve its current DONE state.
+                                } else if (dlHasConfiguredBaudRate()) {
+                                    // Do not make a busy transmitter appear ready.
                                     xcsr &= ~DL_XCSR_IE;
+                                    iMask &= ~DL_IMASK_TRANSMIT;
+                                } else {
+                                    xcsr = DL_XCSR_DONE;
                                     iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
@@ -1422,10 +1443,19 @@ function dl11(vt52Unit, deviceVector) {
                                 }
                             }
                         }
-                        // XBUF accepts a byte; DONE returns after one serial frame.
-                        xcsr &= ~DL_XCSR_DONE;
-                        xdelay = 0;
-                        scheduleTransmit(dlCharacterTimeMs());
+                        if (dlHasConfiguredBaudRate()) {
+                            // XBUF accepts a byte; DONE returns after one serial frame.
+                            xcsr &= ~DL_XCSR_DONE;
+                            xdelay = 0;
+                            scheduleTransmit(dlCharacterTimeMs());
+                        } else if (xcsr & DL_XCSR_IE) {
+                            // Preserve legacy headless behavior when no baud is configured.
+                            iMask |= DL_IMASK_TRANSMIT;
+                            requestInterrupt();
+                        } else {
+                            xcsr &= ~DL_XCSR_DONE;
+                            xdelay = 3;
+                        }
                     }
                     break;
                 }
@@ -1454,7 +1484,9 @@ function dl11(vt52Unit, deviceVector) {
                 xcsr: xcsr,
                 xbuf: xbuf,
                 xdelay: xdelay,
-                xreadyRemainingMs: xreadyAt ? Math.max(0, xreadyAt - dlNow()) : 0,
+                ...(dlHasConfiguredBaudRate() ? {
+                    xreadyRemainingMs: xreadyAt ? Math.max(0, xreadyAt - dlNow()) : 0
+                } : {}),
                 iMask: iMask,
                 typeAhead: typeAhead.slice(),
                 receiverBusy: receiverBusy,
@@ -1469,7 +1501,7 @@ function dl11(vt52Unit, deviceVector) {
             if (typeof state.xbuf === "number") xbuf = state.xbuf;
             if (typeof state.xdelay === "number") xdelay = state.xdelay;
             if (typeof state.iMask === "number") iMask = state.iMask;
-            if (typeof state.xreadyRemainingMs === "number") {
+            if (dlHasConfiguredBaudRate() && typeof state.xreadyRemainingMs === "number") {
                 if (state.xreadyRemainingMs > 0) {
                     xcsr &= ~DL_XCSR_DONE;
                     scheduleTransmit(state.xreadyRemainingMs);
@@ -1479,7 +1511,8 @@ function dl11(vt52Unit, deviceVector) {
                     xcsr |= DL_XCSR_DONE;
                     if (xcsr & DL_XCSR_IE) iMask |= DL_IMASK_TRANSMIT;
                 }
-            } else if (typeof state.xdelay === "number" && state.xdelay > 0) {
+            } else if (dlHasConfiguredBaudRate() &&
+                       typeof state.xdelay === "number" && state.xdelay > 0) {
                 // Older snapshots stored a poll-count delay rather than time.
                 xcsr &= ~DL_XCSR_DONE;
                 scheduleTransmit(dlCharacterTimeMs());
