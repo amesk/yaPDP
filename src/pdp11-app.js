@@ -1979,6 +1979,7 @@ function initConfigForm() {
   }
   var phosphorRadios = document.querySelectorAll('input[name="vt100Phosphor"]');
   var speedSelect = document.getElementById('config-teletypeSpeed');
+  var dl11BaudSelect = document.getElementById('config-dl11Baud');
   // Same projection for the teletype speed.
   var speedRadios = speedSelect ? [speedSelect] : [];
   function speedValue() {
@@ -2044,6 +2045,7 @@ function initConfigForm() {
   setRadioChecked(radios, cfg.consoleType);
   setRadioChecked(phosphorRadios, cfg.vt100Phosphor);
   setRadioChecked(speedRadios, cfg.teletypeSpeed);
+  if (dl11BaudSelect) dl11BaudSelect.value = String(cfg.dl11Baud);
   // The count is no longer a control of its own: TT1 and TT2 each name
   // themselves, and "None" is an empty slot. Close any gap so the installed
   // terminals are always TT1, then TT2 — a TT2 with no TT1 would be a terminal
@@ -2105,6 +2107,7 @@ function initConfigForm() {
       printWidth: (pwEl) ? Number(pwEl.value) : cfg.printWidth,
       printerWidth: (pwrEl) ? Number(pwrEl.value) : cfg.printerWidth,
       teletypeSpeed: teletypeSpeed,
+      dl11Baud: dl11BaudSelect ? Number(dl11BaudSelect.value) : cfg.dl11Baud,
       keyClick: (kcEl) ? kcEl.checked : cfg.keyClick,
       upperCaseOnly: (upperCaseEl) ? upperCaseEl.checked : cfg.upperCaseOnly,
       forceUpperCaseOut: (pdpUpperEl) ? pdpUpperEl.checked : cfg.forceUpperCaseOut,
@@ -2390,6 +2393,14 @@ function initConfigForm() {
   }
   if (vt11El) {
     vt11El.addEventListener('change', markStructural);
+  }
+
+  // DL11 baud applies live to receive and transmit pacing on every terminal.
+  if (dl11BaudSelect) {
+    dl11BaudSelect.addEventListener('change', function () {
+      if (typeof Config !== 'undefined') Config.set({ dl11Baud: Number(this.value) });
+      updateDirtyUI();
+    });
   }
 
   // Teletype speed applies live (no reload): persist the choice and retune the
