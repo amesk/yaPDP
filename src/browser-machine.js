@@ -136,6 +136,9 @@
             unit: unit,
             vector: vector,
             baudRate: cfg && cfg.dl11Baud ? cfg.dl11Baud : 9600,
+            getBaudRate: function () {
+                return (typeof Config !== 'undefined') ? Config.get().dl11Baud : 9600;
+            },
             regions: [{ address: address, count: 4 }],
             onOutput: function (ch) { consoleOutput(unit, cfg, ch); },
             onDrained: function () {
