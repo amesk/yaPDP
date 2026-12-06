@@ -893,7 +893,6 @@
             this.graphics.sgr = 0;
             this.overHang = 0;
             this.overHangFromBS = false;
-            this.crSpaceRun = null;
             this.render(true); // force full redraw
         }
 
@@ -995,7 +994,6 @@
             // carriageReturn re-arms the overstrike afterwards.
             this.overHang = 0;
             this.overHangFromBS = false;
-            this.crSpaceRun = null;
             this.wrapPending = false;
 
             if (this.modes.origin) {
@@ -1017,7 +1015,6 @@
         // Scroll region upward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollUp(n = 1) {
-            this.crSpaceRun = null;
             this.overHang = 0;
             this.overHangFromBS = false;
             this.wrapPending = false;
@@ -1034,7 +1031,6 @@
         // Scroll region downward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollDown(n = 1) {
-            this.crSpaceRun = null;
             this.overHang = 0;
             this.overHangFromBS = false;
             this.wrapPending = false;
@@ -1140,7 +1136,6 @@
 
         erase(mode) {
             // Erase commands terminate any pending CR/BS overstrike run.
-            this.crSpaceRun = null;
             this.overHang = 0;
             this.overHangFromBS = false;
             let reRender = false;
