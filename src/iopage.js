@@ -938,12 +938,22 @@ function dl11(vt52Unit, deviceVector) {
     const DL_XCSR_DONE = 0x80; // Transmit done
     const DL_XCSR_IE = 0x40; // Transmit interrupt enable
 
-    // Time between input characters (important for paste)
-    const DL_INPUT_DELAY = 3;
+    // Ten serial bits per character: start + 8 data + stop.
+    function dlCharacterTimeMs() {
+        const cfg = (typeof Config !== "undefined" && Config.get) ? Config.get() : null;
+        const baud = cfg && Number(cfg.dl11Baud) > 0 ? Number(cfg.dl11Baud) : 9600;
+        return 10000 / baud;
+    }
+    function dlNow() {
+        return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    }
 
     let rcsr, rbuf;
     let xcsr, xbuf;
     let xdelay;
+    let xreadyAt = 0;
+    let xTimer = null;
+    let xGeneration = 0;
     let iMask;
     let textArea;
     let screenCanvas;
@@ -965,9 +975,38 @@ function dl11(vt52Unit, deviceVector) {
         xcsr = DL_XCSR_DONE; // ready to transmit
         xbuf = 0;
         xdelay = 0;
+        if (xTimer !== null) clearTimeout(xTimer);
+        xTimer = null;
+        xreadyAt = 0;
+        xGeneration++;
+        receiverBusy = false;
         typeAhead = [];
         iMask = 0;
     }
+    // Complete a transmit at its serial-frame deadline. Register reads also
+    // check synchronously because host timers cannot run inside a long CPU slice.
+    function updateTransmitReady() {
+        if (!xreadyAt || (xcsr & DL_XCSR_DONE) || dlNow() < xreadyAt) return;
+        xreadyAt = 0;
+        if (xTimer !== null) clearTimeout(xTimer);
+        xTimer = null;
+        xcsr |= DL_XCSR_DONE;
+        if (xcsr & DL_XCSR_IE) {
+            iMask |= DL_IMASK_TRANSMIT;
+            requestInterrupt();
+        }
+    }
+
+    function scheduleTransmit(remainingMs) {
+        if (xTimer !== null) clearTimeout(xTimer);
+        const generation = ++xGeneration;
+        const delay = Math.max(0, remainingMs);
+        xreadyAt = dlNow() + delay;
+        xTimer = setTimeout(function () {
+            if (generation === xGeneration) updateTransmitReady();
+        }, delay);
+    }
+
     // --- Input handler ---
     // Accepts a single byte and attempts to deliver it to the DL11.
     // Returns true if accepted, false if receiver still busy.
@@ -1106,7 +1145,7 @@ function dl11(vt52Unit, deviceVector) {
         setTimeout(() => {
             receiverBusy = false;
             dlPump(unit);
-        }, DL_INPUT_DELAY);
+        }, dlCharacterTimeMs());
     }
 
     // paste handler
@@ -1304,6 +1343,7 @@ function dl11(vt52Unit, deviceVector) {
                     break;
                 }
                 case 0o4: { // XCSR
+                    if (data < 0) updateTransmitReady();
                     result = insertData(xcsr, physicalAddress, data, byteFlag);
                     if (result >= 0) {
                         if (data >= 0) { // write
@@ -1315,24 +1355,14 @@ function dl11(vt52Unit, deviceVector) {
                                         requestInterrupt();
                                     } else {
                                         xcsr = DL_XCSR_IE;
-                                        setTimeout(() => {
-                                            xcsr |= DL_XCSR_DONE;
-                                            if (xcsr & DL_XCSR_IE) {
-                                                iMask |= DL_IMASK_TRANSMIT;
-                                                requestInterrupt();
-                                            }
-                                        }, 1);
+                                        // Preserve the in-flight character's original deadline.
                                     }
                                 } else {
                                     xcsr = DL_XCSR_DONE;
                                     iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
-                        } else { // read
-                            if (xdelay > 0 && --xdelay <= 0) {
-                                xcsr |= DL_XCSR_DONE;
-                            }
-                        }
+                        } // read: deadline was checked before insertData
                     }
                     break;
                 }
@@ -1387,13 +1417,10 @@ function dl11(vt52Unit, deviceVector) {
                                 }
                             }
                         }
-                        if (xcsr & DL_XCSR_IE) {
-                            iMask |= DL_IMASK_TRANSMIT;
-                            requestInterrupt();
-                        } else {
-                            xcsr &= ~DL_XCSR_DONE;
-                            xdelay = 3;
-                        }
+                        // XBUF accepts a byte; DONE returns after one serial frame.
+                        xcsr &= ~DL_XCSR_DONE;
+                        xdelay = 0;
+                        scheduleTransmit(dlCharacterTimeMs());
                     }
                     break;
                 }
@@ -1421,6 +1448,7 @@ function dl11(vt52Unit, deviceVector) {
                 xcsr: xcsr,
                 xbuf: xbuf,
                 xdelay: xdelay,
+                xreadyRemainingMs: xreadyAt ? Math.max(0, xreadyAt - dlNow()) : 0,
                 iMask: iMask,
                 typeAhead: typeAhead.slice(),
                 receiverBusy: receiverBusy,
@@ -1435,6 +1463,15 @@ function dl11(vt52Unit, deviceVector) {
             if (typeof state.xbuf === "number") xbuf = state.xbuf;
             if (typeof state.xdelay === "number") xdelay = state.xdelay;
             if (typeof state.iMask === "number") iMask = state.iMask;
+            if (typeof state.xreadyRemainingMs === "number" && state.xreadyRemainingMs > 0) {
+                xcsr &= ~DL_XCSR_DONE;
+                scheduleTransmit(state.xreadyRemainingMs);
+            } else {
+                if (xTimer !== null) clearTimeout(xTimer);
+                xTimer = null;
+                xreadyAt = 0;
+                xGeneration++;
+            }
             if (Array.isArray(state.typeAhead)) typeAhead = state.typeAhead.slice();
             if (typeof state.receiverBusy === "boolean") receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") pasteCR = state.pasteCR;
