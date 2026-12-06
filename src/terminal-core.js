@@ -1405,7 +1405,6 @@
                 // shows up when the next character arrives, so remember the key.
                 this.overHang++;
                 this.overHangFromBS = true;
-                this.crSpaceRun = null;
                 // Repaint the cursor here: render(false) is a no-op on the canvas,
                 // and deferring to the blink left it up to 500 ms behind.
                 this.repaintCursor();
@@ -1435,7 +1434,6 @@
             if (this.modes.screen) {
                 // A new line ends any pending overstrike run.
                 this.overHang = 0;
-                this.crSpaceRun = null;
 
                 // Within scroll region
                 if (this.cursorRow < this.margin.bottom - 1) {
