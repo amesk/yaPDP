@@ -28,8 +28,8 @@ async function run() {
     // when the frame has completed (not immediately on XBUF write).
     {
         const { dev, cpu } = makeDevice(300); // ~33.3 ms per character
-        dev.access(XCSR, IE, false);
         dev.access(XBUF, 0x41, false);
+        dev.access(XCSR, IE, false);
         assert.strictEqual(dev.xcsr & DONE, 0, "TX must become busy after XBUF write");
         assert.strictEqual(cpu.interruptRequested, 0, "TX interrupt must not fire early");
         await delay(10);
