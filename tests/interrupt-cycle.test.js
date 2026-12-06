@@ -649,12 +649,14 @@ async function trapFrameLifoLegacy() {
 /**
  * abandonedEmtFrameCore — a guest cannot be forced to return from a
  * synchronous trap: it may reset SP and walk away from the EMT frame. The
- * abandoned marker 0 stays at the bottom of CPU.trapFrames (an SP move alone
- * is not proof that the frame is unreachable, so reconcile keeps it), but it
- * owns no level and cannot satisfy hasInterruptHold(): a marker 0 is a
- * synchronous trap and only hardware frames (marker 1) hold input. The live
- * IRQ owns exactly one level and its own RTI releases it (depth → 0); the
- * console feed keeps holding input while that live ISR runs.
+ * abandoned marker 0 survives the SP move (an SP move alone is not proof that
+ * the frame is unreachable, so reconcile keeps it), owns no level and cannot
+ * satisfy hasInterruptHold(): a marker 0 is a synchronous trap and only
+ * hardware frames (marker 1) hold input. It leaves the book only when a later
+ * frame overwrites its PHYSICAL slot — the saved words no longer exist then,
+ * so the record can never be returned through. The live IRQ owns exactly one
+ * level and its own RTI releases it (depth → 0); the console feed keeps
+ * holding input while that live ISR runs.
  *
  * Guest:         EMT ; JMP @#BG
  * EMT handler:   MOV #STACK,SP ; JMP @#BG     (no RTI: the frame is thrown away)
@@ -733,11 +735,13 @@ async function abandonedEmtFrameCore() {
 
   assert.strictEqual(step(), 1,
     "abandoned EMT: the live hardware IRQ raises the depth to 1");
-  // The feed that delivered 'H' reconciled before it decided. The abandoned
-  // EMT record is NOT dropped on the SP reset — the guest may simply have
-  // moved SP — and it owns no hold, because a marker 0 is a synchronous trap.
-  assert.deepStrictEqual(frames(), [0, 1],
-    "abandoned EMT: the abandoned marker 0 stays below the live frame");
+  // The live frame reuses the abandoned EMT frame's physical slot, so trap()
+  // retires the old record at push time: its saved words no longer exist.
+  // This is NOT the SP-move heuristic (still not used): the record survived
+  // the SP reset above and leaves only when its slot is overwritten. The live
+  // frame owns the single level.
+  assert.deepStrictEqual(frames(), [1],
+    "abandoned EMT: the overwritten marker 0 is retired, the live frame owns the slot");
   assert.strictEqual(consoleDev.rcsr & DL_RCSR_DONE, 0,
     "abandoned EMT: the live ISR consumed 'H'");
 
@@ -755,8 +759,8 @@ async function abandonedEmtFrameCore() {
     "abandoned EMT: the live ISR stored the byte it read");
   assert.strictEqual(step(), 0,
     "abandoned EMT: the live ISR's own RTI releases its level (1 → 0)");
-  assert.deepStrictEqual(frames(), [0],
-    "abandoned EMT: the live frame is gone, the abandoned marker 0 stays");
+  assert.deepStrictEqual(frames(), [],
+    "abandoned EMT: the live frame is gone and the overwritten marker 0 was retired");
   assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
     "abandoned EMT: the live RTI returned to the background program");
 

@@ -23,7 +23,10 @@
  *   1. the handler rewrites its saved PC before RTI — the level is held until
  *      the RTI and released by it (address match, not content match);
  *   2. the same stack slot is reused and the new frame carries a
- *      coincidentally equal saved PC — the old record does not come back;
+ *      coincidentally equal saved PC — trap() retires the overwritten
+ *      record, so one physical slot keeps exactly one record;
+ *   2a. the SAME device reuses its own abandoned slot — the second frame's
+ *      RTI frees the console instead of leaving the old record holding it;
  *   3. two kernel stacks: A traps, switches SP, B traps, A returns first —
  *      A's record is removed and B's level is intact;
  *   3a. two PRESERVED frames: A traps, SP switches to B, B traps and hands
@@ -320,7 +323,9 @@ function rewrittenReturnPcCore() {
 }
 
 // ----------------------------------------------------------------------
-// 2. The slot is reused with a coincidentally equal saved PC.
+// 2. The slot is reused with a coincidentally equal saved PC. The new
+//    frame overwrites the old record's saved words, so trap() retires the
+//    old record at push time: one physical slot, one record.
 // ----------------------------------------------------------------------
 function reusedSlotCore() {
   const sb = makeSandbox();
@@ -357,46 +362,152 @@ function reusedSlotCore() {
   assert.strictEqual(step(), 1, "reused slot: the PIR command frame owns one level");
   assert.deepStrictEqual(trapFrameMarkers(sb), [1],
     "reused slot: the abandoned frame is recorded");
+  // Vector scoping is checked while the abandoned frame is still the only
+  // record: it answers for its own vector and not for the console.
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), true,
+    "reused slot: the live PIR frame answers for its own vector");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "reused slot: the PIR frame does not hold the console");
   CPU.PIR = 0;
   assert.strictEqual(step(), 1, "reused slot: the command jumps into the bootstrap");
   assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
     "reused slot: the guest is back at the idle loop");
 
-  // Frame 2 lands on the SAME stack slot with the SAME saved PC. The old PIR
-  // record is dead — its words were overwritten — but a record is retired only
-  // by its own RTI/RTT or by a return-PC outside memory, so it stays in the
-  // book, scoped to the PIR vector, where it cannot stall the console.
+  // Frame 2 lands on the SAME stack slot with the SAME saved PC. Its words
+  // overwrite the PIR frame's, so the old record can never be returned
+  // through: trap() retires it at push time and the book keeps one record
+  // for the slot. The CONTENT of the saved PC is irrelevant to this match.
   consoleDev.access(0, DL_RCSR_IE, false);
   consoleDev.breakSignal(); // a console IRQ without touching the input feed
-  assert.strictEqual(step(), 2,
-    "reused slot: the console interrupt raises the depth to 2");
+  assert.strictEqual(step(), 1,
+    "reused slot: the new frame replaces the overwritten record at the slot");
   assert.strictEqual(CPU.memory[FRAME_PC >>> 1], BG,
     "reused slot: the new frame holds a coincidentally equal PC");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "reused slot: one phys — one record");
+  assert.strictEqual(vm.runInContext("CPU.trapFrameVec[0]", sb), CON_VECTOR,
+    "reused slot: the surviving record belongs to the console");
   assert.strictEqual(hasHold(sb, CON_VECTOR), true,
     "reused slot: the new frame holds the console");
-  assert.strictEqual(hasHold(sb, PIR_VECTOR), true,
-    "reused slot: the leftover PIR record still answers for its own vector");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
+    "reused slot: the overwritten PIR record is retired, not left answering");
 
-  assert.strictEqual(step(), 2, "reused slot: the console ISR stores its byte");
-  assert.strictEqual(step(), 1, "reused slot: the console RTI releases its own level");
-  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
-    "reused slot: only the abandoned PIR record is left");
-  assert.strictEqual(depth(), 1,
-    "reused slot: the abandoned record is still counted in the book");
+  assert.strictEqual(step(), 1, "reused slot: the console ISR stores its byte");
+  assert.strictEqual(step(), 0, "reused slot: the console RTI releases its level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [],
+    "reused slot: the RTI removes the only record of the slot");
+  assert.strictEqual(depth(), 0, "reused slot: the depth is back to 0");
 
-  // The hold is scoped by the vector that created the frame: the console is
-  // free, and the leftover PIR record answers only for the PIR line, which has
-  // no input feed of its own.
+  // No stale record is left scoped to either vector: the console feed is
+  // free and the PIR line has nothing to answer for.
   assert.strictEqual(hasHold(sb, CON_VECTOR), false,
-    "reused slot: the stale record does not hold the console");
-  assert.strictEqual(hasHold(sb, PIR_VECTOR), true,
-    "reused slot: the stale record only answers for the PIR vector");
+    "reused slot: no stale record holds the console");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
+    "reused slot: nor the PIR line");
 
   consoleDev.receive([0x43]);
   assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
     "reused slot: the console byte is delivered, not held");
   assert.strictEqual(consoleDev.typeAhead.length, 0,
     "reused slot: nothing stays queued behind the stale record");
+}
+
+// ----------------------------------------------------------------------
+// 2a. The SAME device reuses its own abandoned slot.
+//
+// Console ISR A (the boot-ROM style takeover): read the byte, put SP back on
+// top of the stack and jump away without an RTI — frame 1 is abandoned in
+// place. The real handler then takes the vector, the next console IRQ lands
+// on the SAME physical slot, and its own RTI must leave the book empty. With
+// two records at one phys the old one kept answering hasInterruptHold(60),
+// so the console stayed blocked for the rest of the session.
+// ----------------------------------------------------------------------
+function reusedSlotSameVectorCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[2] = CON_BUF;
+
+  word(CPU, BG, 0o000777); // BR .
+  // First console ISR: MOV @#177562,R0 ; MOV #STACK,SP ; JMP @#BG
+  word(CPU, CON_ISR, 0o013700);
+  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, CON_ISR + 4, 0o012706);
+  word(CPU, CON_ISR + 6, STACK);
+  word(CPU, CON_ISR + 8, 0o000137);
+  word(CPU, CON_ISR + 10, BG);
+  // Second console ISR: MOV @#177562,R0 ; MOV R0,(R2)+ ; RTI
+  word(CPU, MISC_ISR, 0o013700);
+  word(CPU, MISC_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, MISC_ISR + 4, 0o010022);
+  word(CPU, MISC_ISR + 6, 0o000002);
+  word(CPU, CON_VECTOR, CON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+  consoleDev.receive([0x41]); // first byte, delivered at once
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const sp = () => vm.runInContext("CPU.registerVal[6]", sb);
+  const pc = () => vm.runInContext("CPU.registerVal[7]", sb);
+  const phys = () => Array.from(vm.runInContext("CPU.trapFramePhys", sb));
+  const vecs = () => Array.from(vm.runInContext("CPU.trapFrameVec", sb));
+  const step = makeStepper(sb);
+
+  // Frame 1: the console IRQ, abandoned without an RTI.
+  assert.strictEqual(step(), 1,
+    "same vector slot: the first console frame owns one level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "same vector slot: frame 1 is recorded");
+  assert.strictEqual(sp(), FRAME_PC,
+    "same vector slot: SP sits at the return-PC word");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "same vector slot: frame 1 holds the console");
+  assert.strictEqual(step(), 1, "same vector slot: the takeover ISR resets SP");
+  assert.strictEqual(sp(), STACK, "same vector slot: SP is back on top of the stack");
+  assert.strictEqual(step(), 1, "same vector slot: the takeover ISR jumps away");
+  assert.strictEqual(pc(), BG, "same vector slot: the guest is at the idle loop");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "same vector slot: the abandoned frame is still live by address");
+
+  // The real handler takes the vector over; the second IRQ reuses the slot.
+  word(CPU, CON_VECTOR, MISC_ISR);
+  const firstPhys = phys()[0];
+
+  consoleDev.breakSignal(); // a console IRQ without touching the input feed
+  assert.strictEqual(step(), 1,
+    "same vector slot: the second frame reuses the slot and replaces the record");
+  assert.deepStrictEqual(phys(), [firstPhys],
+    "same vector slot: one phys — one record");
+  assert.deepStrictEqual(vecs(), [CON_VECTOR],
+    "same vector slot: the surviving record belongs to the console");
+  assert.strictEqual(depth(), 1,
+    "same vector slot: the old level was released and the new frame owns one");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "same vector slot: the new frame holds the console");
+
+  assert.strictEqual(step(), 1, "same vector slot: the handler stores the byte");
+  assert.strictEqual(step(), 0, "same vector slot: its RTI releases the console");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [],
+    "same vector slot: the book is empty");
+  assert.deepStrictEqual(phys(), [],
+    "same vector slot: no record keeps the reused slot");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "same vector slot: the console is released");
+  assert.strictEqual(depth(), 0, "same vector slot: the depth is back to 0");
+
+  consoleDev.receive([0x43]);
+  clock.advance(DL_INPUT_DELAY + 0.5); // the receiver was pacing the first byte
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "same vector slot: the next byte is delivered");
+  assert.strictEqual(consoleDev.rbuf, 0x43,
+    "same vector slot: the delivered byte is 'C'");
+  assert.strictEqual(consoleDev.typeAhead.length, 0,
+    "same vector slot: nothing stays queued");
 }
 
 // ----------------------------------------------------------------------
@@ -1103,6 +1214,7 @@ function stubFallback() {
 function run() {
   rewrittenReturnPcCore();
   reusedSlotCore();
+  reusedSlotSameVectorCore();
   twoKernelStacksCore();
   preservedFramesCore(STACK_B, "preserved frames (stack B above)");
   preservedFramesCore(MIRROR_STACK_B, "preserved frames (stack B below)");

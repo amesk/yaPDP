@@ -185,7 +185,10 @@ Object.defineProperty(CPU, "interruptDepth", {
 // source. Real guests abandon frames instead of returning from them (RT-11's
 // .EXIT and its boot path reset SP and re-enter KMON, leaving EMT frames
 // behind); an abandoned frame is never popped, so its marker stays at the
-// bottom of the stack and cannot disturb the live levels above it.
+// bottom of the stack and cannot disturb the live levels above it. One
+// PHYSICAL slot holds one record: when a later trap() overwrites a return-PC
+// word that already had a record, the overwritten record is retired at push
+// time (the old words no longer exist, so it can never be returned through).
 Object.defineProperty(CPU, "trapFrames", {
     value: [], writable: true, enumerable: false, configurable: true
 });
@@ -738,6 +741,28 @@ function trap(vector, errorMask) {
                     const frameSP = CPU.registerVal[6];
                     const framePhys = CPU.displayPhysical;
                     CPU.registerVal[7] = newPC;
+                    // One physical slot holds one return frame. A guest may
+                    // abandon a frame and later let another interrupt reuse
+                    // the same slot: the saved PSW/PC words of the old frame
+                    // no longer exist, so it can never be returned through and
+                    // must not keep answering hasInterruptHold() for its own
+                    // vector. Identify the slot by the physical address of the
+                    // return-PC word only — the CONTENT of the saved PC is
+                    // never consulted. Retire the overwritten record before
+                    // the new one is added, so the book keeps the invariant
+                    // "one phys — one record" and RTI/RTT finds exactly one.
+                    let droppedHardware = 0;
+                    for (let i = CPU.trapFrames.length - 1; i >= 0; i--) {
+                        if (CPU.trapFramePhys[i] !== framePhys) continue;
+                        if (CPU.trapFrames[i] === 1) droppedHardware++;
+                        CPU.trapFrames.splice(i, 1);
+                        CPU.trapFrameSP.splice(i, 1);
+                        CPU.trapFramePhys.splice(i, 1);
+                        CPU.trapFrameVec.splice(i, 1);
+                    }
+                    if (droppedHardware) {
+                        CPU.interruptDepth = Math.max(0, (CPU.interruptDepth || 0) - droppedHardware);
+                    }
                     // Record the frame we just pushed. RTI/RTT removes the
                     // marker of the frame it actually leaves and only a
                     // hardware interrupt frame releases a level of
