@@ -86,6 +86,7 @@ const ORDER = [
     "dl11-feed-stall.test.js",
     "dl11-tx-timing.test.js",
     "interrupt-cycle.test.js",
+    "interrupt-frames.test.js",
     "vt11.test.js",
     "contextmenu.test.js",
     "fullscreen.test.js",

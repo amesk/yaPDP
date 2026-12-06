@@ -1,0 +1,762 @@
+#!/usr/bin/env node
+/**
+ * Interrupt-frame bookkeeping — trap()/RTI/RTT position model on the REAL
+ * pdp11.js CPU.
+ *
+ * A return frame is identified by the ADDRESS of the return-PC word trap()
+ * pushed (virtual SP plus the physical address it landed at) and by the stack
+ * generation it belongs to. The CONTENT of that word is never inspected, so a
+ * handler that rewrites its own saved PC keeps its level, while a reused stack
+ * slot that happens to hold the old value cannot revive an abandoned frame.
+ *
+ * The console DL11 asks hasInterruptHold(vector): it holds input only while a
+ * LIVE hardware frame of ITS OWN vector is on the stack. A frame of another
+ * device, of the PIR line, or of a stack the guest has left behind holds
+ * nothing.
+ *
+ * Covered here:
+ *   1. the handler rewrites its saved PC before RTI — the level is held until
+ *      the RTI and released by it (address match, not content match);
+ *   2. the same stack slot is reused and the new frame carries a
+ *      coincidentally equal saved PC — the old record does not come back;
+ *   3. two kernel stacks: A traps, switches SP, B traps, A returns first —
+ *      A's record is removed and B's level is intact;
+ *   4. an EMT taken inside a hardware ISR — its RTI leaves the ISR level;
+ *   5. an RTI aborted on its second word (MMU fault) — the frame record, the
+ *      level and the console hold all survive;
+ *   6. an abandoned PIR frame (vector 240) never holds the console (60);
+ *   7. the hold is scoped by vector (a tty1 frame does not hold the console,
+ *      the console does), and a stub CPU without the book falls back to the
+ *      interrupt depth.
+ *
+ * Run with:  node tests/interrupt-frames.test.js
+ *
+ * Exit code 0 = all tests passed, non-zero = failure.
+ */
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const { Machine } = require(path.join(__dirname, "..", "src", "core", "machine.js"));
+const { createDeadlineQueue } = require(
+  path.join(__dirname, "..", "src", "core", "deadline-queue.js"));
+const { ConsoleDL11 } = require(
+  path.join(__dirname, "..", "src", "devices", "dl11.js"));
+
+const REPO = path.resolve(__dirname, "..");
+
+// Console DL11 (vector 60) and a second DL11 (vector 300), physical register
+// addresses; the guest sees them through the 16-bit virtual aliases.
+const CON_RCSR = 0o17777560;
+const CON_BASE_VIRT = 0o177560;
+const TTY1_BASE = 0o17777570;
+const TTY1_BASE_VIRT = 0o177570;
+const CON_VECTOR = 0o60;
+const TTY_VECTOR = 0o300;
+const PIR_VECTOR = 0o240;
+const EMT_VECTOR = 0o30;
+const DL_RCSR_IE = 0x40;
+const DL_RCSR_DONE = 0x80;
+const DL_XCSR_IE = 0x40;
+const DL_INPUT_DELAY = (10 / 9600) * 1000;
+
+// Program layout (kernel, MMU off).
+const BG = 0o2000;          // background: BR . (an interrupt here saves o2000)
+const BG_ALT = 0o2010;      // second idle loop, the rewritten return address
+const STACK = 0o10000;      // kernel stack top (frame words at o7776 / o7774)
+const STACK_B = 0o20000;    // a second kernel stack (higher than STACK)
+const FRAME_PC = STACK - 4; // virtual address of the return-PC word
+const CON_ISR = 0o4000;
+const CON_BUF = 0o6000;
+const MISC_ISR = 0o4200;
+
+// ----------------------------------------------------------------------
+// Minimal headless sandbox (same loading contract as
+// tools/headless-machine.js and tests/interrupt-cycle.test.js).
+// ----------------------------------------------------------------------
+function makeSandbox() {
+  const noop = () => {};
+  const el = () => ({
+    style: {}, classList: { add: noop, remove: noop, toggle: noop },
+    appendChild: noop, addEventListener: noop, setAttribute: noop,
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+    value: "", textContent: "", innerHTML: "",
+  });
+  const document = {
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: el,
+    createElementNS: el,
+    addEventListener: noop,
+    removeEventListener: noop,
+    dispatchEvent: noop,
+    body: el(),
+    documentElement: el(),
+  };
+  const windowStub = {
+    addEventListener: noop, removeEventListener: noop, dispatchEvent: noop,
+    localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+    navigator: { userAgent: "node-headless", platform: "node" },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    devicePixelRatio: 1, innerWidth: 1024, innerHeight: 768,
+    document,
+  };
+  windowStub.window = windowStub;
+  const sb = {
+    console, document, window: windowStub,
+    Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array,
+    Float32Array, Float64Array, ArrayBuffer, DataView, Map, Set, WeakMap,
+    Promise, Math, Date, performance, JSON, RegExp, Error, TypeError,
+    RangeError, parseInt, parseFloat, isNaN, isFinite, String, Number,
+    Boolean, Array, Object, Symbol, setTimeout, clearTimeout, setInterval,
+    clearInterval,
+  };
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  return sb;
+}
+
+function load(sb, relPath) {
+  vm.runInContext(fs.readFileSync(path.join(REPO, relPath), "utf8"), sb,
+    { filename: relPath });
+}
+
+function word(CPU, address, value) {
+  CPU.memory[address >>> 1] = value & 0xffff;
+}
+
+// Fake monotonic clock + the shared deadline queue devices pace on.
+function makeFakeClock() {
+  let now = 1000;
+  const deadlines = createDeadlineQueue(() => now);
+  return {
+    io: {
+      now: () => now,
+      deadlines,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h),
+    },
+    deadlines,
+    now: () => now,
+    advance: (ms) => {
+      now += ms;
+      deadlines.drain();
+    },
+  };
+}
+
+// Bus host glue: the CPU-side services Bus and the devices inject.
+function makeHostGlue(sb, CPU) {
+  return {
+    cpu: CPU,
+    get psw() { return CPU.PSW; },
+    get pir() { return CPU.PIR; },
+    priorityMask: 0o340,
+    pswAddress: 0o17777776,
+    readPSW: () => sb.readPSW(),
+    writePSW: (v) => sb.writePSW(v),
+    trap: (v, e) => sb.trap(v, e),
+    scheduleCallback: () => {},
+  };
+}
+
+function attachIopageAdapter(sb, machine, clock) {
+  sb.iopage = {
+    access: (pa, d, b) => machine.bus.access(pa, d, b),
+    poll: () => machine.bus.poll(),
+    reset: () => machine.bus.reset(),
+    register: (a, c, d) => machine.bus.register(a, c, d),
+    scheduleCallback: () => {},
+    processPendingCallbacks: () => {},
+    processPendingTimers: () => clock.deadlines.drain(),
+    nextTimerDelay: () => Math.max(0, clock.deadlines.nextDue - clock.now()),
+  };
+}
+
+// Kernel mode, MMU off, clean stack, no trap in flight, CPU halted so the
+// caller drives it one STATE_STEP at a time.
+function primeKernel(sb, CPU) {
+  sb.writePSW(0);
+  CPU.registerVal.fill(0);
+  CPU.registerAlt.fill(0);
+  CPU.stackPointer.fill(0);
+  CPU.stackLimit = 0xff;
+  CPU.mmuEnable = 0;
+  CPU.MMR0 = 0;
+  CPU.mmuMode = 0;
+  CPU.trapMask = 0;
+  CPU.trapPSW = -1;
+  CPU.trapDepth = 0;
+  CPU.interruptRequested = 0;
+  CPU.interruptDepth = 0;
+  CPU.trapFrames.length = 0;
+  CPU.trapFrameSP.length = 0;
+  CPU.trapFramePhys.length = 0;
+  CPU.trapFrameVec.length = 0;
+  CPU.trapFrameStack.length = 0;
+  CPU.trapStackId = 0;
+  CPU.registerVal[6] = STACK;   // SP
+  CPU.registerVal[7] = BG;      // PC
+  vm.runInContext("CPU.runState = STATE_HALT", sb);
+}
+
+// One instruction per call; returns the interrupt depth observed after it.
+function makeStepper(sb) {
+  return () => {
+    vm.runInContext("CPU.runState = STATE_STEP; pdp11Processor();", sb);
+    return vm.runInContext("CPU.interruptDepth", sb);
+  };
+}
+
+function trapFrameMarkers(sb) {
+  return Array.from(vm.runInContext("CPU.trapFrames", sb));
+}
+
+function hasHold(sb, vector) {
+  return vm.runInContext("CPU.hasInterruptHold(" + vector + ")", sb);
+}
+
+// A machine with one console DL11 at vector 60.
+function makeConsoleMachine(sb, CPU) {
+  const clock = makeFakeClock();
+  const machine = new Machine({}, makeHostGlue(sb, CPU), clock.io);
+  const consoleDev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: CON_VECTOR,
+    regions: [{ address: CON_RCSR, count: 4 }],
+  });
+  machine.addDevice(consoleDev);
+  consoleDev.install();
+  attachIopageAdapter(sb, machine, clock);
+  return { clock, machine, consoleDev };
+}
+
+// ----------------------------------------------------------------------
+// 1. The handler rewrites its own saved PC: the level is held until RTI.
+// ----------------------------------------------------------------------
+function rewrittenReturnPcCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[2] = CON_BUF; // (R2)+ → console buffer
+
+  word(CPU, BG, 0o000001);          // WAIT
+  word(CPU, BG + 2, 0o000776);      // BR .-2
+  word(CPU, BG_ALT, 0o000777);      // BR . (the rewritten return address)
+  // Console ISR: MOV @#177562,R0 ; MOV #BG_ALT,@#FRAME_PC ;
+  //              MOV R0,(R2)+ ; RTI
+  word(CPU, CON_ISR, 0o013700);
+  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, CON_ISR + 4, 0o012737); // MOV #BG_ALT, @#FRAME_PC
+  word(CPU, CON_ISR + 6, BG_ALT);
+  word(CPU, CON_ISR + 8, FRAME_PC);
+  word(CPU, CON_ISR + 10, 0o010022);
+  word(CPU, CON_ISR + 12, 0o000002);
+  word(CPU, CON_VECTOR, CON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+  consoleDev.receive([0x41]); // 'A' delivered at once
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const pc = () => vm.runInContext("CPU.registerVal[7]", sb);
+  const step = makeStepper(sb);
+
+  assert.strictEqual(step(), 1, "rewritten PC: the IRQ frame raises the depth to 1");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "rewritten PC: the hardware frame is recorded");
+  assert.strictEqual(step(), 1, "rewritten PC: the ISR rewrites its saved PC");
+  assert.strictEqual(CPU.memory[FRAME_PC >>> 1], BG_ALT,
+    "rewritten PC: the return-PC word no longer holds the original PC");
+  assert.strictEqual(step(), 1, "rewritten PC: the ISR stores the byte it read");
+
+  // A queued byte must still wait: the frame is live by ADDRESS, whatever the
+  // word now says. The old content check released the level here.
+  consoleDev.receive([0x42]);
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 1,
+    "rewritten PC: 'B' stays queued while the live handler runs");
+  assert.strictEqual(consoleDev.rcsr & DL_RCSR_DONE, 0,
+    "rewritten PC: no byte is handed over at depth 1");
+
+  assert.strictEqual(step(), 0,
+    "rewritten PC: the RTI of the live frame releases the level (1 → 0)");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [],
+    "rewritten PC: the address match removed the frame");
+  assert.strictEqual(pc(), BG_ALT,
+    "rewritten PC: the RTI returned through the rewritten word");
+
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "rewritten PC: 'B' is delivered once the depth is back to 0");
+  assert.strictEqual(consoleDev.rbuf, 0x42, "rewritten PC: the delivered byte is 'B'");
+  assert.strictEqual(depth(), 0, "rewritten PC: the depth stays at 0");
+}
+
+// ----------------------------------------------------------------------
+// 2. The slot is reused with a coincidentally equal saved PC.
+// ----------------------------------------------------------------------
+function reusedSlotCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[2] = CON_BUF;
+
+  word(CPU, BG, 0o000777); // BR . — every interrupt here saves PC = o2000
+  // PIR "command": take the stack over and jump into the bootstrap.
+  word(CPU, CON_ISR, 0o012706);       // MOV #STACK, SP
+  word(CPU, CON_ISR + 2, STACK);
+  word(CPU, CON_ISR + 4, 0o000137);   // JMP @#BG
+  word(CPU, CON_ISR + 6, BG);
+  // Console ISR: MOV @#177562,R0 ; MOV R0,(R2)+ ; RTI
+  word(CPU, MISC_ISR, 0o013700);
+  word(CPU, MISC_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, MISC_ISR + 4, 0o010022);
+  word(CPU, MISC_ISR + 6, 0o000002);
+  word(CPU, PIR_VECTOR, CON_ISR);
+  word(CPU, PIR_VECTOR + 2, 0);
+  word(CPU, CON_VECTOR, MISC_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const step = makeStepper(sb);
+
+  // Frame 1: the PIR command, abandoned without an RTI.
+  CPU.PIR = 0o200;
+  CPU.interruptRequested = 1;
+  assert.strictEqual(step(), 1, "reused slot: the PIR command frame owns one level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "reused slot: the abandoned frame is recorded");
+  CPU.PIR = 0;
+  assert.strictEqual(step(), 1, "reused slot: the command jumps into the bootstrap");
+  assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
+    "reused slot: the guest is back at the idle loop");
+
+  // Frame 2 lands on the SAME stack slot with the SAME saved PC. The previous
+  // generation is retired, so the old record becomes dormant.
+  consoleDev.access(0, DL_RCSR_IE, false);
+  consoleDev.breakSignal(); // a console IRQ without touching the input feed
+  assert.strictEqual(step(), 2,
+    "reused slot: the console interrupt raises the depth to 2");
+  assert.strictEqual(vm.runInContext("CPU.trapStackId", sb), 1,
+    "reused slot: the reuse starts a new stack generation");
+  assert.strictEqual(CPU.memory[FRAME_PC >>> 1], BG,
+    "reused slot: the new frame holds a coincidentally equal PC");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "reused slot: the new frame holds the console");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
+    "reused slot: the dormant PIR record holds nothing");
+
+  assert.strictEqual(step(), 2, "reused slot: the console ISR stores its byte");
+  assert.strictEqual(step(), 1, "reused slot: the console RTI releases its own level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "reused slot: only the dormant record is left");
+  assert.strictEqual(depth(), 1,
+    "reused slot: the dormant record is still counted in the book");
+
+  // The stale PIR record cannot hold anything: neither the console nor its own
+  // vector — it belongs to a stack the guest has left behind.
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "reused slot: the stale record does not hold the console");
+  assert.strictEqual(hasHold(sb, PIR_VECTOR), false,
+    "reused slot: the stale record does not hold its own vector either");
+
+  consoleDev.receive([0x43]);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "reused slot: the console byte is delivered, not held");
+  assert.strictEqual(consoleDev.typeAhead.length, 0,
+    "reused slot: nothing stays queued behind the stale record");
+}
+
+// ----------------------------------------------------------------------
+// 3. Two kernel stacks: A traps, SP switches, B traps, A returns first.
+// ----------------------------------------------------------------------
+function twoKernelStacksCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+
+  const clock = makeFakeClock();
+  const machine = new Machine({}, makeHostGlue(sb, CPU), clock.io);
+  // Equal-priority devices are scanned from the END of the poll list, so the
+  // tty is registered first and the console interrupt is taken first.
+  const tty1 = new ConsoleDL11(machine, "tty1", {
+    unit: 1, vector: TTY_VECTOR,
+    regions: [{ address: TTY1_BASE, count: 4 }],
+  });
+  machine.addDevice(tty1);
+  tty1.install();
+  const consoleDev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: CON_VECTOR,
+    regions: [{ address: CON_RCSR, count: 4 }],
+  });
+  machine.addDevice(consoleDev);
+  consoleDev.install();
+  attachIopageAdapter(sb, machine, clock);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[2] = CON_BUF;
+
+  // o4000: MOV @#177562,R0 ; MOV #STACK_B,SP
+  // o4010: WAIT ; MOV #FRAME_PC,SP ; RTI
+  word(CPU, CON_ISR, 0o013700);
+  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, CON_ISR + 4, 0o012706);
+  word(CPU, CON_ISR + 6, STACK_B);
+  word(CPU, CON_ISR + 8, 0o000001);  // WAIT at o4010
+  word(CPU, CON_ISR + 10, 0o012706); // MOV #FRAME_PC, SP
+  word(CPU, CON_ISR + 12, FRAME_PC);
+  word(CPU, CON_ISR + 14, 0o000002); // RTI
+  // TTY ISR: MOV @#177572,R1 ; JMP @#(CON_ISR+10) — abandons its own frame.
+  word(CPU, MISC_ISR, 0o013701);
+  word(CPU, MISC_ISR + 2, TTY1_BASE_VIRT + 2);
+  word(CPU, MISC_ISR + 4, 0o000137);
+  word(CPU, MISC_ISR + 6, CON_ISR + 10);
+  word(CPU, CON_VECTOR, CON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+  word(CPU, TTY_VECTOR, MISC_ISR);
+  word(CPU, TTY_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+  tty1.access(0, DL_RCSR_IE, false);
+  consoleDev.receive([0x41]); // taken first
+  tty1.receive([0x42]);       // stays pending for the WAIT
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const pc = () => vm.runInContext("CPU.registerVal[7]", sb);
+  const sp = () => vm.runInContext("CPU.registerVal[6]", sb);
+  const step = makeStepper(sb);
+
+  assert.strictEqual(step(), 1, "two stacks: A's frame raises the depth to 1");
+  assert.strictEqual(step(), 1, "two stacks: A switches to the second stack");
+  assert.strictEqual(sp(), STACK_B, "two stacks: SP now points into stack B");
+  assert.strictEqual(step(), 2, "two stacks: the WAIT takes B's interrupt");
+  assert.strictEqual(step(), 2, "two stacks: B's ISR reads its byte");
+  assert.strictEqual(tty1.rcsr & DL_RCSR_DONE, 0, "two stacks: B's ISR read RBUF");
+  assert.strictEqual(step(), 2, "two stacks: B's handler abandons its frame");
+  assert.strictEqual(pc(), CON_ISR + 10, "two stacks: control is back in A's handler");
+  assert.strictEqual(step(), 2, "two stacks: A restores its own frame pointer");
+  assert.strictEqual(sp(), FRAME_PC, "two stacks: SP points at A's return-PC word");
+
+  assert.strictEqual(step(), 1,
+    "two stacks: A's RTI removes A's frame and leaves B's level (2 → 1)");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "two stacks: only B's hardware frame is left");
+  assert.strictEqual(pc(), BG, "two stacks: A returned to the background");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "two stacks: A's console frame is gone");
+  assert.strictEqual(depth(), 1, "two stacks: B's level is intact");
+}
+
+// ----------------------------------------------------------------------
+// 4. An EMT inside a hardware ISR leaves the outer level alone.
+// ----------------------------------------------------------------------
+function emtInsideIsrCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[2] = CON_BUF;
+
+  word(CPU, BG, 0o000001);
+  word(CPU, BG + 2, 0o000776);
+  // Console ISR: MOV @#177562,R0 ; EMT ; MOV R0,(R2)+ ; RTI
+  word(CPU, CON_ISR, 0o013700);
+  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, CON_ISR + 4, 0o104000); // EMT 0
+  word(CPU, CON_ISR + 6, 0o010022);
+  word(CPU, CON_ISR + 8, 0o000002);
+  // EMT handler: INC R4 ; RTI
+  word(CPU, MISC_ISR, 0o005204);
+  word(CPU, MISC_ISR + 2, 0o000002);
+  word(CPU, EMT_VECTOR, MISC_ISR);
+  word(CPU, EMT_VECTOR + 2, 0);
+  word(CPU, CON_VECTOR, CON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+  consoleDev.receive([0x41, 0x42]); // 'A' at once, 'B' paced behind it
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const step = makeStepper(sb);
+
+  assert.strictEqual(step(), 1, "EMT in ISR: the IRQ frame raises the depth to 1");
+  assert.strictEqual(step(), 1, "EMT in ISR: the synchronous frame owns no level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1, 0],
+    "EMT in ISR: the EMT frame sits above the hardware frame");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "EMT in ISR: the hardware frame still holds the console");
+  assert.strictEqual(step(), 1, "EMT in ISR: the EMT handler runs");
+  assert.strictEqual(vm.runInContext("CPU.registerVal[4]", sb), 1,
+    "EMT in ISR: the EMT handler really ran (INC R4)");
+  assert.strictEqual(step(), 1,
+    "EMT in ISR: the EMT handler's RTI leaves the outer level alone");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "EMT in ISR: only the hardware frame is left");
+  assert.strictEqual(step(), 1, "EMT in ISR: the ISR stores its byte");
+
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 1,
+    "EMT in ISR: 'B' stays queued while the ISR is still open");
+  assert.strictEqual(depth(), 1, "EMT in ISR: the depth is still the ISR's own level");
+
+  assert.strictEqual(step(), 0, "EMT in ISR: the outer RTI releases the level");
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE, "EMT in ISR: 'B' is delivered");
+}
+
+// ----------------------------------------------------------------------
+// 5. An RTI aborted on its second word keeps the frame and the level.
+// ----------------------------------------------------------------------
+const FAULT_SP = 0o17776;   // second word falls in the non-resident D page 9
+const FAULT_PAGE = 1;
+const MMU_VECTOR = 0o250;
+
+function enableKernelMmu(CPU, nonResidentPage) {
+  CPU.mmuEnable = 16 | 32;       // MMU_READ | MMU_WRITE
+  CPU.MMR3 = 0;                  // no I/D separation: D page 8+k uses page k
+  CPU.mmuMode = 0;
+  CPU.mmuPageMask = 0x37;
+  for (let page = 0; page < 8; page++) {
+    if (page === nonResidentPage) {
+      CPU.mmuPAR[page] = 0;
+      CPU.mmuPDR[page] = 0;      // non-resident
+    } else {
+      CPU.mmuPAR[page] = page << 7; // identity: offset + PAR*64
+      CPU.mmuPDR[page] = 0o77406;   // read/write, full page upward
+    }
+  }
+}
+
+function abortedRtiCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+
+  word(CPU, BG, 0o000001);
+  word(CPU, BG + 2, 0o000776);
+  // Console ISR: MOV @#177562,R0 ; MOV #FAULT_SP,SP ; RTI ; RTI
+  word(CPU, CON_ISR, 0o013700);
+  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
+  word(CPU, CON_ISR + 4, 0o012706);
+  word(CPU, CON_ISR + 6, FAULT_SP);
+  word(CPU, CON_ISR + 8, 0o000002);
+  word(CPU, CON_ISR + 10, 0o000002);
+  // MMU handler: INC R4 ; RTI
+  word(CPU, MISC_ISR, 0o005204);
+  word(CPU, MISC_ISR + 2, 0o000002);
+  word(CPU, MMU_VECTOR, MISC_ISR);
+  word(CPU, MMU_VECTOR + 2, 0);
+  word(CPU, CON_VECTOR, CON_ISR);
+  word(CPU, CON_VECTOR + 2, 0);
+
+  consoleDev.access(0, DL_RCSR_IE, false);
+  consoleDev.receive([0x41, 0x42]);
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const step = makeStepper(sb);
+
+  assert.strictEqual(step(), 1, "aborted RTI: the IRQ frame raises the depth to 1");
+  assert.strictEqual(step(), 1, "aborted RTI: the ISR points SP at the faulting page");
+  enableKernelMmu(CPU, FAULT_PAGE);
+
+  assert.strictEqual(step(), 1,
+    "aborted RTI: the faulting PSW pop must not release the ISR level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1, 0],
+    "aborted RTI: the hardware record survives below the MMU trap frame");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), true,
+    "aborted RTI: the hardware frame still holds the console");
+
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.strictEqual(consoleDev.typeAhead.length, 1,
+    "aborted RTI: 'B' stays queued while the aborted frame is open");
+  assert.strictEqual(consoleDev.rcsr & DL_RCSR_DONE, 0,
+    "aborted RTI: no byte is handed over at depth 1");
+
+  assert.strictEqual(step(), 1, "aborted RTI: the MMU handler runs INC R4");
+  assert.strictEqual(step(), 1,
+    "aborted RTI: the fault handler's RTI leaves the hardware level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "aborted RTI: only the hardware record is left");
+
+  // The fault handler repaired SP; the original frame is intact and returns.
+  CPU.registerVal[6] = FRAME_PC;
+  assert.strictEqual(step(), 0, "aborted RTI: the retried RTI releases the level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [],
+    "aborted RTI: the frame book is balanced again");
+
+  clock.advance(DL_INPUT_DELAY + 0.5);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE, "aborted RTI: 'B' is delivered");
+  assert.strictEqual(depth(), 0, "aborted RTI: the depth is back to 0");
+}
+
+// ----------------------------------------------------------------------
+// 6. An abandoned PIR frame never holds the console.
+// ----------------------------------------------------------------------
+function abandonedPirCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+  const { consoleDev } = makeConsoleMachine(sb, CPU);
+
+  primeKernel(sb, CPU);
+
+  word(CPU, BG, 0o000777); // BR .
+  // PIR "command": the boot ROM dispatches through PIR, takes the stack over
+  // and never returns through the frame.
+  word(CPU, CON_ISR, 0o012706); // MOV #STACK, SP
+  word(CPU, CON_ISR + 2, STACK);
+  word(CPU, CON_ISR + 4, 0o000137); // JMP @#BG
+  word(CPU, CON_ISR + 6, BG);
+  word(CPU, PIR_VECTOR, CON_ISR);
+  word(CPU, PIR_VECTOR + 2, 0);
+
+  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
+  const step = makeStepper(sb);
+
+  CPU.PIR = 0o200;
+  CPU.interruptRequested = 1;
+  assert.strictEqual(step(), 1, "abandoned PIR: the command frame owns one level");
+  assert.deepStrictEqual(trapFrameMarkers(sb), [1],
+    "abandoned PIR: the frame is recorded");
+  CPU.PIR = 0;
+  assert.strictEqual(step(), 1, "abandoned PIR: the command jumps into the bootstrap");
+
+  // The hold is scoped by vector: the console asks about vector 60 and this
+  // frame belongs to the PIR line (240).
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "abandoned PIR: a PIR frame does not hold the console");
+  consoleDev.receive([0x41]);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "abandoned PIR: the console byte is delivered, not held");
+  assert.strictEqual(consoleDev.typeAhead.length, 0,
+    "abandoned PIR: nothing stays queued behind the PIR frame");
+  assert.strictEqual(depth(), 0,
+    "abandoned PIR: SP above the frame releases the record's level");
+}
+
+// ----------------------------------------------------------------------
+// 7. Vector scoping and the stub-CPU fallback.
+// ----------------------------------------------------------------------
+function vectorScopingCore() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+  const CPU = vm.runInContext("CPU", sb);
+
+  const clock = makeFakeClock();
+  const machine = new Machine({}, makeHostGlue(sb, CPU), clock.io);
+  const tty1 = new ConsoleDL11(machine, "tty1", {
+    unit: 1, vector: TTY_VECTOR,
+    regions: [{ address: TTY1_BASE, count: 4 }],
+  });
+  machine.addDevice(tty1);
+  tty1.install();
+  const consoleDev = new ConsoleDL11(machine, "console", {
+    unit: 0, vector: CON_VECTOR,
+    regions: [{ address: CON_RCSR, count: 4 }],
+  });
+  machine.addDevice(consoleDev);
+  consoleDev.install();
+  attachIopageAdapter(sb, machine, clock);
+
+  primeKernel(sb, CPU);
+  CPU.registerVal[1] = 0;
+
+  word(CPU, BG, 0o000777);
+  // TTY1 ISR: MOV @#177572,R1 ; RTI
+  word(CPU, MISC_ISR, 0o013701);
+  word(CPU, MISC_ISR + 2, TTY1_BASE_VIRT + 2);
+  word(CPU, MISC_ISR + 4, 0o000002);
+  word(CPU, TTY_VECTOR, MISC_ISR);
+  word(CPU, TTY_VECTOR + 2, 0);
+  word(CPU, TTY_VECTOR + 4, MISC_ISR); // the TX half of the same DL11
+  word(CPU, TTY_VECTOR + 6, 0);
+
+  tty1.access(0, DL_RCSR_IE, false);
+  tty1.receive([0x42]);
+
+  const step = makeStepper(sb);
+  assert.strictEqual(step(), 1, "vector scoping: the tty1 interrupt raises the depth to 1");
+  assert.strictEqual(hasHold(sb, TTY_VECTOR), true,
+    "vector scoping: the tty1 frame holds the tty1 RX vector");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "vector scoping: a tty1 frame does not hold the console");
+  assert.strictEqual(hasHold(sb, CON_VECTOR + 4), false,
+    "vector scoping: nor the console TX vector");
+
+  consoleDev.receive([0x41]);
+  assert.ok(consoleDev.rcsr & DL_RCSR_DONE,
+    "vector scoping: the console byte is delivered while tty1 is in its handler");
+  assert.strictEqual(consoleDev.typeAhead.length, 0);
+  assert.strictEqual(tty1.rcsr & DL_RCSR_DONE, 0,
+    "vector scoping: the tty1 ISR consumed its own byte");
+
+  assert.strictEqual(step(), 0, "vector scoping: the tty1 RTI releases the level");
+  assert.strictEqual(hasHold(sb, TTY_VECTOR), false,
+    "vector scoping: no frame, no hold");
+
+  // A TX frame lands at vector + 4 (the second half of the same DL11); the
+  // RX-vector query of that device still covers it.
+  tty1.access(0o4, DL_XCSR_IE, false); // DONE + IE → immediate TX interrupt
+  assert.strictEqual(step(), 1,
+    "vector scoping: the TX interrupt raises the depth to 1");
+  assert.strictEqual(hasHold(sb, TTY_VECTOR), true,
+    "vector scoping: a frame at the TX vector is covered by the RX query");
+  assert.strictEqual(hasHold(sb, CON_VECTOR), false,
+    "vector scoping: the console stays free");
+  assert.strictEqual(step(), 0, "vector scoping: the TX RTI releases the level");
+}
+
+function stubFallback() {
+  const sb = makeSandbox();
+  load(sb, "src/pdp11-panel.js");
+  load(sb, "src/pdp11.js");
+
+  // A CPU without the frame book is what the device unit tests drive. The
+  // property is configurable, so removing it reproduces that stub exactly.
+  const holdWith = (depth) => vm.runInContext(
+    "CPU.interruptDepth = " + depth +
+    "; delete CPU.trapFrames; CPU.hasInterruptHold(0o60)", sb);
+  assert.strictEqual(holdWith(1), true,
+    "stub CPU: the fallback holds while the interrupt depth is above zero");
+  assert.strictEqual(holdWith(0), false,
+    "stub CPU: the fallback releases at depth 0");
+}
+
+// ----------------------------------------------------------------------
+function run() {
+  rewrittenReturnPcCore();
+  reusedSlotCore();
+  twoKernelStacksCore();
+  emtInsideIsrCore();
+  abortedRtiCore();
+  abandonedPirCore();
+  vectorScopingCore();
+  stubFallback();
+
+  console.log("interrupt-frame tests: all passed");
+  process.exit(0); // the sandbox schedules the CPU loop — exit explicitly
+}
+
+run();

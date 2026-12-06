@@ -113,6 +113,12 @@
             this.rbuf = 0;
             this.xcsr = DL_XCSR_DONE; // ready to transmit
             this.xbuf = 0;
+            // Transmitter holding register: a write that arrives while the
+            // shift register is still busy replaces the waiting character
+            // instead of retriggering the line. Never serialised (see
+            // snapshot/restore): a saved state carries the character that was
+            // on the line, not the one that overwrote it.
+            this._xbufNext = null;
             this.xdelay = 0;
             this.iMask = 0;
             this.typeAhead = [];
@@ -229,6 +235,7 @@
             this.rbuf = 0;
             this.xcsr = DL_XCSR_DONE;
             this.xbuf = 0;
+            this._xbufNext = null;
             this.xdelay = 0;
             this.typeAhead = [];
             this.iMask = 0;
@@ -324,6 +331,12 @@
             const machine = this.machine;
             const cpu = machine && machine.host ? machine.host.cpu : null;
             if (!cpu) return false;
+            // The CPU answers per interrupt vector: a frame of ANOTHER device
+            // (or of a stack the guest has walked away from) owns no hold for
+            // this one. A CPU without the frame book answers by depth alone.
+            if (typeof cpu.hasInterruptHold === "function") {
+                return cpu.hasInterruptHold(this.vector);
+            }
             if (typeof cpu.reconcileInterruptFrames === "function") {
                 cpu.reconcileInterruptFrames();
             }
@@ -468,6 +481,19 @@
             if (!this.xmitPending && (this.xcsr & DL_XCSR_DONE)) return;
             this.xmitPending = false;
             this._xmitLeft = 0;
+            // A write that arrived while this character was on the line sits
+            // in the holding register: the transmitter immediately starts it
+            // and DONE stays clear, so the guest (and its TX interrupt) sees
+            // one continuous stream and not a line that went idle in between.
+            if (this._xbufNext !== null) {
+                this.xbuf = this._xbufNext;
+                this._xbufNext = null;
+                if (this.xbuf >= 7 && this.xbuf < 127) {
+                    this._emit(this.xbuf);
+                }
+                this._startTransmit();
+                return;
+            }
             this.xcsr |= DL_XCSR_DONE;
             if (this.xcsr & DL_XCSR_IE) {
                 this.iMask |= DL_IMASK_TRANSMIT;
@@ -566,14 +592,25 @@
                 case 0o6: { // XBUF
                     result = insertData(this.xbuf, physicalAddress, data, byteFlag);
                     if (data >= 0 && result >= 0) {
-                        this.xbuf = result & 0x7f;
-                        // Route everything from BEL (0x07) up to DEL (exclusive).
-                        if (this.xbuf >= 7 && this.xbuf < 127) {
-                            this._emit(this.xbuf);
+                        const ch = result & 0x7f;
+                        if (this.xcsr & DL_XCSR_DONE) {
+                            this.xbuf = ch;
+                            // Route everything from BEL (0x07) up to DEL (exclusive).
+                            if (this.xbuf >= 7 && this.xbuf < 127) {
+                                this._emit(this.xbuf);
+                            }
+                            // The transmitter is busy for one character time;
+                            // DONE (and the interrupt with IE) follows the line.
+                            this._startTransmit();
+                        } else {
+                            // The shift register is still busy: load the
+                            // holding register instead. The line deadline is
+                            // NOT restarted and nothing is emitted yet, so the
+                            // last write before the shift register frees up
+                            // wins and the guest cannot stretch a character
+                            // time by writing again.
+                            this._xbufNext = ch;
                         }
-                        // The transmitter is busy for one character time;
-                        // DONE (and the interrupt with IE) follows the line.
-                        this._startTransmit();
                     }
                     break;
                 }
