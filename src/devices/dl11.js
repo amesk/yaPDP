@@ -140,11 +140,14 @@
             this.iMask = 0;
         }
 
+        _hasConfiguredBaudRate() {
+            const configured = this.getBaudRate ? Number(this.getBaudRate()) : this.baudRate;
+            return configured > 0;
+        }
+
         _characterTimeMs() {
             const configured = this.getBaudRate ? Number(this.getBaudRate()) : this.baudRate;
-            // Keep the historical 3 ms cadence for headless/legacy callers
-            // that do not supply a baud setting. The browser core build passes
-            // the persisted CONFIG value explicitly.
+            // RX keeps the historical 3 ms cadence for headless/legacy callers.
             if (!(configured > 0)) return LEGACY_CHARACTER_TIME_MS;
             return 10000 / configured;
         }
@@ -345,7 +348,13 @@
                     break;
                 }
                 case 0o4: { // XCSR
-                    if (data < 0) this._updateTransmitReady();
+                    if (data < 0) {
+                        if (this._hasConfiguredBaudRate()) {
+                            this._updateTransmitReady();
+                        } else if (this.xdelay > 0 && --this.xdelay <= 0) {
+                            this.xcsr |= DL_XCSR_DONE;
+                        }
+                    }
                     result = insertData(this.xcsr, physicalAddress, data, byteFlag);
                     if (result >= 0) {
                         if (data >= 0) { // write
@@ -357,10 +366,23 @@
                                         this._requestInterrupt();
                                     } else {
                                         this.xcsr = DL_XCSR_IE;
-                                        // Keep the current frame deadline.
+                                        if (!this._hasConfiguredBaudRate()) {
+                                            const dev = this;
+                                            setTimeout(() => {
+                                                dev.xcsr |= DL_XCSR_DONE;
+                                                if (dev.xcsr & DL_XCSR_IE) {
+                                                    dev.iMask |= DL_IMASK_TRANSMIT;
+                                                    dev._requestInterrupt();
+                                                }
+                                            }, 1);
+                                        }
+                                        // With configured baud, keep the current frame deadline.
                                     }
-                                } else {
+                                } else if (this._hasConfiguredBaudRate()) {
                                     this.xcsr &= ~DL_XCSR_IE;
+                                    this.iMask &= ~DL_IMASK_TRANSMIT;
+                                } else {
+                                    this.xcsr = DL_XCSR_DONE;
                                     this.iMask &= ~DL_IMASK_TRANSMIT;
                                 }
                             }
@@ -376,10 +398,19 @@
                         if (this.xbuf >= 7 && this.xbuf < 127) {
                             this._emit(this.xbuf);
                         }
-                        // One complete serial frame before transmitter DONE.
-                        this.xcsr &= ~DL_XCSR_DONE;
-                        this.xdelay = 0;
-                        this._scheduleTransmit(this._characterTimeMs());
+                        if (this._hasConfiguredBaudRate()) {
+                            // One complete serial frame before transmitter DONE.
+                            this.xcsr &= ~DL_XCSR_DONE;
+                            this.xdelay = 0;
+                            this._scheduleTransmit(this._characterTimeMs());
+                        } else if (this.xcsr & DL_XCSR_IE) {
+                            // Preserve legacy headless behavior when no baud is configured.
+                            this.iMask |= DL_IMASK_TRANSMIT;
+                            this._requestInterrupt();
+                        } else {
+                            this.xcsr &= ~DL_XCSR_DONE;
+                            this.xdelay = 3;
+                        }
                     }
                     break;
                 }
@@ -415,8 +446,10 @@
                 xcsr: this.xcsr,
                 xbuf: this.xbuf,
                 xdelay: this.xdelay,
-                xreadyRemainingMs: this._txReadyAt
-                    ? Math.max(0, this._txReadyAt - this._now()) : 0,
+                ...(this._hasConfiguredBaudRate() ? {
+                    xreadyRemainingMs: this._txReadyAt
+                        ? Math.max(0, this._txReadyAt - this._now()) : 0,
+                } : {}),
                 iMask: this.iMask,
                 typeAhead: this.typeAhead.slice(),
                 receiverBusy: this.receiverBusy,
@@ -436,7 +469,7 @@
             this._txTimer = null;
             this._txReadyAt = 0;
             this._txGeneration++;
-            if (typeof state.xreadyRemainingMs === "number") {
+            if (this._hasConfiguredBaudRate() && typeof state.xreadyRemainingMs === "number") {
                 if (state.xreadyRemainingMs > 0) {
                     this.xcsr &= ~DL_XCSR_DONE;
                     this._scheduleTransmit(state.xreadyRemainingMs);
@@ -444,7 +477,8 @@
                     this.xcsr |= DL_XCSR_DONE;
                     if (this.xcsr & DL_XCSR_IE) this.iMask |= DL_IMASK_TRANSMIT;
                 }
-            } else if (typeof state.xdelay === "number" && state.xdelay > 0) {
+            } else if (this._hasConfiguredBaudRate() &&
+                       typeof state.xdelay === "number" && state.xdelay > 0) {
                 // Older snapshots stored a poll-count delay, not elapsed time.
                 this.xcsr &= ~DL_XCSR_DONE;
                 this._scheduleTransmit(this._characterTimeMs());
