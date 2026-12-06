@@ -1278,18 +1278,10 @@
                 } else {
                     const cell = this.screen[row][col];
                     if (this.overHang > 0) {
-                        // Overstrike after BS or CR. Two senders share this path
-                        // and they mean different things by a space:
-                        //
-                        //   nroff (armed by CR) — two runs of text on one line,
-                        //                        so the space is positional and
-                        //                        the glyph underneath stays.
-                        //   crt mode (armed by BS) — "\b \b" is how a guest
-                        //                        erases: the guest has already
-                        //                        dropped the character from its
-                        //                        buffer, so the space must clear
-                        //                        the cell or the screen disagrees
-                        //                        with the machine.
+                        // BS-based CRT overstrike. A space in "\\b \\b" is
+                        // an erase: the guest has already dropped the character
+                        // from its buffer, so the space must clear the cell or
+                        // the screen disagrees with the machine.
                         const prevC = cell.c;
                         if (ch === 32) {
                             if (this.overHangFromBS) {
@@ -1297,7 +1289,7 @@
                                 cell.c = 32;
                                 cell.a = 0;
                             }
-                            // Otherwise: pure carriage motion, glyph kept.
+                            // No other screen-mode path arms a positional space run.
                         } else if (ch === prevC && ch !== 95) {
                             // Same glyph overstruck → bold.
                             cell.a |= ATTR_BOLD;
