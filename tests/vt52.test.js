@@ -4,7 +4,7 @@
  *
  * Exercises CRT overstrike handling and ordinary cursor semantics:
  * BS-based nroff overstrikes ("X\\bX", "_\\bX") mark emphasis, while CR on a
- * a screen terminal is only cursor motion and following characters replace cells.
+ * screen terminal is only cursor motion and following characters replace cells.
  */
 "use strict";
 
