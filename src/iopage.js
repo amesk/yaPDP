@@ -941,8 +941,11 @@ function dl11(vt52Unit, deviceVector) {
     // Ten serial bits per character: start + 8 data + stop.
     function dlCharacterTimeMs() {
         const cfg = (typeof Config !== "undefined" && Config.get) ? Config.get() : null;
-        const baud = cfg && Number(cfg.dl11Baud) > 0 ? Number(cfg.dl11Baud) : 9600;
-        return 10000 / baud;
+        // The legacy headless harness does not load CONFIG. Preserve its
+        // historical 3 ms input cadence instead of silently imposing the
+        // browser's default 9600-baud serial timing.
+        if (!cfg || !(Number(cfg.dl11Baud) > 0)) return 3;
+        return 10000 / Number(cfg.dl11Baud);
     }
     function dlNow() {
         return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
