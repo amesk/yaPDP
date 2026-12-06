@@ -255,6 +255,10 @@
             // backspace (crt-mode erase) than after carriage return (nroff draws
             // two runs on one line and the space is positional).
             this.overHangFromBS = false;
+            // A CR followed only by positional spaces and another CR is the
+            // classic pager prompt-erasure sequence (CR + spaces + CR). Keep
+            // it provisional so nroff's ordinary CR overstrike still works.
+            this.crSpaceRun = null;
 
             // Font metrics (may be overridden via fontSize / fontFamily options)
             // fontFamily is a full CSS font stack; 'monospace' is the built-in
@@ -361,6 +365,7 @@
             this.cursorCol = 0;
             this.overHang  = 0;
             this.overHangFromBS = false;
+            this.crSpaceRun = null;
             this.savedCursor = { row: 0, col: 0, sgr: 0 };
             this.wrapPending = false;
 
@@ -893,6 +898,7 @@
             this.graphics.sgr = 0;
             this.overHang = 0;
             this.overHangFromBS = false;
+            this.crSpaceRun = null;
             this.render(true); // force full redraw
         }
 
@@ -994,6 +1000,7 @@
             // carriageReturn re-arms the overstrike afterwards.
             this.overHang = 0;
             this.overHangFromBS = false;
+            this.crSpaceRun = null;
             this.wrapPending = false;
 
             if (this.modes.origin) {
@@ -1015,6 +1022,9 @@
         // Scroll region upward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollUp(n = 1) {
+            this.crSpaceRun = null;
+            this.overHang = 0;
+            this.overHangFromBS = false;
             this.wrapPending = false;
             for (let i = 0; i < n; i++) {
                 // Remove top line of region
@@ -1029,6 +1039,9 @@
         // Scroll region downward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollDown(n = 1) {
+            this.crSpaceRun = null;
+            this.overHang = 0;
+            this.overHangFromBS = false;
             this.wrapPending = false;
             for (let i = 0; i < n; i++) {
                 // Insert blank line at top of region
@@ -1131,6 +1144,10 @@
         // ============================================================================
 
         erase(mode) {
+            // Erase commands terminate any pending CR/BS overstrike run.
+            this.crSpaceRun = null;
+            this.overHang = 0;
+            this.overHangFromBS = false;
             let reRender = false;
 
             switch (mode) {
@@ -1256,6 +1273,18 @@
                     console.log(
                         `addChar (${row},${col}) [${this.graphics.sgr}] '${String.fromCharCode(ch)}'`
                     );
+                }
+
+                // Detect the pager's CR + spaces + CR prompt erase without
+                // changing nroff's CR-overstrike treatment of positional spaces.
+                if (this.crSpaceRun) {
+                    if (this.overHang > 0 && !this.overHangFromBS && ch === 32 &&
+                        row === this.crSpaceRun.row &&
+                        col === this.crSpaceRun.count) {
+                        this.crSpaceRun.count++;
+                    } else {
+                        this.crSpaceRun = null;
+                    }
                 }
 
                 // Insert/replace mode (IRM, CSI 4 h): shift the remainder of the
@@ -1393,6 +1422,7 @@
                 // shows up when the next character arrives, so remember the key.
                 this.overHang++;
                 this.overHangFromBS = true;
+                this.crSpaceRun = null;
                 // Repaint the cursor here: render(false) is a no-op on the canvas,
                 // and deferring to the blink left it up to 500 ms behind.
                 this.repaintCursor();
@@ -1422,6 +1452,7 @@
             if (this.modes.screen) {
                 // A new line ends any pending overstrike run.
                 this.overHang = 0;
+                this.crSpaceRun = null;
 
                 // Within scroll region
                 if (this.cursorRow < this.margin.bottom - 1) {
@@ -1450,17 +1481,34 @@
         // ---------------------------------------------------------------------------
         carriageReturn() {
             if (this.modes.screen) {
-                // CR is the overstrike operator used by nroff/man: return the
-                // cursor to column 0 so the following characters overstrike
-                // the current line. moveCursor resets overHang, so re-arm it
-                // with the number of columns that will be overstruck.
+                // A pager commonly erases its "--More" prompt with
+                // CR + spaces + CR. Spaces after the first CR are provisionally
+                // treated as nroff overstrike (where they are positional), but
+                // if the run ends in another CR they were an erase operation.
+                const pending = this.crSpaceRun;
+                if (pending && pending.count > 0) {
+                    const row = this.screen[pending.row];
+                    if (row) {
+                        for (let col = 0; col < pending.count; col++) {
+                            if (row[col]) row[col] = this.emptyCell();
+                        }
+                    }
+                    this.crSpaceRun = null;
+                    this.moveCursor(this.cursorRow, 0);
+                    this.render(true);
+                    return;
+                }
+
+                // Ordinary CR overstrike: nroff returns to column 0 and writes
+                // a second run over the existing line. A run made only of
+                // spaces is kept provisional until its terminating control.
                 const n = this.cursorCol;
-                this.moveCursor(this.cursorRow, 0);
+                const row = this.cursorRow;
+                this.moveCursor(row, 0);
                 this.repaintCursor();
                 this.overHang = n;
-                // A CR overstrike: nroff puts a second run of text on the same
-                // line, so a space in it is positional, not an eraser.
                 this.overHangFromBS = false;
+                this.crSpaceRun = { row, count: 0 };
             } else {
                 // Hardcopy mode: trim buffer if too large
                 if (this.textArea.value.length > MAX_BUFFER) {
