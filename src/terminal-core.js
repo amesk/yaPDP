@@ -248,12 +248,9 @@
             // column; the next printable wraps to the start of the next line.
             this.wrapPending = false;
 
-            // Hardcopy overhang:
-            // Number of characters after the cursor in the textarea (bumped by CR/BS)
+            // Overstrike state for hardcopy output and BS-based CRT overstrike.
+            // CR does not arm overstrike in screen mode: it is cursor motion only.
             this.overHang = 0;
-            // Which key armed the overstrike: a space behaves differently after
-            // backspace (crt-mode erase) than after carriage return (nroff draws
-            // two runs on one line and the space is positional).
             this.overHangFromBS = false;
 
             // Font metrics (may be overridden via fontSize / fontFamily options)
@@ -1461,7 +1458,11 @@
                 const row = this.cursorRow;
                 this.moveCursor(row, 0);
                 this.repaintCursor();
-                this.overHang = n;
+                // On a CRT, CR is only cursor motion. Subsequent spaces
+                // overwrite the cells they reach; they are not positional
+                // nroff overstrike spaces. Hardcopy mode retains CR overhang
+                // because a physical print head cannot erase ink.
+                this.overHang = 0;
                 this.overHangFromBS = false;
             } else {
                 // Hardcopy mode: trim buffer if too large
