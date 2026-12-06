@@ -1273,6 +1273,24 @@
               </div>
             </div>
 
+            <div class="config-field" id="config-field-dl11Baud">
+              <span class="config-label">DL11 serial speed</span>
+              <div class="config-control">
+                <select id="config-dl11Baud">
+                  <option value="110">110 baud</option>
+                  <option value="300">300 baud</option>
+                  <option value="1200">1,200 baud</option>
+                  <option value="2400">2,400 baud</option>
+                  <option value="4800">4,800 baud</option>
+                  <option value="9600" selected>9,600 baud</option>
+                  <option value="19200">19,200 baud</option>
+                </select>
+                <span class="config-hint">Serial speed for the console and installed VT terminals.
+                  RX and TX use a 10-bit character frame; changes apply immediately. Independent
+                  of the Model 33 paper-printing speed.</span>
+              </div>
+            </div>
+
             <!-- The teletype-only fields are disabled and dimmed by
                  updateEquipmentVisibility when the console terminal is a VT52
                  (see .config-field.config-disabled). -->
