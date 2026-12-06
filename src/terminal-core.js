@@ -1279,9 +1279,11 @@
                 // changing nroff's CR-overstrike treatment of positional spaces.
                 if (this.crSpaceRun) {
                     if (ch === 32 && row === this.crSpaceRun.row &&
-                        col === this.crSpaceRun.count) {
-                        // Only the cells that existed before the CR need to be
-                        // cleared; extra padding spaces may extend the row.
+                        col === this.crSpaceRun.position) {
+                        // Track the whole padding run, but only clear cells
+                        // that existed before the CR. Extra spaces may extend
+                        // the row to the terminal's right margin.
+                        this.crSpaceRun.position++;
                         if (this.crSpaceRun.count < this.crSpaceRun.limit) {
                             this.crSpaceRun.count++;
                         }
@@ -1511,7 +1513,7 @@
                 this.repaintCursor();
                 this.overHang = n;
                 this.overHangFromBS = false;
-                this.crSpaceRun = { row, count: 0, limit: n };
+                this.crSpaceRun = { row, count: 0, limit: n, position: 0 };
             } else {
                 // Hardcopy mode: trim buffer if too large
                 if (this.textArea.value.length > MAX_BUFFER) {
