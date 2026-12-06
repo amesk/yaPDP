@@ -1454,7 +1454,6 @@
         // ---------------------------------------------------------------------------
         carriageReturn() {
             if (this.modes.screen) {
-                const n = this.cursorCol;
                 const row = this.cursorRow;
                 this.moveCursor(row, 0);
                 this.repaintCursor();
