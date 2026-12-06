@@ -264,6 +264,7 @@ function run() {
             printWidth: 80,
             printerWidth: 80,
             teletypeSpeed: "fast",
+            dl11Baud: 9600,
             upperCaseOnly: true,
             forceUpperCaseOut: true,
             keyClick: true,
