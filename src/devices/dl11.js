@@ -50,6 +50,7 @@
 
     // Ten serial bits per character: start + 8 data + stop.
     const DEFAULT_BAUD_RATE = 9600;
+    const LEGACY_CHARACTER_TIME_MS = 3;
 
     /**
      * insertData — merge a byte/word write into an existing word
@@ -81,7 +82,7 @@
             this.onOutput = typeof config.onOutput === "function" ? config.onOutput : null;
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
-            this.baudRate = Number(config.baudRate) > 0 ? Number(config.baudRate) : DEFAULT_BAUD_RATE;
+            this.baudRate = Number(config.baudRate) > 0 ? Number(config.baudRate) : null;
             this.getBaudRate = typeof config.getBaudRate === "function" ? config.getBaudRate : null;
             this._outputHook = null;
             this._timer = null; // RX/typeahead timer
@@ -141,8 +142,11 @@
 
         _characterTimeMs() {
             const configured = this.getBaudRate ? Number(this.getBaudRate()) : this.baudRate;
-            const baud = configured > 0 ? configured : DEFAULT_BAUD_RATE;
-            return 10000 / baud;
+            // Keep the historical 3 ms cadence for headless/legacy callers
+            // that do not supply a baud setting. The browser core build passes
+            // the persisted CONFIG value explicitly.
+            if (!(configured > 0)) return LEGACY_CHARACTER_TIME_MS;
+            return 10000 / configured;
         }
 
         _now() {
