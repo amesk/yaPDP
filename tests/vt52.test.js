@@ -2,19 +2,9 @@
 /**
  * VT52 terminal modular tests.
  *
- * Loads the real production module (src/vt52.js) in an isolated VM context and
- * exercises the overstrike handling that mirrors the LP11 printer fix:
- * nroff/man emits bold as "X\bX" (or "X\rX") and underline as "_\bX", so a
- * character overstriking an existing glyph must mark the cell bold/underline
- * (SGR bitmask) instead of silently replacing it.
- *
- * The terminal is created WITHOUT a canvas (allowCanvas=false), forced into
- * screen mode, and the sparse screen buffer is inspected directly. Attribute
- * bitmasks: ATTR_BOLD = 1, ATTR_UNDERSCORE = 2.
- *
- * Run with:  node tests/vt52.test.js
- *
- * Exit code 0 = all tests passed, non-zero = failure.
+ * Exercises CRT overstrike handling and ordinary cursor semantics:
+ * BS-based nroff overstrikes ("X\\bX", "_\\bX") mark emphasis, while CR on a
+ * screen terminal is only cursor motion and following characters replace cells.
  */
 "use strict";
 
@@ -170,26 +160,26 @@ function run() {
         assert.strictEqual(cell(term, 0).a, ATTR_UNDERSCORE, "letter over underscore -> underline");
     }
 
-    // ---- Bold via carriage-return overstrike: "NAME\rNAME" ----------
+    // ---- CR is cursor motion on a CRT: following output replaces cells ----
     {
         const { term, write } = makeTerminal();
         write("NAME" + CR + "NAME");
         for (let col = 0; col < 4; col++) {
-            assert.strictEqual(cell(term, col).a, ATTR_BOLD,
-                "column " + col + " should be bold after CR overstrike");
+            assert.strictEqual(cell(term, col).a, 0,
+                "CR overwrite must not invent bold attributes");
         }
-        assert.strictEqual(cell(term, 0).c, 78, "glyph 'N' preserved");
-        assert.strictEqual(cell(term, 3).c, 69, "glyph 'E' preserved");
+        assert.strictEqual(cell(term, 0).c, 78, "the new 'N' replaces the old glyph");
+        assert.strictEqual(cell(term, 3).c, 69, "the new 'E' replaces the old glyph");
     }
 
-    // ---- Space overstrike only moves the carriage -------------------
+    // ---- Spaces after CR erase existing CRT cells --------------------
     {
         const { term, write } = makeTerminal();
         write("AB" + CR + " C");
-        assert.strictEqual(cell(term, 0).c, 65, "space overstrike keeps 'A'");
-        assert.strictEqual(cell(term, 0).a, 0, "no attribute added by space");
-        assert.strictEqual(cell(term, 1).c, 67, "different glyph overstrike replaces 'B'");
-        assert.strictEqual(cell(term, 1).a, 0, "different glyph is a plain overwrite");
+        assert.strictEqual(cell(term, 0).c, 32, "space after CR replaces 'A'");
+        assert.strictEqual(cell(term, 0).a, 0, "replacement space has no attributes");
+        assert.strictEqual(cell(term, 1).c, 67, "'C' replaces 'B'");
+        assert.strictEqual(cell(term, 1).a, 0, "replacement glyph is plain");
     }
 
     // ---- A space after BACKSPACE erases the cell (crt-mode erase) ----
@@ -225,33 +215,25 @@ function run() {
         assert.strictEqual(cell(term, 0).a, ATTR_BOLD, "and still marks it bold");
     }
 
-    // ---- CR then space stays positional even after a backspace --------
-    // The rule lives per overstrike run, and a fully consumed BS run must not
-    // leave the terminal thinking the NEXT CR overstrike is an erase: on a
-    // screen-mode line, CR re-arms the overstrike with the column count, and a
-    // following space is positional there. What was overwritten is what counts.
+    // ---- CR after a consumed BS run still overwrites normally --------
     {
         const { term, write } = makeTerminal();
-        write("AB" + BS + "X");            // BS run, consumed by 'X' -> "AX"
-        write(CR + " C");                   // CR run: space is positional, no erase
-        assert.strictEqual(cell(term, 0).c, 65,
-            "a space in a later CR run does not erase the glyph at column 0");
+        write("AB" + BS + "X");
+        write(CR + " C");
+        assert.strictEqual(cell(term, 0).c, 32,
+            "CR followed by a space clears column 0 after a BS overstrike");
         assert.strictEqual(cell(term, 1).c, 67,
-            "nor the one at column 1; the CR run writes its own 'C' at column 1");
-        assert.strictEqual(cell(term, 2).c, 32,
-            "past the CR run's span the cell is blank, not a stale glyph");
+            "the character after CR replaces the old glyph in column 1");
     }
 
-    // ---- Underline via underscore over letters: "NAME\r_____" -------
+    // CR + underscores are ordinary replacement on a CRT, not underline.
     {
         const { term, write } = makeTerminal();
         write("NAME" + CR + "_____");
-        for (let col = 0; col < 4; col++) {
-            assert.strictEqual(cell(term, col).a, ATTR_UNDERSCORE,
-                "column " + col + " should be underlined");
+        for (let col = 0; col < 5; col++) {
+            assert.strictEqual(cell(term, col).c, 95, "underscore replaces the old cell");
+            assert.strictEqual(cell(term, col).a, 0, "CR does not synthesize underline");
         }
-        assert.strictEqual(cell(term, 0).c, 78, "letter 'N' stays the visible glyph");
-        assert.strictEqual(cell(term, 3).c, 69, "letter 'E' stays the visible glyph");
     }
 
     // ---- Cursor movement repaints at once, not on the blink tick -------

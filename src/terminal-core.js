@@ -248,12 +248,9 @@
             // column; the next printable wraps to the start of the next line.
             this.wrapPending = false;
 
-            // Hardcopy overhang:
-            // Number of characters after the cursor in the textarea (bumped by CR/BS)
+            // Overstrike state for hardcopy output and BS-based CRT overstrike.
+            // CR does not arm overstrike in screen mode: it is cursor motion only.
             this.overHang = 0;
-            // Which key armed the overstrike: a space behaves differently after
-            // backspace (crt-mode erase) than after carriage return (nroff draws
-            // two runs on one line and the space is positional).
             this.overHangFromBS = false;
 
             // Font metrics (may be overridden via fontSize / fontFamily options)
@@ -1006,6 +1003,8 @@
         // Scroll region upward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollUp(n = 1) {
+            this.overHang = 0;
+            this.overHangFromBS = false;
             this.wrapPending = false;
             for (let i = 0; i < n; i++) {
                 // Remove top line of region
@@ -1020,6 +1019,8 @@
         // Scroll region downward by n lines (DECSTBM)
         // ---------------------------------------------------------------------------
         scrollDown(n = 1) {
+            this.overHang = 0;
+            this.overHangFromBS = false;
             this.wrapPending = false;
             for (let i = 0; i < n; i++) {
                 // Insert blank line at top of region
@@ -1122,6 +1123,9 @@
         // ============================================================================
 
         erase(mode) {
+            // Erase commands terminate any pending CR/BS overstrike run.
+            this.overHang = 0;
+            this.overHangFromBS = false;
             let reRender = false;
 
             switch (mode) {
@@ -1265,18 +1269,10 @@
                 } else {
                     const cell = this.screen[row][col];
                     if (this.overHang > 0) {
-                        // Overstrike after BS or CR. Two senders share this path
-                        // and they mean different things by a space:
-                        //
-                        //   nroff (armed by CR) — two runs of text on one line,
-                        //                        so the space is positional and
-                        //                        the glyph underneath stays.
-                        //   crt mode (armed by BS) — "\b \b" is how a guest
-                        //                        erases: the guest has already
-                        //                        dropped the character from its
-                        //                        buffer, so the space must clear
-                        //                        the cell or the screen disagrees
-                        //                        with the machine.
+                        // BS-based CRT overstrike. A space in "\\b \\b" is
+                        // an erase: the guest has already dropped the character
+                        // from its buffer, so the space must clear the cell or
+                        // the screen disagrees with the machine.
                         const prevC = cell.c;
                         if (ch === 32) {
                             if (this.overHangFromBS) {
@@ -1284,7 +1280,7 @@
                                 cell.c = 32;
                                 cell.a = 0;
                             }
-                            // Otherwise: pure carriage motion, glyph kept.
+                            // No other screen-mode path arms a positional space run.
                         } else if (ch === prevC && ch !== 95) {
                             // Same glyph overstruck → bold.
                             cell.a |= ATTR_BOLD;
@@ -1441,16 +1437,14 @@
         // ---------------------------------------------------------------------------
         carriageReturn() {
             if (this.modes.screen) {
-                // CR is the overstrike operator used by nroff/man: return the
-                // cursor to column 0 so the following characters overstrike
-                // the current line. moveCursor resets overHang, so re-arm it
-                // with the number of columns that will be overstruck.
-                const n = this.cursorCol;
-                this.moveCursor(this.cursorRow, 0);
+                const row = this.cursorRow;
+                this.moveCursor(row, 0);
                 this.repaintCursor();
-                this.overHang = n;
-                // A CR overstrike: nroff puts a second run of text on the same
-                // line, so a space in it is positional, not an eraser.
+                // On a CRT, CR is only cursor motion. Subsequent spaces
+                // overwrite the cells they reach; they are not positional
+                // nroff overstrike spaces. Hardcopy mode retains CR overhang
+                // because a physical print head cannot erase ink.
+                this.overHang = 0;
                 this.overHangFromBS = false;
             } else {
                 // Hardcopy mode: trim buffer if too large
