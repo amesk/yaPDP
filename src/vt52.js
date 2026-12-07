@@ -357,22 +357,6 @@
         putChar(ch) {
             ch &= 0x7F; // 7‑bit clean
 
-            // Debug trace for terminal-output diagnosis. Printable bytes are
-            // already logged by addChar(); escape sequences by escapeReset().
-            // This fills the missing gap for CR/BS/LF/SO/SI and other controls.
-            if (this.debug && ch < 32) {
-                const names = {
-                    0: "NUL", 7: "BEL", 8: "BS", 9: "TAB", 10: "LF",
-                    12: "FF", 13: "CR", 14: "SO", 15: "SI", 27: "ESC"
-                };
-                console.log(
-                    `DEBUG control: ${names[ch] || "CTRL"} (${ch}) ` +
-                    `(row=${this.cursorRow}, col=${this.cursorCol}, ` +
-                    `overHang=${this.overHang}/${this.overHangFromBS}, ` +
-                    `wrap=${this.wrapPending})`
-                );
-            }
-
             // If inside an escape sequence continue parsing
             if (this.parser.buffer.length) {
                 return this.checkEscape(ch);
