@@ -2299,6 +2299,9 @@ Hello world
   <script src='src/state-envelope.js'></script>
   <script src='src/media-progress.js'></script>
   <script src='src/diskstore.js'></script>
+  <!-- Shared device-deadline queue: needed by both machine layers (the core
+       browser adapter and legacy iopage.js drain it from the CPU loop). -->
+  <script src='src/core/deadline-queue.js'></script>
   <script>
     // The refactored machine layer (core classes + devices) is the DEFAULT.
     // The legacy monolithic iopage.js remains available for comparison /

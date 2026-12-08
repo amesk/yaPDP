@@ -61,6 +61,13 @@ function runBatch(script, extraArgs) {
 async function run() {
     const script = [
         ":wait RT-11SJ",           // marker already in the boot output tail
+        // STARTF readiness gate: RT-11 prints a prompt right after the banner
+        // and only then runs STARTF.COM (".D 56=0" is its last command), so
+        // at the 9600-baud console pace the early prompt is not "ready". One
+        // harmless empty console line follows, absorbing the first-guest-line
+        // prompt wait before any state-changing command is typed.
+        ":wait D 56=0",
+        "",
         ":mount bootcode.ptap",    // media/ lookup
         "COPY PC: T.IMG",          // guest reads the tape into a file
         "COPY T.IMG PC:",          // guest punches the file back out
@@ -71,8 +78,21 @@ async function run() {
         ":quit",
     ].join("\n") + "\n";
 
-    const { code, stdout, stderr } = await runBatch(script);
+    // Explicit 30 s per-command budget: the paced 9600-baud console makes a
+    // guest COPY roundtrip (tape read + punch) take seconds, and the tool's
+    // 15 s default left no margin under a loaded host.
+    //
+    // ONE run, no retry: the batch lines go to the guest back-to-back, and a
+    // line that arrives reordered or not at all is exactly the bug this test
+    // exists to catch. Replaying the scenario would hide it.
+    const result = await runBatch(script, ["--prompt-timeout", "30"]);
+    const { code, stdout, stderr } = result;
     assert.strictEqual(code, 0, "headless-term exits 0 (got " + code + ")\n" + stderr);
+
+    // Both guest COPY operations completed in the single paced run.
+    const done = (stdout.match(/Files copied:/g) || []).length;
+    assert.strictEqual(done, 2,
+        "both guest COPY operations completed (no retry: a reordered or lost line fails)");
 
     // Boot reached the guest.
     assert.ok(stdout.indexOf("RT-11SJ") !== -1, "RT-11 banner on stdout");
@@ -85,9 +105,8 @@ async function run() {
     assert.ok(/mounted bootcode\.ptap \(2048 bytes\)/.test(stderr),
         ":mount reported the tape size");
 
-    // Guest tape read + punch both completed (the bootloader pipeline).
-    const copies = (stdout.match(/Files copied:/g) || []).length;
-    assert.strictEqual(copies, 2, "guest COPY PC: (read) and COPY ... PC: (punch) completed");
+    // Guest tape read + punch both completed (the bootloader pipeline) — the
+    // single-run `done` assertion above pins this invariant.
 
     // :export wrote a punch file whose payload matches the original tape
     // (RT-11 pads the punch stream with a NUL leader and block padding).
@@ -125,33 +144,38 @@ async function run() {
     // boot command: send "BOOT RK0", wait for the RT-11 banner, then run
     // an interactive command against the "." prompt.
     //
-    // Repeated, because both failures this guards against are timing
+    // ONE run, no retry. Both failures this guards against are timing
     // dependent: the banner readiness fires while the guest is still in its
     // startup command file (RT-11 STARTF.COM runs after the banner), and
-    // piped stdout used to be truncated at process.exit.
+    // piped stdout used to be truncated at process.exit — a replay would hide
+    // either of them.
     const script2 = [
+        // Same STARTF readiness gate as the batch run above.
+        ":wait D 56=0",
+        "",
         "DIR",
         ":quit",
     ].join("\n") + "\n";
-    for (let attempt = 1; attempt <= 3; attempt++) {
-        const r2 = await runBatch(script2,
-            ["--step", "BOOT RK0|V04.00C", "--prompt", ".", "--prompt-timeout", "8"]);
-        assert.strictEqual(r2.code, 0, "steps boot exits 0 (attempt " + attempt +
-            ", got " + r2.code + ")\n" + r2.stderr);
-        assert.ok(r2.stdout.indexOf("RT-11SJ") !== -1,
-            "steps boot reached RT-11 (banner, attempt " + attempt + ")");
-        assert.ok(r2.stdout.indexOf("Free blocks") !== -1,
-            "steps boot + DIR works (attempt " + attempt + ")");
-        // The listing must be complete, prompt included: the tool quits as
-        // soon as it sees the prompt, so a lost tail shows up as a missing
-        // trailing "." — exactly the output the emulator printed last.
-        assert.ok(/Free blocks[\s\S]*\.\s*$/.test(r2.stdout),
-            "the tail of the DIR listing survived the shutdown (attempt " +
-            attempt + ")");
-        assert.ok(r2.stderr.indexOf("no prompt before the first guest") === -1,
-            "the first guest line waited for the guest prompt (attempt " +
-            attempt + ")");
-    }
+    // 30 s prompt budget: the honest 9600-baud DL11 console pacing puts the
+    // 117-file RT-11 DIR listing at ~11 s end to end (measured), well past
+    // the old 8 s limit; the extra margin absorbs host-load stretches of the
+    // setTimeout-driven character pacing. The invariant is a COMPLETE listing
+    // (prompt included), so the budget follows the real output rate instead
+    // of the budget forcing a truncated listing.
+    const r2 = await runBatch(script2,
+        ["--step", "BOOT RK0|V04.00C", "--prompt", ".", "--prompt-timeout", "30"]);
+    assert.strictEqual(r2.code, 0, "steps boot exits 0 (got " + r2.code + ")\n" + r2.stderr);
+    assert.ok(r2.stdout.indexOf("RT-11SJ") !== -1,
+        "steps boot reached RT-11 (banner)");
+    assert.ok(r2.stdout.indexOf("Free blocks") !== -1,
+        "steps boot + DIR works");
+    // The listing must be complete, prompt included: the tool quits as
+    // soon as it sees the prompt, so a lost tail shows up as a missing
+    // trailing "." — exactly the output the emulator printed last.
+    assert.ok(/Free blocks[\s\S]*\.\s*$/.test(r2.stdout),
+        "the tail of the DIR listing survived the shutdown");
+    assert.ok(r2.stderr.indexOf("no prompt before the first guest") === -1,
+        "the first guest line waited for the guest prompt");
 
     console.log("PASS: headless-term multi-step boot (--step send|waitFor)");
 }

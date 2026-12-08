@@ -13,6 +13,20 @@
 // The I/O page is divided into 8‑byte slots; devices map one or more
 // slots depending on register count.
 
+// Monotonic millisecond clock for device pacing and deadlines. The browser
+// and the Node headless sandbox provide performance.now(); Date.now() is the
+// fallback where it is absent (unit-test sandboxes). The deadline queue and
+// every DL11 timer read this one source, so a wall-clock adjustment cannot
+// move a deadline.
+//
+// Declared at file scope, NOT inside the iopage IIFE: the DL11 device
+// functions below live outside that IIFE and read the same clock.
+function nowMs() {
+    return (typeof performance !== "undefined" && performance &&
+        typeof performance.now === "function")
+        ? performance.now() : Date.now();
+}
+
 var iopage = (function() {
     "use strict";
 
@@ -25,6 +39,31 @@ var iopage = (function() {
     // Pending callback queue — ensures diskIO callbacks execute
     // in CPU context (pdp11Processor loop), not in microtask context.
     var pendingCallbacks = [];
+
+    // Shared device-deadline queue (refactor step 1). The factory lives in
+    // src/core/deadline-queue.js, which the page and the headless harnesses
+    // load before this file. Devices still use their own host timers; this
+    // queue is drained from the CPU loop and is a no-op while empty, so the
+    // legacy timing behaviour is unchanged.
+    var createDeadlineQueue = (typeof window !== "undefined" && window.yapdpCore &&
+        typeof window.yapdpCore.createDeadlineQueue === "function")
+        ? window.yapdpCore.createDeadlineQueue : null;
+    var deadlineQueue = createDeadlineQueue
+        ? createDeadlineQueue(nowMs)
+        : null;
+
+    function processPendingTimers() {
+        if (deadlineQueue) deadlineQueue.drain();
+    }
+
+    // Milliseconds until the next device deadline, or Infinity when the queue
+    // is empty. The CPU loop uses it to wake on time instead of on its fixed
+    // 4 ms idle tick (a WAITing guest's DL11 output would otherwise run at a
+    // fraction of 9600 baud).
+    function nextTimerDelay() {
+        if (!deadlineQueue) return Infinity;
+        return Math.max(0, deadlineQueue.nextDue - nowMs());
+    }
 
     function scheduleCallback(fn) {
         // Collect all arguments beyond the function reference
@@ -44,6 +83,14 @@ var iopage = (function() {
         scheduleCallback: scheduleCallback,
         // Process pending diskIO callbacks (called from pdp11Processor)
         processPendingCallbacks: processPendingCallbacks,
+        // Deliver due device deadlines (called from pdp11Processor)
+        processPendingTimers: processPendingTimers,
+        // Time to the next device deadline (Infinity when none is armed)
+        nextTimerDelay: nextTimerDelay,
+        // The queue itself, so the top-level device closures (dl11, ...)
+        // can arm deadlines: they live outside this IIFE and cannot see the
+        // closure variable. Null when the factory script was not loaded.
+        deadlines: deadlineQueue,
 
         // ------------------------------------------------------------
         // access() — dispatch Unibus I/O reads/writes
@@ -95,6 +142,12 @@ var iopage = (function() {
                     break;
                 }
                 if (devPri & 1) {
+                    // Mark the frame trap() is about to push as a hardware
+                    // interrupt frame; trap()/RTI keep interruptDepth in sync
+                    // with the frames actually pushed and left (see trap() in
+                    // pdp11.js), so a synchronous trap inside a handler cannot
+                    // mask the handler's own level.
+                    CPU.interruptFramePending = 1;
                     trap(devicePoll[i](1), 0x00); // take device interrupt
                     return true;
                 }
@@ -102,6 +155,7 @@ var iopage = (function() {
 
             // PIR interrupt
             if (priority > (CPU.PSW & PSW_PRIORITY_MASK)) {
+                CPU.interruptFramePending = 1;
                 trap(0o240, 0x00);
                 return true;
             }
@@ -938,11 +992,24 @@ function dl11(vt52Unit, deviceVector) {
     const DL_XCSR_DONE = 0x80; // Transmit done
     const DL_XCSR_IE = 0x40; // Transmit interrupt enable
 
-    // Time between input characters (important for paste)
-    const DL_INPUT_DELAY = 3;
+    // --- Line speed ---
+    // 9600 baud, 10 bits per character (1 start + 8 data + 1 stop):
+    // 10 / 9600 s ≈ 1.04 ms of line time per character. Keep in step with
+    // the core twin in src/devices/dl11.js (DL_BAUD / DL_CHAR_TIME_MS).
+    const DL_BAUD = 9600;
+    const DL_CHAR_TIME_MS = (10 / DL_BAUD) * 1000;
+
+    // Time between input characters (important for paste): the receiver
+    // cannot accept a byte faster than the line can deliver one.
+    const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
 
     let rcsr, rbuf;
     let xcsr, xbuf;
+    // Transmitter holding register (mirror of _xbufNext in devices/dl11.js):
+    // a write that arrives while the shift register is busy replaces the
+    // waiting character instead of retriggering the line. Never serialised —
+    // a saved state carries the character on the line, not the one behind it.
+    let xbufNext = null;
     let xdelay;
     let iMask;
     let textArea;
@@ -950,6 +1017,200 @@ function dl11(vt52Unit, deviceVector) {
     let typeAhead = [];
     let receiverBusy = false;
     let pasteCR = true;
+    // Pacing timers (mirror of the core stack): the feed's inter-character
+    // delay and the transmitter's character time. They are armed on the
+    // shared deadline queue (iopage.deadlines) when it is loaded, with raw
+    // setTimeout as the fallback; the remaining time is tracked by hand for
+    // pause/resume.
+    let inputTimer = null;
+    let inputDue = 0;
+    let inputLeft = 0;
+    let inputDeadlineId = null;
+    let pumpUnit = 0;
+    let xmitTimer = null;
+    let xmitPending = false;
+    let xmitDue = 0;
+    let xmitLeft = 0;
+    let xmitDeadlineId = null;
+    let emulationPaused = !!(typeof EmulationControl !== "undefined" &&
+        EmulationControl.isPaused());
+
+    function clearPacingTimer(handle) {
+        if (handle === null) return null;
+        if (typeof clearTimeout === "function") clearTimeout(handle);
+        return null;
+    }
+
+    // Shared deadline queue seam (refactor step 2). The queue lives in the
+    // iopage closure and is re-exported as iopage.deadlines for the
+    // top-level device closures; a unit test that extracts dl11() alone can
+    // inject it as a global. When neither exists, raw setTimeout is used.
+    function deadlinesApi() {
+        if (typeof iopage !== "undefined" && iopage && iopage.deadlines &&
+            typeof iopage.deadlines.set === "function") {
+            return iopage.deadlines;
+        }
+        if (typeof deadlineQueue !== "undefined" && deadlineQueue &&
+            typeof deadlineQueue.set === "function") {
+            return deadlineQueue;
+        }
+        return null;
+    }
+
+    function clearInputTimer() {
+        inputTimer = clearPacingTimer(inputTimer);
+        if (inputDeadlineId !== null) {
+            const q = deadlinesApi();
+            if (q) q.clear(inputDeadlineId);
+            inputDeadlineId = null;
+        }
+    }
+
+    function clearTransmitTimer() {
+        xmitTimer = clearPacingTimer(xmitTimer);
+        if (xmitDeadlineId !== null) {
+            const q = deadlinesApi();
+            if (q) q.clear(xmitDeadlineId);
+            xmitDeadlineId = null;
+        }
+    }
+
+    function transmitArmed() {
+        return xmitTimer !== null || xmitDeadlineId !== null;
+    }
+
+    // Sends the current xbuf character to the operator's terminal (console
+    // teletype/VT52 or a user VT52). Called by the XBUF write path and by
+    // finishTransmit() when the holding register takes the line over.
+    function emitXbuf() {
+        // Route everything from BEL (0x07) up to DEL (exclusive). The lower
+        // bound was lowered from 8 to 7 so that BEL reaches the terminal too —
+        // without it `printf "\a"` would never ring the bell.
+        if (xbuf < 7 || xbuf >= 127) return;
+        if (!textArea) {
+            textArea = ensureTtyUI(unit); // lazy creation
+        }
+        // Route console (tty0) to the configured terminal type;
+        // user terminals (1+) always use VT52.
+        if (unit === 0) {
+            var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+            // Both graphical consoles take the byte through their own writer;
+            // a teletype prints it instead.
+            if (cfg && (cfg.consoleType === 'vt52' || cfg.consoleType === 'vt100')) {
+                vt52Write(0, xbuf);
+            } else if (typeof g60ConsoleWrite !== 'undefined') {
+                g60ConsoleWrite(xbuf);
+            }
+            // Console output hook (quick-boot wizard, rt11-term, headless
+            // tools): feed every console character to prompt-waiting logic.
+            // Fire-and-forget per the bridge contract — a throwing hook must
+            // not break console I/O. Routed through the closure slot
+            // (outputHook), set via __yapdpBridge.setOutputHook or the legacy
+            // window.__consoleOutputHook shim.
+            if (outputHook) {
+                try {
+                    outputHook(xbuf);
+                } catch (e) { /* ignore hook errors */ }
+            }
+        } else {
+            vt52Write(unit, xbuf);
+        }
+
+        // Sidebar activity lamp: blink the button of the terminal that just
+        // received output (navactivity.js).
+        if (typeof NavActivity !== 'undefined') {
+            if (unit === 0) {
+                NavActivity.pulseConsole(cfg && cfg.consoleType);
+            } else {
+                NavActivity.pulseTerminal(unit);
+            }
+        }
+    }
+
+    function finishTransmit() {
+        if (xmitDeadlineId !== null) {
+            // A CSR read (syncTransmit) can beat the queue here; drop the
+            // still-armed entry so a stale deadline cannot finish a later
+            // character early. A queue delivery has already detached it.
+            const q = deadlinesApi();
+            if (q) q.clear(xmitDeadlineId);
+            xmitDeadlineId = null;
+        }
+        xmitTimer = clearPacingTimer(xmitTimer);
+        // Idempotent: the queue deadline, a host timer and a CSR read can all
+        // reach here; only the first call raises the transmit interrupt.
+        if (!xmitPending && (xcsr & DL_XCSR_DONE)) return;
+        xmitPending = false;
+        xmitLeft = 0;
+        // A write that arrived while this character was on the line sits in
+        // the holding register: the transmitter immediately starts it and
+        // DONE stays clear, so the guest (and its TX interrupt) sees one
+        // continuous stream instead of a line that went idle in between.
+        if (xbufNext !== null) {
+            xbuf = xbufNext;
+            xbufNext = null;
+            emitXbuf();
+            beginTransmit();
+            return;
+        }
+        xcsr |= DL_XCSR_DONE;
+        if (xcsr & DL_XCSR_IE) {
+            iMask |= DL_IMASK_TRANSMIT;
+            requestInterrupt();
+        }
+    }
+
+    function armTransmitTimer(ms) {
+        if (emulationPaused || transmitArmed()) return;
+        const left = Math.max(0, ms);
+        xmitDue = nowMs() + left;
+        const q = deadlinesApi();
+        if (q) {
+            // Primary completion path: the CPU loop drains the queue.
+            xmitDeadlineId = q.set(finishTransmit, xmitDue);
+        } else {
+            xmitTimer = setTimeout(finishTransmit, left);
+        }
+    }
+
+    function armInputTimer(ms) {
+        const left = Math.max(0, ms);
+        inputDue = nowMs() + left;
+        const q = deadlinesApi();
+        if (q) {
+            if (inputDeadlineId !== null) q.clear(inputDeadlineId);
+            inputTimer = clearPacingTimer(inputTimer);
+            inputDeadlineId = q.set(finishPump, inputDue);
+        } else {
+            inputTimer = setTimeout(finishPump, left);
+        }
+    }
+
+    function beginTransmit() {
+        xcsr &= ~DL_XCSR_DONE;
+        xmitPending = true;
+        xmitLeft = DL_CHAR_TIME_MS;
+        clearTransmitTimer();
+        armTransmitTimer(xmitLeft);
+    }
+
+    // Reveal DONE as soon as the character time has elapsed. The host timer
+    // is the primary completion path (it raises the transmit interrupt), but
+    // the CPU runs in ~12 ms batches that do not yield to the host event
+    // loop: a polling guest would see DONE only at the next batch boundary
+    // and the line would run ~16x slower than 9600 baud. The deadline is
+    // wall-clock based — this is not the old read-count countdown.
+    function syncTransmit() {
+        if (emulationPaused || !xmitPending) return;
+        if (nowMs() >= xmitDue) finishTransmit();
+    }
+
+    function finishPump() {
+        inputDeadlineId = null; // the queue detached the entry already
+        inputTimer = null;
+        receiverBusy = false;
+        dlPump(pumpUnit);
+    }
     // Internal console-output hook slot. Fed by the bridge (__yapdpBridge)
     // or by the legacy window.__consoleOutputHook shim (?bridge=1 mode).
     // Kept inside the closure so the emulator core never depends on a
@@ -960,10 +1221,21 @@ function dl11(vt52Unit, deviceVector) {
 
     // --- Initialization ---
     function initDL() {
+        // A character still on the line at reset is lost: its timer (host
+        // timer or queue deadline) goes with it and the transmitter is ready
+        // again. The feed timer goes too.
+        clearInputTimer();
+        inputLeft = 0;
+        inputDue = 0;
+        clearTransmitTimer();
+        xmitPending = false;
+        xmitLeft = 0;
+        xmitDue = 0;
         rcsr = 0;
         rbuf = 0;
         xcsr = DL_XCSR_DONE; // ready to transmit
         xbuf = 0;
+        xbufNext = null;
         xdelay = 0;
         typeAhead = [];
         iMask = 0;
@@ -1087,8 +1359,30 @@ function dl11(vt52Unit, deviceVector) {
     function dlPump(unit) {
         if (receiverBusy || typeAhead.length === 0) return;
 
+        // Hold the feed while the guest is still inside a handler of this
+        // device's own vector (mirror of _pump in devices/dl11.js). At
+        // interpreter speed the guest's console ISR outlasts the 1.04 ms
+        // character time, so a byte delivered in that window is read by a
+        // nested handler before the outer one commits the previous byte — the
+        // two arrive swapped (T.IMG -> TI.MG). The byte waits until the
+        // handler returns, however long that takes.
+        // The CPU answers per interrupt vector (mirror of _holdForInterrupt in
+        // devices/dl11.js): a frame of another device, or
+        // of a stack the guest has walked away from, owns no hold for this one.
+        // A CPU without the frame book (a device extracted by a unit test)
+        // answers by depth.
+        let guestInInterrupt = false;
+        if (typeof CPU !== "undefined" && CPU) {
+            if (typeof CPU.hasInterruptHold === "function") {
+                guestInInterrupt = CPU.hasInterruptHold(vector);
+            } else {
+                if (typeof reconcileInterruptFrames === "function") reconcileInterruptFrames();
+                guestInInterrupt = CPU.interruptDepth > 0;
+            }
+        }
+
         // Try to deliver the next byte
-        if (dlReceiveChar(unit, typeAhead[0])) {
+        if (!guestInInterrupt && dlReceiveChar(unit, typeAhead[0])) {
             typeAhead.shift();
             // The ASR tape reader (src/reader.js) listens for this in AUTO
             // mode: the console receiver accepted the previous byte, so the
@@ -1101,12 +1395,12 @@ function dl11(vt52Unit, deviceVector) {
             }
         }
 
-        // DL11 receiver busy timing
+        // DL11 receiver busy timing: one character time on the line.
         receiverBusy = true;
-        setTimeout(() => {
-            receiverBusy = false;
-            dlPump(unit);
-        }, DL_INPUT_DELAY);
+        pumpUnit = unit;
+        inputLeft = DL_INPUT_DELAY;
+        inputDue = nowMs() + DL_INPUT_DELAY;
+        if (!emulationPaused) armInputTimer(inputLeft);
     }
 
     // paste handler
@@ -1253,6 +1547,35 @@ function dl11(vt52Unit, deviceVector) {
 
     initDL();
 
+    // Pause/resume parity with the core stack: freeze the feed and the
+    // transmitter while the host has emulation paused, then continue them.
+    if (typeof EmulationControl !== "undefined" && EmulationControl.register) {
+        EmulationControl.register("dl11-legacy-" + vt52Unit, {
+            pause: function () {
+                emulationPaused = true;
+                // Keep the remaining line time; drop both the host timer and
+                // the queue entry so no deadline matures while paused.
+                if (inputTimer !== null || inputDeadlineId !== null) {
+                    inputLeft = Math.max(0, inputDue - nowMs());
+                }
+                clearInputTimer();
+                if (transmitArmed()) {
+                    xmitLeft = Math.max(0, xmitDue - nowMs());
+                }
+                clearTransmitTimer();
+            },
+            resume: function () {
+                emulationPaused = false;
+                if (receiverBusy && inputTimer === null && inputDeadlineId === null) {
+                    armInputTimer(inputLeft);
+                }
+                if (xmitPending && !transmitArmed()) {
+                    armTransmitTimer(xmitLeft);
+                }
+            }
+        });
+    }
+
     // Proactively initialize console UI for tty0 so keyboard input works immediately
     if (unit === 0) {
         setTimeout(function() { ensureTtyUI(0); }, 0);
@@ -1304,95 +1627,51 @@ function dl11(vt52Unit, deviceVector) {
                     break;
                 }
                 case 0o4: { // XCSR
+                    syncTransmit();
                     result = insertData(xcsr, physicalAddress, data, byteFlag);
-                    if (result >= 0) {
-                        if (data >= 0) { // write
-                            if ((result ^ xcsr) & DL_XCSR_IE) {
-                                if (result & DL_XCSR_IE) {
-                                    if (xcsr & DL_XCSR_DONE) {
-                                        xcsr = DL_XCSR_IE | DL_XCSR_DONE;
-                                        iMask |= DL_IMASK_TRANSMIT;
-                                        requestInterrupt();
-                                    } else {
-                                        xcsr = DL_XCSR_IE;
-                                        setTimeout(() => {
-                                            xcsr |= DL_XCSR_DONE;
-                                            if (xcsr & DL_XCSR_IE) {
-                                                iMask |= DL_IMASK_TRANSMIT;
-                                                requestInterrupt();
-                                            }
-                                        }, 1);
-                                    }
+                    if (result >= 0 && data >= 0) { // write
+                        if ((result ^ xcsr) & DL_XCSR_IE) {
+                            if (result & DL_XCSR_IE) {
+                                if (xcsr & DL_XCSR_DONE) {
+                                    xcsr = DL_XCSR_IE | DL_XCSR_DONE;
+                                    iMask |= DL_IMASK_TRANSMIT;
+                                    requestInterrupt();
                                 } else {
-                                    xcsr = DL_XCSR_DONE;
-                                    iMask &= ~DL_IMASK_TRANSMIT;
+                                    // Interrupts enabled while a character is
+                                    // still on the line: fire when the
+                                    // transmitter finishes, not at once.
+                                    xcsr = DL_XCSR_IE;
+                                    if (xmitPending && !transmitArmed()) {
+                                        armTransmitTimer(xmitLeft);
+                                    }
                                 }
-                            }
-                        } else { // read
-                            if (xdelay > 0 && --xdelay <= 0) {
-                                xcsr |= DL_XCSR_DONE;
+                            } else {
+                                xcsr = DL_XCSR_DONE;
+                                iMask &= ~DL_IMASK_TRANSMIT;
                             }
                         }
                     }
+                    // A read has no side effect: DONE comes from the
+                    // transmitter timer, not from counting CSR reads.
                     break;
                 }
                 case 0o6: { // XBUF
                     result = insertData(xbuf, physicalAddress, data, byteFlag);
                     if (data >= 0 && result >= 0) {
-                        if (!textArea) {
-                            textArea = ensureTtyUI(unit); // lazy creation
-                        }
-                        xbuf = result & 0x7f;
-                        // Route everything from BEL (0x07) up to DEL (exclusive).
-                        // The lower bound was lowered from 8 to 7 so that BEL
-                        // reaches the terminal too — without it `printf "\a"`
-                        // would never ring the bell.
-                        if (xbuf >= 7 && xbuf < 127) {
-                            // Route console (tty0) to the configured terminal type;
-                            // user terminals (1+) always use VT52.
-                            if (unit === 0) {
-                                var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-                                // Both graphical consoles take the byte through
-                                // their own writer; a teletype prints it instead.
-                                if (cfg && (cfg.consoleType === 'vt52' ||
-                                            cfg.consoleType === 'vt100')) {
-                                    vt52Write(0, xbuf);
-                                } else if (typeof g60ConsoleWrite !== 'undefined') {
-                                    g60ConsoleWrite(xbuf);
-                                }
-                                // Console output hook (quick-boot wizard,
-                                // rt11-term, headless tools): feed every
-                                // console character to prompt-waiting logic.
-                                // Fire-and-forget per the bridge contract —
-                                // a throwing hook must not break console I/O.
-                                // Routed through the closure slot (outputHook),
-                                // set via __yapdpBridge.setOutputHook or the
-                                // legacy window.__consoleOutputHook shim.
-                                if (outputHook) {
-                                    try {
-                                        outputHook(xbuf);
-                                    } catch (e) { /* ignore hook errors */ }
-                                }
-                            } else {
-                                vt52Write(unit, xbuf);
-                            }
-
-                            // Sidebar activity lamp: blink the button of the
-                            // terminal that just received output (navactivity.js).
-                            if (typeof NavActivity !== 'undefined') {
-                                if (unit === 0) {
-                                    NavActivity.pulseConsole(cfg && cfg.consoleType);
-                                } else {
-                                    NavActivity.pulseTerminal(unit);
-                                }
-                            }
-                        }
-                        if (xcsr & DL_XCSR_IE) {
-                            iMask |= DL_IMASK_TRANSMIT;
-                            requestInterrupt();
+                        const ch = result & 0x7f;
+                        if (xcsr & DL_XCSR_DONE) {
+                            xbuf = ch;
+                            emitXbuf();
+                            // The transmitter is busy for one character time;
+                            // DONE (and the interrupt with IE) follows the line.
+                            beginTransmit();
                         } else {
-                            xcsr &= ~DL_XCSR_DONE;
-                            xdelay = 3;
+                            // The shift register is still busy: load the
+                            // holding register instead. The line deadline is
+                            // NOT restarted and nothing is emitted yet, so the
+                            // last write before the shift register frees up
+                            // wins and a write cannot stretch a character time.
+                            xbufNext = ch;
                         }
                     }
                     break;
@@ -1401,6 +1680,10 @@ function dl11(vt52Unit, deviceVector) {
             return result;
         },
         poll: function(takeInterrupt) {
+            // Called from the bus on every WAIT and interrupt arbitration:
+            // a completed transmission must be visible here too, not only at
+            // the next host-timer yield (see syncTransmit).
+            syncTransmit();
             if (takeInterrupt) {
                 if (iMask & DL_IMASK_RECEIVE) {
                     iMask &= ~DL_IMASK_RECEIVE;
@@ -1420,7 +1703,9 @@ function dl11(vt52Unit, deviceVector) {
                 rbuf: rbuf,
                 xcsr: xcsr,
                 xbuf: xbuf,
+                // xdelay is retired but still written: older states carry it.
                 xdelay: xdelay,
+                xmitPending: xmitPending,
                 iMask: iMask,
                 typeAhead: typeAhead.slice(),
                 receiverBusy: receiverBusy,
@@ -1434,10 +1719,37 @@ function dl11(vt52Unit, deviceVector) {
             if (typeof state.xcsr === "number") xcsr = state.xcsr;
             if (typeof state.xbuf === "number") xbuf = state.xbuf;
             if (typeof state.xdelay === "number") xdelay = state.xdelay;
+            if (typeof state.xmitPending === "boolean") xmitPending = state.xmitPending;
             if (typeof state.iMask === "number") iMask = state.iMask;
             if (Array.isArray(state.typeAhead)) typeAhead = state.typeAhead.slice();
             if (typeof state.receiverBusy === "boolean") receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") pasteCR = state.pasteCR;
+
+            // A saved state can hold a character that was still on the line:
+            // its timer did not survive the snapshot. Re-arm the completion
+            // from the current clock (a full character time is close enough)
+            // so DONE cannot stay clear forever after a restore.
+            if (!(xcsr & DL_XCSR_DONE)) {
+                clearTransmitTimer();
+                xmitPending = true;
+                xmitLeft = DL_CHAR_TIME_MS;
+                armTransmitTimer(DL_CHAR_TIME_MS);
+            } else {
+                xmitPending = false;
+            }
+
+            // Likewise a feed that was in flight has no surviving timer:
+            // re-arm it so a queued byte cannot stay stuck behind a receiver
+            // that nothing resumes.
+            if (receiverBusy && typeAhead.length > 0) {
+                clearInputTimer();
+                inputLeft = DL_INPUT_DELAY;
+                if (!emulationPaused) armInputTimer(DL_INPUT_DELAY);
+                else inputDue = nowMs() + DL_INPUT_DELAY;
+            } else if (receiverBusy) {
+                receiverBusy = false;
+                clearInputTimer();
+            }
         }
     };
 }

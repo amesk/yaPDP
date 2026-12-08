@@ -120,8 +120,11 @@ linked docs/issues. Known emulator bugs are tracked separately in
   lines need two extra DL11 terminals, now declared by the quick-boot
   scenario; tracked as [#15](https://github.com/amesk/yaPDP/issues/15),
   details in known-issues.md.
-- **e2e-teletype-tape "HERE IS" LOCAL flake** — timing-sensitive output
-  check, occasional spurious failure; tracked as
+- **e2e-teletype-tape "HERE IS" flake** — root cause found: the LINE check
+  required the station id to appear contiguously in the guest output, but the
+  drum's leading CR makes KMON print its own response in the middle of the
+  asynchronous echo (the bytes themselves arrive in order). The check now
+  matches the id as an ordered subsequence; tracked as
   [#16](https://github.com/amesk/yaPDP/issues/16).
 - **`E2E_CORE` semantics cleanup.** After the core stack became the default,
   `E2E_CORE=1` in the teletype/tape/snapshot e2e suites is a no-op; legacy

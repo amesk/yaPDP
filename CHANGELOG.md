@@ -64,6 +64,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The DL11 transmitter has a holding register.** A character written while the
+  previous one is still on the line replaces the waiting character instead of
+  restarting the line — the last write wins — and DONE plus the transmit
+  interrupt wait until both characters have gone out.
+  (`src/devices/dl11.js`, `src/iopage.js`, `tests/dl11-tx-timing.test.js`)
+
+- **Every DL11 line runs at 9600 baud — interrupts included.** A character
+  occupies one 9600-baud character time (10 bits, ≈1.04 ms) in both directions,
+  and XCSR/RCSR DONE with the matching interrupt is delivered by the CPU cycle
+  at that deadline instead of awaiting a CSR read or a host timer, so the
+  operator console and every VT52/VT100 terminal run at the rate their cable
+  would give and pasted input follows it. A WAITing guest wakes at the next line
+  deadline rather than its fixed idle tick and keeps the rate through long
+  non-yielding instruction batches. The core stack and the legacy stack share
+  the timing, emulation pause freezes the pending line time and resume continues
+  it, and a restored snapshot re-arms whichever transmission or feed was still
+  in flight.
+  (`src/devices/dl11.js`, `src/iopage.js`, `src/core/deadline-queue.js`,
+  `src/pdp11.js`, `src/browser-machine.js`, `tools/headless-machine.js`,
+  `tests/dl11-tx-timing.test.js`)
+
+- **The original Tetris runs at its historical tempo.** The Pascal port now
+  lets the serial line time the game instead of stacking its own delay on top,
+  so a piece moves every ~1.5 s — the pace of the machine the program was
+  written for.
+
 - **The quick-boot picker opens on the Scenario tab when the build ships
   ready-made machines.** The magic-wand dialog makes Scenario the first and
   active tab — a saved machine, one click — whenever the bundled state manifest
@@ -75,6 +101,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
 
 ### Fixed
+
+- **Console input is held by the return frames actually on the stack, not by the
+  values left in their slots.** A frame is identified by the stack position of
+  its saved PC and the interrupt vector that created it; only a live hardware
+  frame of a device's own vector holds that device's next typed character. A
+  frame is retired only by its own RTI/RTT or by its saved PC leaving memory: a
+  stack-pointer move retires nothing, because the guest may have switched to
+  another kernel stack while the frame on the old one is still open, and how the
+  two stacks sit relative to each other never enters the decision. A character
+  typed while the first handler is suspended waits for that handler and arrives
+  in order, and a handler that hands control to a frame on another stack keeps
+  its level until its own RTI. A saved PC rewritten by a handler, a reused stack
+  slot, an abandoned boot-ROM PIR frame (Unix V5 and 2.11BSD keep taking input
+  after `@boot rk0` and `boot rp1`) or a second kernel stack cannot wedge the
+  teletype, and two typed characters cannot arrive swapped (`T.IMG` read as
+  `TI.MG`). A new frame written into a slot that still held the abandoned
+  record of an earlier frame retires that record at push time — one physical
+  slot keeps one record — so a guest that drops a frame (a DL11 receive frame,
+  say) and later reuses the same slot for a frame of the same vector gets no
+  phantom hold, and that device's input unlocks after the RTI of the new frame
+  instead of staying blocked. An EMT/TRAP/BPT/IOT, trace or MMU trap inside a
+  handler releases nothing when it returns, an RTI/RTT that cannot read its
+  frame keeps it open,
+  and the legacy stack behaves the same. The frame book is capped, evicting the
+  oldest records of any marker, so a guest that abandons hardware frames cannot
+  grow it for the rest of the session.
+  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
+  `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The
   disk-overlay and snapshot stores now bound their IndexedDB open: a database

@@ -148,6 +148,27 @@ async function tapeClear(page) {
     await sleep(100);
 }
 
+// The answerback drum (CR LF ACK <station id> CR LF) reaches the guest
+// asynchronously, and its LEADING CR terminates the command line the AUTO
+// tape left unfinished ("ABCDEFGH" has no CR of its own). KMON therefore
+// starts printing its own response while the rest of the drum is still being
+// echoed, so the guest echo interleaves with KMON's output — seen as
+// "Illegal comPmand", "P. DP-11/70", etc. The bytes still arrive in order
+// (the trailing CR makes KMON execute "PDP-11/70" and fail on it), so the
+// check must match the station id as an ORDERED SUBSEQUENCE of what the guest
+// printed since the press, not as a contiguous string.
+async function outputContainsInOrder(page, text, from) {
+    return page.evaluate((needle, fromIndex) => {
+        const out = (window.__osShotOutput || "").slice(fromIndex);
+        let i = 0;
+        for (const ch of out) {
+            if (ch === needle[i]) i++;
+            if (i === needle.length) return true;
+        }
+        return false;
+    }, text, from);
+}
+
 // Wait until the paper stops growing (the print queue drains; output-length
 // stability is NOT enough — paper renders behind the generation hook).
 async function waitPaperStable(page, stableMs, timeout) {
@@ -345,12 +366,27 @@ async function main() {
             await waitFor(async () => !await readerHasTape(page), 10000),
             "readerRows=" + (await readerRows(page)));
 
+        // The reader being empty only means its last byte has been accepted
+        // into the DL11 receive register; the guest may not have read/echoed
+        // that byte yet. Do not inject the HERE IS answerback into the middle
+        // of the final tape character (the 9600-baud receiver and guest ISR
+        // are deliberately asynchronous).
+        check("AUTO reader's final byte has reached the guest",
+            await waitFor(async () => await outputContains(page, "ABCDEFGH"), 15000),
+            "output tail: " + JSON.stringify(await page.evaluate(() =>
+                (window.__osShotOutput || "").slice(-80))));
+        await waitStable(page, 1000, 10000);
+
         // ---- 8. HERE IS (answerback drum) --------------------------------
+        // The drum's leading CR finishes the line the AUTO tape left open, so
+        // KMON prints its response while the station id is still being echoed:
+        // match the id in order (see outputContainsInOrder), not contiguously.
         await setTtyMode(page, "line");
+        const outBeforeHereIs = await outputLength(page);
         await pressSpecial(page, "hereis");
         check("HERE IS reaches the guest in LINE",
             await waitFor(async () =>
-                await outputContains(page, "PDP-11/70"), 15000),
+                await outputContainsInOrder(page, "PDP-11/70", outBeforeHereIs), 15000),
             "output tail: " + JSON.stringify(await page.evaluate(() =>
                 (window.__osShotOutput || "").slice(-80))));
         await setTtyMode(page, "local");

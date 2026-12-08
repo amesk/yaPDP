@@ -56,8 +56,17 @@
          */
         readFile(path) { return Promise.reject(new Error("readFile not implemented")); }
 
-        /** now() — monotonic-ish timestamp in ms (Date.now()). */
-        now() { return Date.now(); }
+        /**
+         * now() — monotonic timestamp in ms. performance.now() is used when
+         * the environment provides it (browser, Node, the headless sandbox);
+         * Date.now() is the fallback. Device deadlines must read this same
+         * clock, so a wall-clock adjustment cannot move a deadline.
+         */
+        now() {
+            return (typeof performance !== "undefined" && performance &&
+                typeof performance.now === "function")
+                ? performance.now() : Date.now();
+        }
     }
 
     /**
