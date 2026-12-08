@@ -99,7 +99,7 @@ panic: trap
 `getty` lines from the image's `/etc/ttys`, which open **two extra DL11
 consoles** — 0o176500 (vector 0o310) and 0o176510 (vector 0o320). The emulator
 registers those cards only when `Config.userTerminals` is 1 or 2
-(`src/iopage.js`), so with the default 0 the CSR read at physical 0o17776500 /
+(`src/browser-machine.js`), so with the default 0 the CSR read at physical 0o17776500 /
 0o17776510 lands in an empty I/O slot; `iopage.access()` raises a
 Unibus-timeout trap (vector 4, error 0x10) and the kernel's unexpected-trap
 path reports `trap type 0` and panics. The reported `pc = 136250` is the kernel
@@ -143,12 +143,8 @@ OSes and boots nine; only RSX-11M v4.6 (rp3) is still COMMENTED OUT because it
 does not reach "PLEASE ENTER TIME AND DATE" within the scenario budget (cause
 not yet isolated).
 
-**Note.** ULTRIX-11 (rp0) is enabled again for the default (core) stack: its
-Ctrl-D transition to multi-user works once the two extra DL11 terminals are
-configured — see the entry above. It is marked `coreOnly` because the legacy
-`?core=0` stack never finishes loading the ULTRIX kernel in the browser (the
-boot program spins polling the RP11 with no completion, even with both
-terminals configured) — a separate, pre-existing legacy limitation. The rp3
+**Note.** ULTRIX-11 (rp0) is enabled: its Ctrl-D transition to multi-user works
+once the two extra DL11 terminals are configured — see the entry above. The rp3
 entry is kept commented in place (not deleted) so the intent, the console type
 and the exact config survive; uncomment it once it passes.
 

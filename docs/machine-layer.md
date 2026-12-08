@@ -12,7 +12,7 @@ devices, and how to add a new device without breaking the guest zoo.
 
 ## Why the refactor happened
 
-`src/iopage.js` started as the emulator's I/O page and grew into a monolith
+The emulator's I/O page started as a small module and grew into a monolith
 where device logic, disk fetching, IndexedDB persistence and DOM rendering
 were welded together. Consequences:
 
@@ -24,9 +24,9 @@ were welded together. Consequences:
   be unit-tested or shared.
 
 The refactor applied the PDP‑11's own answer — Unibus (1969): one shared bus,
-devices as cards with fixed address regions, the CPU as a peer. The legacy
-monolith remains as the `?core=0` reference implementation; the parity gate
-keeps both honest.
+devices as cards with fixed address regions, the CPU as a peer. The monolithic
+I/O page was retired once the core stack had soaked; the 10-guest e2e matrix
+on the core stack remains the boot gate.
 
 ## Layer map
 
@@ -118,7 +118,7 @@ The storage split has two layers:
 2. **Block I/O** is the machine's job. A **provider** implements
    `readBlock(n) -> Uint8Array` (and optionally `writeBlock(n, bytes)` and
    `length()`). The service caches blocks (128 KiB `Uint16Array` words, same
-   layout as legacy iopage) and serves the cards:
+   layout as the historical I/O page) and serves the cards:
 
 | Op | Meaning |
 | ---- | --------- |
@@ -168,7 +168,7 @@ production pages stay clean.
 
 L2 snapshots (`snapshotDevices`/`restoreDevices`) capture card **registers**,
 not card *state* such as a mounted tape. The PTR card forgets its tape on
-reset and on restore — exactly like the legacy card, which healed itself by
+reset and on restore — exactly like the previous implementation, which healed itself by
 lazily rebuilding its control block from the Storage-page `<select>` on the
 next GO. The DOM-free PTR card cannot, so the **adapter** re-applies the
 currently selected tape after `iopage.reset()` and after
@@ -178,10 +178,10 @@ state.
 
 ## Adding a new device
 
-1. **Port the logic 1:1** from the legacy iopage closure (or write fresh) as
+1. **Port the logic 1:1** from the pre-refactor I/O page (or write fresh) as
    a `Device` subclass in `src/devices/`. Keep it DOM-free.
 2. **Registers**: declare `regions` and implement `access()` with the same
-   register semantics — the legacy closure is the behavioural reference.
+   register semantics — the pre-refactor implementation is the behavioural reference.
    Watch `insertData()` semantics for byte accesses.
 3. **Interrupts**: implement `poll()`; request via the host CPU
    (`cpu.interruptRequested`) when a completion raises IE.
@@ -204,23 +204,16 @@ state.
 | `opts.trapTrace` | Headless trap depth/events |
 | `window.__tracePC` | Instruction-window PC trace (browser) |
 
-## Parity gate
+## Boot gate
 
 `tests/e2e-osboot.js` boots ten guests (Unix V5, RT‑11 ×2, RSX‑11M 3.2/4.6,
 RSTS V06C/V7.0/E 9.6/10.1, XXDP, BSD 2.9/2.11, BASIC‑11) through the wizard
-path and asserts each ready marker. The default run exercises the core
-stack; `E2E_LEGACY=1` runs the same matrix on `?core=0`, except guests marked
-`coreOnly` — currently ULTRIX‑11, whose legacy kernel load does not complete.
-Both runs must pass — that gate is what lets the legacy monolith retire with
-confidence.
+path and asserts each ready marker, all on the core stack. That gate is what
+lets the legacy monolith stay retired.
 
 ## Known limitations
 
 - ULTRIX‑11 V3.1 needs two extra DL11 terminals for its multi-user `getty`
   lines; the quick-boot scenario now declares them, so Ctrl-D reaches
   `login:` (see [known-issues.md](known-issues.md)). Booting the image by
-  hand needs the same two user terminals configured. The legacy `?core=0`
-  stack still stalls loading this kernel; the guest is covered on the core
-  stack only.
-- The legacy `?core=0` stack remains for comparison/rollback; retiring it is
-  a deliberate follow-up once the core stack has soaked.
+  hand needs the same two user terminals configured.

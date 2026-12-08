@@ -6,12 +6,14 @@ linked docs/issues. Known emulator bugs are tracked separately in
 
 ## Next release (0.5.0)
 
-- **Retire the legacy stack (`?core=0`).** Once the core stack has soaked,
-  drop the monolithic `src/iopage.js` path and the `E2E_LEGACY` parity run
-  (the 10-guest matrix on the core stack remains the gate); delete the
-  deprecated puppeteer CLI `tools/rt11-term.js` (headless-term is the tool
-  of record). Tracked as
-  [#18](https://github.com/amesk/yaPDP/issues/18).
+- _No open items yet._
+
+## Retired
+
+- **Legacy stack retired** — the monolithic `src/iopage.js`, the `E2E_LEGACY`
+  parity run and the legacy-only tooling are gone; the core stack
+  (`src/core/` + `src/devices/`, `browser-machine.js`) is the only machine
+  layer. Tracked as [#18](https://github.com/amesk/yaPDP/issues/18).
 
 ## Planned for 0.4.0 — shipped 2026-10-28
 
@@ -27,7 +29,7 @@ linked docs/issues. Known emulator bugs are tracked separately in
   game is on it, but it has to be found, booted and reached. A state is "right
   here": the machine is already where the sender left it. That makes a snapshot
   shareable the way a screenshot is shareable, except the reader does not look
-  at the moment, they *stand in it*. Nothing else in this niche shares a runnable
+  at the moment, they _stand in it_. Nothing else in this niche shares a runnable
   moment as a link.
 
   RT-11 is the lever. It is small and boots instantly, so a shared state opens
@@ -42,7 +44,7 @@ linked docs/issues. Known emulator bugs are tracked separately in
     (SHA-256 of the decompressed bytes) is how the receiver is told honestly
     that it is the right one — or that it is not, before anything is restored.
   - `SCHEMA_VERSION` and the machine configuration already travel with a
-    snapshot. Between emulator versions the *devices* can drift too, so a shared
+    snapshot. Between emulator versions the _devices_ can drift too, so a shared
     state is only trustworthy when it declares both.
 
   The curated collection is the other half: states hosted by the project and
@@ -53,9 +55,9 @@ linked docs/issues. Known emulator bugs are tracked separately in
   article, a forum post or a video.
 
   Settle before it ships:
-  - **Two kinds of link, two different rules.** A *curated* state carries an
+  - **Two kinds of link, two different rules.** A _curated_ state carries an
     identifier into the project's own catalogue — the `?boot=` rule, nothing
-    foreign travels. A *user* state cannot work that way: the payload lives on
+    foreign travels. A _user_ state cannot work that way: the payload lives on
     somebody's host, so its URL is necessarily a pointer to foreign content.
     The design accepts that and defends instead of forbidding — validate the
     schema, the machine configuration and the image identities; refuse a
@@ -126,10 +128,6 @@ linked docs/issues. Known emulator bugs are tracked separately in
   asynchronous echo (the bytes themselves arrive in order). The check now
   matches the id as an ordered subsequence; tracked as
   [#16](https://github.com/amesk/yaPDP/issues/16).
-- **`E2E_CORE` semantics cleanup.** After the core stack became the default,
-  `E2E_CORE=1` in the teletype/tape/snapshot e2e suites is a no-op; legacy
-  coverage there should be expressed as `?core=0` (or dropped with the
-  legacy stack).
 - **Landing: manual search.** The EN/RU toggle and the design tokens are
   already ported from the AI Studio remix; manual search is the last idea from
   it still unclaimed.
@@ -210,8 +208,9 @@ linked docs/issues. Known emulator bugs are tracked separately in
 - Core machine layer refactor: bus + device cards + adapters
   (`src/core/`, `src/devices/`), headless machine (`tools/headless-machine.js`),
   shared DiskStore write-back, `?bridge=1` tooling seam.
-- The refactored core stack became the default; legacy behind `?core=0`.
-- Stack-parity gate: 10 guest OSes boot on both stacks
-  (`tests/e2e-osboot.js`, `E2E_LEGACY=1`).
+- The refactored core stack became the default; the legacy monolith was
+  retired afterwards.
+- The 10-guest e2e matrix on the core stack is the boot gate
+  (`tests/e2e-osboot.js`).
 - ASR paper-tape lead-in/trailer, bare-tape fix, Ctrl+E command mode in the
   CLI tools (SIMH style).
