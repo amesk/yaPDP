@@ -1,14 +1,14 @@
 /*
  * devices/rl11.js — RL11 disk controller as a core Device (no DOM).
  *
- * Refactor stage 3 (disks): the RL11 closure of iopage.js (17774400,
+ * Refactor stage 3 (disks): the original RL11 closure (17774400,
  * RL01/RL02 drives, vector 0160) moves onto the headless base 1:1.
  * Register behaviour (CSR/BAR/DAR/MPR, function dispatch rlGo, completion
  * callback rlCallback, interrupt handling) is unchanged; the environment
  * seams are:
  *
  *   - memory access: host.busReadWord/busWriteWord (mapUnibus applied,
- *     exactly like iopage.js busReadWord/busWriteWord).
+ *     exactly like the original busReadWord/busWriteWord).
  *   - disk I/O:      machine.disk.io(controlBlock, op, position, address,
  *                    count, options) — the DiskService.
  *   - CPU glue:      machine.host.{trap, cpu} — Unibus timeout traps and
@@ -18,8 +18,8 @@
  *
  *   machine.mountDrive("rl0.dsk", { readBlock, writeBlock });
  *
- * The browser RL11 stays in iopage.js until the whole disk layer has
- * moved over (regression net: e2e-osboot).
+ * The browser machine runs this class as its RL11
+ * (regression net: e2e-osboot).
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests and the headless machine).
@@ -72,7 +72,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper; keeps the device self-contained).
+     * copy of the original helper; keeps the device self-contained).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read

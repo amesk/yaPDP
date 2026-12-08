@@ -6,7 +6,8 @@
  * - G60 Keyboard (punch-keyboard input)
  * - VT52 terminal page
  *
- * Must be loaded AFTER pdp11.js, vt52.js, g60printer.js, iopage.js, vt11.js.
+ * Must be loaded AFTER pdp11.js, vt52.js, g60printer.js, vt11.js and
+ * src/browser-machine.js.
  */
 'use strict';
 
@@ -306,7 +307,7 @@ function initG60Printer() {
     // keeps the code the machine really sent. Config is read per character,
     // so the CONFIG toggle applies immediately. Only the console teletype gets
     // this: the LP11 line printer prints both cases, and a VT52 console never
-    // reaches this printer at all (iopage.js routes it to vt52Write).
+    // reaches this printer at all (the machine routes it to vt52Write).
     foldGlyph: function (ch) {
       var on = false;
       if (typeof Config !== 'undefined' && Config.get()) {
@@ -702,7 +703,7 @@ var g60Keyboard = (function () {
   }
 
   // BREAK: open the line for >150 ms — signals the console DL11's break
-  // condition (see window.dlConsoleBreak in iopage.js).
+  // condition (see window.dlConsoleBreak in the machine adapter).
   function sendBreak() {
     if (window.ttyMode !== 'line') return; // LOCAL/OFF: no line, no break
     if (typeof window.dlConsoleBreak === 'function') window.dlConsoleBreak();
@@ -2297,7 +2298,7 @@ function initConfigForm() {
   }
 
   // Apply: persist the whole form in one Config.set() call, then reload only
-  // when the hardware layout changed (so iopage.js re-registers the devices).
+  // when the hardware layout changed (so the machine re-registers the devices).
   function applyForm() {
     if (typeof Config === 'undefined') return;
     var before = Config.get();

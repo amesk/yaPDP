@@ -12,7 +12,7 @@
  * tool captures the emulator in the middle of running a real guest OS, so it
  * drives the console exactly like quickboot.js does:
  *   - readiness is detected by wrapping window.__consoleOutputHook (the same
- *     hook iopage.js feeds for every console character) and waiting for a
+ *     hook the machine feeds for every console character) and waiting for a
  *     per-OS marker ("#", "RT-11", "*O "...);
  *   - demo commands are typed through window.dlReceiveQueue(0, bytes), the
  *     same queue the physical keyboard uses.

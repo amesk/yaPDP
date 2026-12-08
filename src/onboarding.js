@@ -24,7 +24,7 @@
  * tauri-bundled.js, so while the overlay is visible the boots list is
  * refreshed on a short timer until it stabilises.
  *
- * Must be loaded AFTER iopage.js (defines DataLoader) and BEFORE
+ * Must be loaded AFTER src/dataloader.js (defines DataLoader) and BEFORE
  * pdp11-app.js, which calls onboarding.init() during bootstrap.
  */
 "use strict";

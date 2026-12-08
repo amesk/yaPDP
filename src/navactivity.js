@@ -4,15 +4,15 @@
  * When the PDP-11 writes output to a console / user terminal / line printer,
  * a small green LED in the top-right corner of the matching sidebar button
  * blinks while the output flows and turns off ~0.5s after it stops (the same
- * behaviour as the LP11 READY LED, see lp11ReadyTick() in iopage.js).
+ * behaviour as the LP11 READY LED, see lp11ReadyTick()).
  *
  * The mapping helpers (pageForConsole / pageForTerminal) are pure and
  * unit-testable in Node; pulse() is the DOM bridge that toggles the .on class
  * on the button's .nav-led element. The blink itself is pure CSS
  * (.nav-led.on in css/pdp11.css).
  *
- * Loaded before iopage.js, which calls NavActivity.pulse*() from the DL11
- * XBUF write path and the LP11 LPDB write path.
+ * The machine layer calls NavActivity.pulse*() from the DL11 XBUF write
+ * path and the LP11 LPDB write path.
  */
 var NavActivity = (function () {
     "use strict";

@@ -1,7 +1,7 @@
 /*
  * devices/rp11.js — RP11 disk controller as a core Device (no DOM).
  *
- * Refactor stage 3 (disks): the RP11 closure of iopage.js (17776700,
+ * Refactor stage 3 (disks): the original RP11 closure (17776700,
  * RP04/RP06 drives, vector 0254) moves onto the headless base 1:1.
  * Register behaviour (RPCS1/RPWC/RPBA/RPDA/RPCS2/RPDS/RPAS/RPDT/RPSN/
  * RPDC/RPCC), function dispatch (rpGo), completion callback (rpCallback)
@@ -17,8 +17,8 @@
  *
  *   machine.mountDrive("rp1.dsk", { readBlock, writeBlock });
  *
- * The browser RP11 stays in iopage.js until the whole disk layer has
- * moved over (regression net: e2e-osboot, e2e-snapshots).
+ * The browser machine runs this class as its RP11
+ * (regression net: e2e-osboot, e2e-snapshots).
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests).
@@ -120,7 +120,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper; keeps the device self-contained).
+     * copy of the original helper; keeps the device self-contained).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read

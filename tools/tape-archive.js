@@ -21,7 +21,7 @@
  *    and the trailing copy is the same field the next record starts with,
  *    which is what lets the TM11 walk a tape both ways (the position
  *    arithmetic in src/devices/tm11.js lands exactly on that shared field).
- *    A zero length is a tape mark — iopage.js reads EOF from it — and the end
+ *    A zero length is a tape mark — the reader treats it as EOF — and the end
  *    of the image carries a second zero, the end-of-medium mark SIMH writes.
  *    The payload is written one 512-byte record per block, which is what a
  *    guest asking for a 512-byte read expects to receive; the reader is

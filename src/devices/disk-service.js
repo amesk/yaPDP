@@ -2,7 +2,7 @@
  * devices/disk-service.js — block I/O service for the headless machine.
  *
  * Refactor stage 3 (disks): the shared diskIO/fetchBlock/createCache layer
- * of iopage.js moves onto a DOM-free service. One service instance lives on
+ * moves onto a DOM-free service. One service instance lives on
  * the Machine (machine.disk) and is used by every block-oriented device:
  * RK11/RL11/RP11 disk controllers and the PTR11 paper-tape reader (OP_BYTE).
  *
@@ -17,7 +17,7 @@
  * "Getting the bytes" (DataLoader, IndexedDB, fetch) stays in the UI layer;
  * here the provider is the file system (Node) or the browser data sources
  * (a later step). Cache blocks are Uint16Array words (IO_BLOCKSIZE = 128KB),
- * identical to iopage.js. Guest writes go to the cache and are marked dirty;
+ * identical to the original layout. Guest writes go to the cache and are marked dirty;
  * flushDrive() pushes them to the provider's writeBlock.
  *
  * CPU-side glue (bus memory access, callback scheduling) is injected via
@@ -38,8 +38,8 @@
     const OP_BYTE = 5;
 
     /**
-     * createCache — fill cache blocks from a byte array (1:1 from
-     * iopage.js: packs little-endian words into Uint16Array blocks).
+     * createCache — fill cache blocks from a byte array (1:1 with
+     * the original: packs little-endian words into Uint16Array blocks).
      */
     function createCache(cache, block, dataView) {
         const dataLength = dataView.length;
@@ -193,7 +193,7 @@
 
         /**
          * io(controlBlock, operation, position, address, count, options) —
-         * the diskIO() transfer loop, 1:1 from iopage.js. Transfers words
+         * the diskIO() transfer loop (1:1 with the original). Transfers words
          * between the cache and the guest memory; on a cache miss it loads
          * the block and resumes via host.scheduleCallback (CPU context).
          */
@@ -299,10 +299,11 @@
         }
     }
 
-    const api = { DiskService, IO_BLOCKSIZE, OP_WRITE, OP_READ, OP_CHECK, OP_ACCUM, OP_BYTE };
+    const api = { DiskService, IO_BLOCKSIZE, OP_WRITE, OP_READ, OP_CHECK, OP_ACCUM, OP_BYTE, createCache };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     if (typeof window !== "undefined") {
         window.yapdpCore = window.yapdpCore || {};
         window.yapdpCore.DiskService = DiskService;
+        window.yapdpCore.createCache = createCache;
     }
 })(typeof window !== "undefined" ? window : globalThis);

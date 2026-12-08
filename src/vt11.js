@@ -17,7 +17,7 @@
 // -----------------------------------------------------------------------------
 // The device is registered only when the CONFIG option "vt11" is on, so the
 // guest OS sees the VT11 register block (17772000) exactly when the Display
-// page is configured — same gating pattern as the LP11 printer in iopage.js.
+// page is configured — same gating pattern as the LP11 printer.
 
 var __vt11Config = (typeof Config !== 'undefined') ? Config.get() : null;
 if (__vt11Config && __vt11Config.vt11) {

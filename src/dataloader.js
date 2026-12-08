@@ -1,19 +1,19 @@
 /*
  * dataloader.js — the "get the bytes" layer of the storage split (refactor).
  *
- * Moved out of iopage.js verbatim: DataLoader is NOT a device — it is the
+ * Moved out verbatim: DataLoader is NOT a device — it is the
  * UI/environment side of the block interface. It holds decompressed image
  * bytes by logical url (rk0.dsk, boot.ptap, ...) and is filled by
  * dragdrop.js (drag & drop, bundled media index), tauri-bundled.js
  * (desktop build) and quickboot. In the headless Node world it does not
  * exist at all — tools read files directly via the DiskService providers.
  *
- * The refactored browser machine (?core=1) mounts drives from here
- * exactly like the iopage path did.
+ * The browser machine mounts drives from here
+ * exactly like the original path did.
  *
  * Top-level `var DataLoader` (not wrapped in an IIFE) so the VM sandboxes
  * of the headless tools see it as a context property, exactly like the
- * old iopage.js definition. module.exports for Node tests; window export
+ * original definition. module.exports for Node tests; window export
  * for the browser.
  */
 "use strict";

@@ -1,8 +1,8 @@
 /**
  * yaPDP — Shared clipboard paste helper.
  *
- * Every terminal paste path (the VT52 pages in pdp11-app.js and the user TTYs
- * in iopage.js) must turn Windows clipboard text into a stream of 7-bit bytes
+ * Every terminal paste path (the VT52 pages in pdp11-app.js and the user
+ * TTYs) must turn Windows clipboard text into a stream of 7-bit bytes
  * for the emulated DL11, optionally folding CRLF/CR/LF into a single CR (the
  * historical "carriage return only" teletype convention). This module
  * centralises that logic so every paste handler stays a one-liner and the
@@ -12,7 +12,7 @@
  * unit-tested in Node (see tests/pasteutil.test.js), mirroring
  * src/contextmenu.js.
  *
- * Must be loaded before pdp11-app.js and iopage.js.
+ * Must be loaded before pdp11-app.js and the machine layer.
  */
 "use strict";
 
@@ -59,7 +59,7 @@ var PasteUtil = (function () {
     };
 })();
 
-// Expose on window so pdp11-app.js and iopage.js can reference the singleton
+// Expose on window so pdp11-app.js and the machine layer can reference the singleton
 // (the top-level `var` already makes it a global in classic scripts; this
 // explicit assignment keeps it robust if the code is ever bundled).
 if (typeof window !== "undefined") {

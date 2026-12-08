@@ -95,7 +95,7 @@ const PSW_FLAG_C = 0x1;
 //   – Execution resumes via RTT/RTI instructions.
 //   – Trap vectors vary by cause (e.g. 4 = odd address, 10 = invalid instruction, 20 = IOT).
 //   – I/O traps occur when devices signal completion or attention.
-//   – Device interrupts are managed in iopage.js, which sets `interruptRequested` to trigger
+//   – Device interrupts are managed by the machine layer, which sets `interruptRequested` to trigger
 //     a priority check via `iopage.poll()`.
 
 const CPU = {
@@ -1688,7 +1688,7 @@ function pdp11Processor() {
             dst = 0;
             do {
                 // Process pending diskIO callbacks (from async fetch completion).
-                // Guard against iopage.js not being loaded yet (e.g. slow/async
+                // Guard against the machine layer not being loaded yet (e.g. slow/async
                 // script loading) so the CPU loop never throws a ReferenceError.
                 if (typeof iopage !== 'undefined') {
                     iopage.processPendingCallbacks();
@@ -3060,15 +3060,16 @@ if (typeof EmulationControl !== "undefined" && EmulationControl.register) {
         }
     });
 }
-// Start the CPU loop only once the whole module set (including iopage) has
-// been loaded. This avoids a load-time race where the 80ms timer fires
-// before iopage.js executes, which would throw "iopage is not defined".
+// Start the CPU loop only once the whole module set (including the iopage
+// adapter) has been loaded. This avoids a load-time race where the 80ms
+// timer fires before the adapter exists, which would throw
+// "iopage is not defined".
 (function startWhenReady(n) {
     if (typeof iopage === 'undefined') {
         if (n < 500) {
             setTimeout(startWhenReady, 10, n + 1);
         } else {
-            console.log("startWhenReady: iopage.js did not load - check the Network tab");
+            console.log("startWhenReady: iopage did not load - check the Network tab");
         }
         return;
     }

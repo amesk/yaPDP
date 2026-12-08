@@ -2,19 +2,18 @@
  * core/bus.js — Unibus I/O page as a clean class (no DOM).
  *
  * The first brick of the headless machine layer (see REFACTOR plan,
- * memory 2026-08-30): this is the register/access/poll mechanism that
- * today lives inside iopage.js, extracted 1:1 into a DOM-free class so
- * devices can be moved out of iopage.js one by one and run identically
- * in the browser and in Node.
+ * memory 2026-08-30): this is the register/access/poll mechanism, extracted
+ * 1:1 from the original monolith into a DOM-free class so devices can be
+ * moved out one by one and run identically in the browser and in Node.
  *
- * Design notes (mirrors iopage.js behaviour exactly):
+ * Design notes (mirrors the original I/O page behaviour exactly):
  *   - Devices register 4-byte (or wider) regions via register(addr, count, dev).
  *   - access(pa, data, byteFlag) dispatches to the region's access handler;
  *     unmapped addresses raise a Unibus timeout trap via the host.
  *   - poll() scans devices sorted by interrupt priority (highest last),
  *     exactly like iopage.poll().
  *   - reset() / snapshotDevices() / restoreDevices() mirror the L2
- *     persistence hooks of iopage.js.
+ *     persistence hooks of the original machine.
  *
  * The Bus does not know about the CPU: everything it needs (trap vector
  * dispatch, PSW/PIR, priority mask) comes from the `host` object passed to
@@ -62,7 +61,7 @@
             }
 
             // Log NXM except for PSW (opt-in: guest OSes scan the bus on
-            // boot, which would spam the console; the browser iopage.js
+            // boot, which would spam the console; the browser stack
             // stays silent, so headless does too unless DEBUG_BUS=1).
             // With DEBUG_BUS=2 also log every I/O write (data >= 0).
             if (typeof process !== "undefined" && process.env.DEBUG_BUS) {
@@ -157,8 +156,8 @@
 
             // Map access handlers into 8-byte slots. Handlers are bound to
             // the device so class-based devices (methods using `this`) work
-            // identically to the closure-style devices of iopage.js (for
-            // which bind() is a harmless no-op).
+            // identically to the closure-style devices of the original
+            // machine (for which bind() is a harmless no-op).
             for (let index = (address & 0o17777) >>> 3; count > 0; count -= 4, index++) {
                 if (this.deviceAccess[index] !== undefined) {
                     console.log("bus.register overlap at " + address.toString(8));

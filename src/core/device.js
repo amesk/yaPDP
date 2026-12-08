@@ -7,7 +7,7 @@
  * browser). Device classes implement access(pa, data, byteFlag) and
  * optionally poll(0|1), reset(), snapshot()/restore() — the same contract
  * iopage.register() expects today, so a device can be moved out of
- * iopage.js without changing its handler shape.
+ * the original monolith without changing its handler shape.
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests/core.test.js).

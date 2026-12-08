@@ -14,7 +14,7 @@
  * zone on the Storage page.
  *
  * Wiring:
- *   - iopage.js calls the global window.reportImageLoadError(url, reason)
+ *   - The machine calls the global window.reportImageLoadError(url, reason)
  *     whenever fetchBlock() fails with a load error (see diskIO() catch).
  *   - This module is a no-op unless that hook is invoked; it never blocks
  *     normal startup.
@@ -176,7 +176,7 @@ var ImageError = (function () {
         overlay.classList.add("visible");
     }
 
-    // Global entry point called from iopage.js (diskIO error path).
+    // Global entry point called from the disk error path.
     window.reportImageLoadError = function (url, reason) {
         show(url, reason);
     };

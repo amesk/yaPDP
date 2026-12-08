@@ -33,7 +33,7 @@ const ROOT = path.join(__dirname, "..");
 const StateIO = require(path.join(ROOT, "tools", "state-io.js"));
 const { StateFormat } = require(path.join(ROOT, "src", "state-format.js"));
 
-// The overlay block granularity the emulator writes (src/iopage.js IO_BLOCKSIZE).
+// The overlay block granularity the emulator writes (IO_BLOCKSIZE).
 const BLOCK = 131072;
 const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 

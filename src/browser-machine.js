@@ -1,9 +1,8 @@
 /*
- * browser-machine.js — the refactored machine layer in the browser.
+ * browser-machine.js — the machine layer in the browser.
  *
- * Loaded INSTEAD of iopage.js when the page is opened with ?core=1:
- * builds the machine from the core base classes and devices, and exposes
- * the same global contract the rest of the UI expects:
+ * Builds the machine from the core base classes and devices and exposes
+ * the global contract the rest of the UI expects:
  *
  *   - a global `iopage` ADAPTER (access/poll/reset/register/
  *     scheduleCallback/processPendingCallbacks/processPendingTimers/
@@ -29,9 +28,7 @@
 (function () {
     "use strict";
 
-    if (!window.__coreMode) return; // only in ?core=1 mode
-
-    // Global helper iopage.js used to provide; external device modules
+    // Global helper the pre-refactor I/O page used to provide; device modules
     // (vt11.js) call it from their access handlers.
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read
@@ -88,8 +85,8 @@
     };
 
     // VT11 (src/vt11.js) is not yet refactored into a Device class and
-    // still calls the global requestInterrupt() from iopage.js.  Provide
-    // the same contract here so the VT11 works in ?core=1 mode.
+    // still calls the global requestInterrupt() the machine must expose.
+    // Provide the same contract here so the VT11 works in this stack.
     window.requestInterrupt = function () {
         CPU.interruptRequested = 1;
         if (CPU.runState === 2) CPU.runState = 0; // STATE_WAIT → STATE_RUN
@@ -150,7 +147,7 @@
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var userTerminals = cfg && cfg.userTerminals ? cfg.userTerminals : 0;
 
-    // Internal console-output hook slot — same contract as iopage.js:
+    // Internal console-output hook slot — same contract as the original adapter:
     // set through __yapdpBridge.setOutputHook (in-page features) or the
     // legacy window.__consoleOutputHook shim (?bridge=1 mode).
     var outputHook = null;
@@ -177,7 +174,7 @@
 
     var consoleDev = makeConsole(0, 0o60, 0o17777560);
 
-    // Internal bridge — always exposed, same contract as iopage.js
+    // Internal bridge — always exposed, same contract as the original adapter
     // (__yapdpBridge.dlReceiveQueue / dlConsoleBreak / setOutputHook).
     // The legacy window.dlReceiveQueue / dlConsoleBreak /
     // __consoleOutputHook surface is ?bridge=1-gated (external tooling).
@@ -237,7 +234,7 @@
     cpuRegs.install();
 
     // MMU registers (PDR/PAR kernel/super/user + 11/70 Unibus map) — the
-    // iopage.js MMU register file; required by MMU-using guests (V5/BSD).
+    // The MMU register file; required by MMU-using guests (V5/BSD).
     var mmuRegs = new core.MmuRegs(machine, "mmu-regs", { cpuType: 70 });
     machine.addDevice(mmuRegs);
     mmuRegs.install();
@@ -398,10 +395,10 @@
         // / tauri-bundled.js at various times, so every readBlock re-reads
         // the current mounted bytes instead of closing over a snapshot.
         // If the image is not mounted yet, fall back to the network path
-        // (media/<url>.zst) exactly like iopage.js fetchBlock() does.
+        // (media/<url>.zst) exactly like fetchBlock() did.
         //
         // Write-back: DiskStore (src/diskstore.js) is the shared
-        // persistent overlay — the same IndexedDB layer iopage.js uses.
+        // persistent overlay — the same IndexedDB layer the browser stack uses.
         // Guest writes land in the provider's control-block cache and are
         // reported via markDirty(); flush() (periodic + pagehide) persists
         // them to IDB, and readBlock() consults DiskStore BEFORE the
@@ -416,7 +413,7 @@
         var fetched = false;
         // One network attempt at a time: parallel cache misses share it.
         var inflight = null;
-        // controlBlock mirrors the iopage.js contract DiskStore expects:
+        // controlBlock mirrors the contract DiskStore expects:
         // { url, cache: [Uint16Array words] }.
         var controlBlock = { url: url, cache: [] };
 
@@ -539,10 +536,10 @@
     // Persist guest writes (refactor): DiskService keeps written blocks in its
     // per-drive cache and marks them dirty, but nothing pushed them to the
     // provider on its own — so DiskStore/IndexedDB never saw a guest write in
-    // the core stack (the legacy diskIO path called DiskStore.markDirty
+    // the core stack (the old diskIO path called DiskStore.markDirty
     // directly). Drain the dirty drives into the provider (dataLoaderProvider
     // -> DiskStore) on a short timer and on page hide, the "flush on a cadence
-    // + pagehide" contract the legacy path already used. Cheap: flushDrive()
+    // + pagehide" contract the old path already used. Cheap: flushDrive()
     // returns immediately for a drive with no dirty blocks.
     function flushDirtyDrives() {
         var drives = machine.disk.drives || {};
@@ -596,9 +593,8 @@
     // image for download: the pristine base bytes (DataLoader) overlaid with
     // the guest's writes — the session cache (freshest) first, then the blocks
     // persisted in DiskStore (from an earlier session). Returns null when the
-    // image is not mounted. The legacy stack had no exporter at all, so the
-    // Storage "Export image" control was dead in the core mode; this is its
-    // core-stack implementation.
+    // image is not mounted. There was no exporter before, so the
+    // Storage "Export image" control was dead; this is its implementation.
     async function diskImageBytes(url) {
         // The base may be missing when the image is not mounted (an exportable
         // image with saved changes but no live mount): fetch it the same way

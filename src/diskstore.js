@@ -6,10 +6,10 @@
 // base image is still fetched from the network on every launch and the
 // saved dirty blocks are overlaid on top of it.
 //
-// Moved out of iopage.js verbatim (refactor): DiskStore is NOT a device
-// — it is the write-back layer shared by every machine stack (legacy
-// iopage.js and the headless browser-machine). Loaded BEFORE the
-// machine layer in pdp11.html; tests import it directly.
+// Moved out verbatim (refactor): DiskStore is NOT a device — it is the
+// write-back layer shared by every machine stack (the browser machine
+// and the headless tools). Loaded BEFORE the machine layer in
+// pdp11.html; tests import it directly.
 //
 // Design notes:
 // - Device control blocks (rkControlBlock etc.) live inside per-device
@@ -579,7 +579,7 @@ var DiskStore = (() => {
     };
 })();
 
-// Node export for tests (browser: plain global, loaded before iopage.js).
+// Node export for tests (browser: plain global, loaded before the machine layer).
 if (typeof module !== "undefined" && module.exports) {
     module.exports = DiskStore;
 }

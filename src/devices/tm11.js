@@ -1,14 +1,14 @@
 /*
  * devices/tm11.js — TM11 magtape controller as a core Device (no DOM).
  *
- * Refactor stage 3 (tapes): the TM11 closure of iopage.js (17772520,
+ * Refactor stage 3 (tapes): the original TM11 closure (17772520,
  * TU10 drives, vector 0224) moves onto the headless base 1:1. Register
  * behaviour (MTS/MTC/MTBRC/MTCMA/MTD/MTRD, function dispatch tmGo,
  * completion callback mtCallback, interrupt handling) is unchanged; the
  * environment seams are:
  *
  *   - memory access: host.busReadWord/busWriteWord (mapUnibus applied,
- *     exactly like iopage.js busReadWord/busWriteWord).
+ *     exactly like the original busReadWord/busWriteWord).
  *   - tape I/O:      machine.disk.io(controlBlock, op, position, address,
  *                    count, options) — the DiskService (OP_ACCUM reads a
  *                    record-length word, OP_READ copies record data).
@@ -19,8 +19,8 @@
  *
  *   machine.mountDrive("tm0.tap", { readBlock, writeBlock });
  *
- * Per-drive position/command state lives in the control block (as in
- * iopage.js), so snapshotting the registers alone is not enough for L2 —
+ * Per-drive position/command state lives in the control block, so
+ * snapshotting the registers alone is not enough for L2 —
  * the control blocks are rebuilt lazily and repositioned on demand.
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
@@ -81,7 +81,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper; keeps the device self-contained).
+     * copy of the original helper; keeps the device self-contained).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read
@@ -219,7 +219,7 @@
                             break;
                         }
                         default:
-                            // Unexpected command — bail out like iopage.js
+                            // Unexpected command — bail out like the old panic():
                             // panic(): complete with a tape error instead of
                             // crashing the host.
                             this.mts |= 0x100;

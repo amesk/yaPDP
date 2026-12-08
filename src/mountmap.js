@@ -3,8 +3,8 @@
  *
  * The storage layer used to bind a drive to an image by MAGIC FILE NAME:
  * every controller built its control-block url from a template like
- * `rk${drive}.dsk` (see rk11.js, rl11.js, rp11.js, uda50.js, tm11.js and the
- * legacy iopage.js). That makes remounting impossible: a user cannot say
+ * `rk${drive}.dsk` (see rk11.js, rl11.js, rp11.js, uda50.js, tm11.js).
+ * That makes remounting impossible: a user cannot say
  * "drive rl0 now holds mybsd.dsk".
  *
  * MountMap is the explicit mount table PCjs users know from machine.xml:
@@ -160,8 +160,7 @@ var MountMap = (() => {
 
     // Auto-restore the persisted table in the browser (Node tests call load()
     // explicitly with a fake storage). Runs at load time, before the machine
-    // layer reads urlFor() — mountmap.js is loaded before iopage.js and
-    // browser-machine.js.
+    // layer reads urlFor() — mountmap.js is loaded before browser-machine.js.
     if (typeof window !== "undefined" && window.localStorage) {
         load(window.localStorage);
     }

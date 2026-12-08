@@ -167,7 +167,7 @@ var MediaProgress = (function () {
 
     // Stream a fetch response while publishing progress. Resolves to
     // { bytes, response }; the caller still checks response.ok and applies
-    // its own completeness assertion (assertCompleteImage in iopage.js).
+    // its own completeness assertion.
     // One file, one download.
     //
     // Two callers can want the same image at the same moment — the disk

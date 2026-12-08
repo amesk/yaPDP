@@ -15,7 +15,7 @@
  * (synchronously, before the 80ms CPU start timer fires), restores RAM/CPU
  * and releases the CPU with the saved run state.
  *
- * Requires: pdp11.js (CPU), iopage.js (DataLoader), fzstd.js (optional,
+ * Requires: pdp11.js (CPU), src/dataloader.js (DataLoader), fzstd.js (optional,
  * for gzip of RAM we use the native CompressionStream when available).
  * Must be loaded AFTER pdp11-app.js so all modules are ready.
  */

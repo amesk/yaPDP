@@ -1,7 +1,7 @@
 /*
  * devices/rk11.js — RK11 disk controller as a core Device (no DOM).
  *
- * Refactor stage 3 (disks): the RK11 closure of iopage.js moves onto the
+ * Refactor stage 3 (disks): the original RK11 closure moves onto the
  * headless base 1:1. Register behaviour (RKDS/RKER/RKCS/RKWK/RKBA/RKDA),
  * command dispatch (rkGo), completion callback (rkCallback) and interrupt
  * handling are unchanged; the two environment seams are:
@@ -17,8 +17,8 @@
  *
  *   machine.mountDrive("rk0.dsk", { readBlock, writeBlock });
  *
- * The browser RK11 stays in iopage.js until the whole disk layer has moved
- * over (regression net: disk-path.test.js, e2e-osboot, e2e-snapshots).
+ * The browser machine runs this class as its RK11 (regression net:
+ * disk-path.test.js, e2e-osboot, e2e-snapshots).
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests).
@@ -83,7 +83,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper; keeps the device self-contained).
+     * copy of the original helper; keeps the device self-contained).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read

@@ -17,8 +17,8 @@
  *
  * Self-registers through the shared `iopage.register(addr, count, device)`
  * contract every machine stack exposes (browser-machine.js core bus,
- * iopage.js legacy, or a headless harness's own adapter). EVERY stack that
- * boots the ROM must therefore load this file — the ROM's write would otherwise
+ * the browser adapter, or a headless harness's own adapter). EVERY stack
+ * that boots the ROM must therefore load this file — the ROM's write would otherwise
  * hit an unmapped I/O address and trap.
  */
 "use strict";

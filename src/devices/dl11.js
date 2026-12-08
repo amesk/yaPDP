@@ -2,8 +2,8 @@
  * devices/dl11.js — console/user-terminal DL11 as a core Device (no DOM).
  *
  * Refactor stage 2, first device: the register/queue/interrupt logic of
- * the DL11 closure in iopage.js is moved onto the headless base classes
- * 1:1, with every environment touch routed through seams:
+ * the original DL11 closure, moved onto the headless base classes 1:1,
+ * with every environment touch routed through seams:
  *
  *   - output channel:  config.onOutput(ch)  — browser: g60ConsoleWrite /
  *                       vt52Write; headless: output collector.
@@ -18,9 +18,8 @@
  *                       taken via poll() like every iopage device.
  *   - timers:          machine.io.setTimer/clearTimer.
  *
- * The browser iopage.js DL11 stays in place for now; this class is the
- * headless twin, unit-tested here and wired into the browser build once
- * the disk devices have moved over (regression net: e2e-teletype*).
+ * The browser machine runs this class as its DL11; it is unit-tested
+ * here and wired into the browser build (regression net: e2e-teletype*).
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests).
@@ -40,7 +39,7 @@
     // --- RCSR (Receive Control/Status) bits ---
     const DL_RCSR_DONE = 0x80;  // Receive done
     const DL_RCSR_IE = 0x40;    // Receive interrupt enable
-    // Emulated break-detected bit (see iopage.js — keeps DONE at bit 7 of
+    // Emulated break-detected bit (keeps DONE at bit 7 of
     // the low byte for byte-oriented guest drivers; break occupies 0x20).
     const DL_RCSR_BREAK = 0x20;
 
@@ -51,8 +50,7 @@
     // --- Line speed ---
     // The emulated DL11 runs at 9600 baud with 10 bits per character
     // (1 start + 8 data + 1 stop): one character occupies 10 / 9600 s
-    // ≈ 1.04 ms of line time. Kept in step with the legacy twin in
-    // src/iopage.js (same DL_BAUD / DL_CHAR_TIME_MS values).
+    // ≈ 1.04 ms of line time (DL_BAUD / DL_CHAR_TIME_MS).
     const DL_BAUD = 9600;
     const DL_CHAR_TIME_MS = (10 / DL_BAUD) * 1000;
 
@@ -62,7 +60,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word
-     * (1:1 copy of the iopage.js helper; kept local so the device is
+     * (1:1 implementation of the original helper, kept local so the device is
      * self-contained).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {

@@ -26,8 +26,8 @@
  * than any printed look-up table, so the punched pattern is always consistent
  * (e.g. '0' vs '8', DEL punches all seven tracks, SPACE punches its bit 6).
  *
- * Exposed as window.paperTape so it never collides with the existing
- * punch-buffer helpers in iopage.js (punchTapeAppend / punchBuffer).
+ * Exposed as window.paperTape so it never collides with the punch-buffer
+ * helpers (punchTapeAppend / punchBuffer).
  */
 (function () {
     'use strict';

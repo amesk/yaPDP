@@ -26,7 +26,7 @@
  *
  * In a plain browser the mounting half is a no-op; BundledFs keeps working.
  *
- * Must be loaded AFTER iopage.js (DataLoader) and fzstd.js, and BEFORE every
+ * Must be loaded AFTER src/dataloader.js (DataLoader) and fzstd.js, and BEFORE every
  * module that reads a manifest (media-registry.js, quickboot.js) runs.
  */
 "use strict";

@@ -2,7 +2,7 @@
  * yaPDP — Disk/Tape Image Drag & Drop Import
  *
  * Lets the user drop (or pick) disk/tape/paper-tape images directly onto
- * the page. Images are mounted into DataLoader (defined in iopage.js) so
+ * the page. Images are mounted into DataLoader so
  * fetchBlock() serves them from memory instead of over HTTP — this works
  * identically in the browser AND the Tauri desktop WebView.
  *
@@ -18,7 +18,7 @@
  *   automatically on the next launch, so they remain available offline
  *   without re-dropping.
  *
- * Must be loaded AFTER iopage.js (defines DataLoader) and fzstd.js.
+ * Must be loaded AFTER src/dataloader.js (defines DataLoader) and fzstd.js.
  */
 "use strict";
 

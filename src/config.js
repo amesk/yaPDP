@@ -77,8 +77,9 @@
  * pattern as Onboarding in onboarding.js). The pure helpers validate/load/
  * save/reset are DOM-free and unit-testable in Node.
  *
- * Must be loaded BEFORE iopage.js (which registers devices conditionally on
- * the config) and before pdp11-app.js (which builds the UI from the config).
+ * Must be loaded BEFORE the machine layer (which registers devices
+ * conditionally on the config) and before pdp11-app.js (which builds the UI
+ * from the config).
  */
 "use strict";
 
@@ -323,7 +324,7 @@ var Config = (function () {
     }
 
     // The in-memory config snapshot; initialized once at module load so that
-    // iopage.js can read it synchronously while registering devices.
+    // the machine layer can read it synchronously while registering devices.
     var current = load(getStorage());
 
     return {

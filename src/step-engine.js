@@ -104,7 +104,7 @@ var StepEngine = (function () {
         });
     }
 
-    // Console output sniffer: iopage.js feeds every console character through
+    // Console output sniffer: the machine feeds every console character through
     // window.__consoleOutputHook; we keep the tail so prompt-waiting steps can
     // detect "login:" etc. instead of guessing timings.
     var MAX_BUFFER = 4096;
@@ -309,7 +309,7 @@ var StepEngine = (function () {
     // ------------------------------------------------------------------
     // Install the console output hook
     // ------------------------------------------------------------------
-    // Capture console output for prompt-waiting steps (called by iopage.js).
+    // Capture console output for prompt-waiting steps (called by the machine).
     // In-page feature: install through the internal bridge; falls back to
     // the legacy window.__consoleOutputHook surface when no bridge exists.
     var bridge = (typeof window !== "undefined") ? window.__yapdpBridge : null;
