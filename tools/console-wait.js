@@ -3,7 +3,7 @@
  * yaPDP — Shared "wait until the console output is actually rendered" helpers
  * for the Puppeteer screenshot/video generators.
  *
- * The console-output hook (window.__consoleOutputHook, fed by iopage.js at
+ * The console-output hook (window.__consoleOutputHook, fed by the machine at
  * GENERATION time) reports characters as soon as the guest OS produces them,
  * which runs far ahead of the teletype's paced paper render. Waiting on that
  * hook alone makes captures cut mid-print.

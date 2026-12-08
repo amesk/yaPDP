@@ -1,14 +1,14 @@
 /*
  * devices/uda50.js — UDA50 MSCP disk controller as a core Device (no DOM).
  *
- * Refactor stage 3 (disks): the UDA50 closure of iopage.js (17772150,
+ * Refactor stage 3 (disks): the original UDA50 closure (17772150,
  * RA-series MSCP drives, RA81) moves onto the headless base 1:1.
  * Register behaviour (IP/SA, four-step init handshake), MSCP command/
  * response ring handling and interrupts are unchanged; the environment
  * seams are:
  *
  *   - memory access: host.busReadWord/busWriteWord (mapUnibus applied,
- *     exactly like iopage.js busReadWord/busWriteWord).
+ *     exactly like the original busReadWord/busWriteWord).
  *   - disk I/O:      machine.disk.io(controlBlock, op, position, address,
  *                    count, options) — the DiskService.
  *   - CPU glue:      machine.host.{trap, cpu} — Unibus timeout traps and
@@ -18,8 +18,8 @@
  *
  *   machine.mountDrive("ra0.dsk", { readBlock, writeBlock });
  *
- * The browser UDA50 stays in iopage.js until the whole disk layer has
- * moved over (regression net: e2e-osboot).
+ * The browser machine runs this class as its UDA50
+ * (regression net: e2e-osboot).
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
  * Node (used by tests and the headless machine).
@@ -112,7 +112,7 @@
             }
         }
 
-        // Memory access helpers — 1:1 with iopage.js busReadWord/busWriteWord
+        // Memory access helpers — 1:1 with the original busReadWord/busWriteWord
         // /busReadLong/busWriteLong (host versions already apply mapUnibus).
         _readWord(ba) {
             return this.machine && this.machine.host &&

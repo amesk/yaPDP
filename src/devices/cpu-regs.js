@@ -3,7 +3,7 @@
  *
  * Refactor stage 3b: the "Core CPU control registers" (17777770–76:
  * microbreak, PIR, stack limit, PSW) and the 11/70 size/system registers
- * (17777760–66) move out of iopage.js 1:1. Without these the boot ROM
+ * (17777760–66) move onto the headless base 1:1. Without these the boot ROM
  * cannot read the PSW through the I/O page (MFPI 177776) — the CPU would
  * take a Unibus-timeout trap into an empty vector and halt.
  *
@@ -22,7 +22,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper).
+     * copy of the original helper).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read
@@ -177,7 +177,7 @@
 
                 // --------------------------------------------------------
                 // 17777740–46 — 11/70 error address + cache control stubs
-                // (iopage.js returns fixed values, ignores writes)
+                // (fixed values are returned, writes are ignored)
                 // --------------------------------------------------------
                 case 0o17777740: // Low error address
                     if (this.cpuType !== 70) break;

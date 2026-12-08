@@ -2,12 +2,11 @@
  * lp11paper.js — the LP11 "paper copy": the plain-text job model and the
  * printable document built from it (the Print / Save .txt buttons).
  *
- * Why this file exists: the same logic used to live twice — once in the legacy
- * iopage.js closure and once in the devices/lp11.js Device copy — and the two
- * drifted apart. The Device copy (the one the browser actually runs) glued a
- * LITERAL two-character "\f" onto the line text, so exported jobs carried stray
- * markers and lost their page breaks entirely, while the legacy copy wrote a
- * real 0x0C sentinel. Both are replaced by this module; both callers delegate.
+ * Why this file exists: the same logic used to live twice — once in the
+ * printer closure and once in the devices/lp11.js Device copy — and the two
+ * drifted apart. The Device copy glued a LITERAL two-character "\f" onto
+ * the line text, so exported jobs carried stray markers and lost their page
+ * breaks entirely. This module is the single implementation both callers use.
  *
  * Model:
  *   state = { buffer, bufferRuns, line, col, lineRuns }
@@ -427,7 +426,7 @@
     // The replacement texts are assembled from a code point on purpose. Written
     // as literal entities they were rewritten into bare "&", "<" and ">" by an
     // editor on save, which silently turned this function into a no-op — the
-    // same defect the legacy iopage.js copy shipped with.
+    // same defect the old printer code shipped with.
     var AMP = String.fromCharCode(38);
     var ESCAPE_MAP = {
         38: AMP + "amp;",

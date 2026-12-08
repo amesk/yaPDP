@@ -1,7 +1,7 @@
 /*
  * devices/ptr11.js — PTR11 paper-tape reader + PTP11 punch as a Device.
  *
- * Refactor stage 3d: the PTR11/PTP11 closure of iopage.js (17777550-56,
+ * Refactor stage 3d: the original PTR11/PTP11 closure (17777550-56,
  * reader vector 0070, punch vector 0074, priority 4) moves onto the
  * headless base. The reader pulls bytes through the shared DiskService
  * (OP_BYTE) with a control block per mounted tape; the punch collects
@@ -46,7 +46,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper).
+     * copy of the original helper).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read

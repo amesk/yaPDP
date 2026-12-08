@@ -348,7 +348,7 @@
         // src/lp11paper.js). The LP11 instances enable it; the Model 33 ASR
         // console keeps its authentic overstrike blot, so it stays off by
         // default. The table lives in src/lp11paper.js, which every caller loads
-        // before a printer is built (iopage.js / devices/lp11.js require it).
+        // before a printer is built (devices/lp11.js and the console page require it).
         var composeGlyphs = (opts.composeGlyphs === true);
 
         /** composePair — the glyph built by striking `mark` over `base`. */
@@ -1816,8 +1816,8 @@
         };
     };
 
-    // The LP11 cell height, so a caller that builds the printer (devices/lp11.js,
-    // the legacy iopage.js closure) passes the same value the CSS uses.
+    // The LP11 cell height, so a caller that builds the printer
+    // (devices/lp11.js) passes the same value the CSS uses.
     window.G60Printer.LP11_CELL_HEIGHT = LP11_CELL_HEIGHT;
 
     // ================================================================

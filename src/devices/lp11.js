@@ -1,13 +1,13 @@
 /*
  * devices/lp11.js — LP11 line printer as a core Device (no DOM required).
  *
- * Refactor stage 3e: the LP11 closure of iopage.js (17777510, vector 0200,
+ * Refactor stage 3e: the original LP11 closure (17777510, vector 0200,
  * priority 4) moves onto the Device base 1:1. Register behaviour (LPCS/
  * LPDB with the DONE-throttling + sticky ERROR semantics) and the operator
  * keys (ON LINE, paper feed, top of form, tear) are here. The paper copy —
  * the text state machine and the printable document — lives in
- * src/lp11paper.js, shared with the legacy iopage.js closure so the two
- * printer paths cannot drift apart again. The animated G60 printer is an
+ * src/lp11paper.js, so every printer path shares one implementation
+ * and they cannot drift apart again. The animated G60 printer is an
  * optional UI seam created lazily when the browser provides G60Printer —
  * in headless Node the class simply never prints.
  *
@@ -25,9 +25,9 @@
         ? require("../core/device.js")
         : (global.yapdpCore || {});
 
-    // The paper copy (text model + printable document) is shared with the
-    // legacy iopage.js closure through src/lp11paper.js, so the two printer
-    // paths cannot drift apart again.
+    // The paper copy (text model + printable document) lives in
+    // src/lp11paper.js so every printer path shares one implementation
+    // and they cannot drift apart again.
     const Lp11Paper = (typeof module !== "undefined" && module.exports)
         ? require("../lp11paper.js")
         : global.Lp11Paper;
@@ -44,7 +44,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper).
+     * copy of the original helper).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read

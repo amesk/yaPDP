@@ -22,7 +22,7 @@
  * timer — the wizard watches the console output and types only once the
  * prompt appears (with a generous timeout fallback), so slow boots with lots
  * of output (2.11 BSD) still reach the login. The console output is captured
- * through window.__consoleOutputHook, which iopage.js feeds for every console
+ * through window.__consoleOutputHook, which the machine feeds for every console
  * character (both teletype and VT52 console).
  *
  * Console input goes through the same global queue the physical keyboard

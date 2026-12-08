@@ -481,7 +481,7 @@ async function mountTape(hostFile) {
 
     await page.evaluate((n, data) => {
         // Mount into DataLoader so PTR11 sees the tape as a local image:
-        // the end-of-tape check (iopage.js) only fires when
+        // the end-of-tape check only fires when
         // DataLoader.get(url) is defined, and without it COPY PC: would
         // read past the end forever and hang the guest.
         if (typeof DataLoader !== "undefined" && typeof DataLoader.mount === "function") {

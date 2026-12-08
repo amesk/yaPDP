@@ -4,8 +4,8 @@
  *
  * Serves the repository root over HTTP so the emulator works without
  * installing a web server or disabling browser file-access restrictions
- * (browsers block local file:// reads of disk/tape images). The DataLoader in
- * src/iopage.js fetches media slices with HTTP Range requests, so this server
+ * (browsers block local file:// reads of disk/tape images). The DataLoader
+ * fetches media slices with HTTP Range requests, so this server
  * implements byte-range responses (206 / 416) in addition to plain GET/HEAD.
  *
  * Usage: node tools/serve.js [--port 1170] [--dir <root>] [--index <file>]

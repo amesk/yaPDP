@@ -1013,7 +1013,7 @@
     //
     // SHARED with every other dialect (it lives on window.yapdpCore.terminals).
     // Each dialect has its own writer — vt52Write() for a VT52, vt100Write() for
-    // a VT100 — but the console routing in browser-machine.js/iopage.js calls
+    // a VT100 — but the console routing in browser-machine.js calls
     // the VT52 one for BOTH, because the two share the console page and unit.
     // With a private map the VT100 was registered where vt100Get() could find it
     // but vt52Write() could not, so the guest's output vanished silently

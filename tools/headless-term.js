@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * headless-term.js — RT-11 operator console bridge on the NEW headless
- * stack (no browser, no puppeteer, no iopage.js). Successor of the old
+ * stack (no browser, no puppeteer, no legacy monolith). Successor of the old
  * tools/rt11-term.js with full feature parity:
  *
  *   - boots a guest OS via bootHeadless() (default RT-11 v4.0 on rk1)

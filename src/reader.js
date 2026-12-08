@@ -40,7 +40,7 @@
  * into the machine: the reader is empty and a new tape can be loaded.
  *
  * Exposed as window.tapeReader, mirroring window.paperTape (punchtape.js).
- * The DL11 console input path (iopage.js) calls window.onConsoleInputDrained
+ * The DL11 console input path calls window.onConsoleInputDrained
  * when its typeahead empties; the reader listens for that signal in AUTO.
  */
 (function () {
@@ -355,7 +355,7 @@
     }
 
     /**
-     * onDrained() - Called by iopage.js whenever the console DL11 typeahead
+     * onDrained() - Called by the DL11 whenever the console typeahead
      * empties (the receiver accepted the previous byte). In AUTO this is the
      * signal that the machine is ready for the next tape byte.
      */

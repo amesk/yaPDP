@@ -3886,7 +3886,7 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
 
 /* Ready indicator — green LED: steady while the printer is ready/idle and
    blinking while a line is printing (the .busy class is toggled by the LP11
-   operator-panel ticker in src/iopage.js). */
+   operator-panel ticker). */
 .lp11-led {
     display: inline-block;
     width: 8px;

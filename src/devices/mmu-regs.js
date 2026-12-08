@@ -1,7 +1,7 @@
 /*
  * devices/mmu-regs.js — PDP-11 MMU registers as a Device (no DOM).
  *
- * Refactor stage 3f: the MMU register file of iopage.js moves onto the
+ * Refactor stage 3f: the MMU register file moves onto the
  * headless base — PDR/PAR (Page Descriptor/Address Registers) for the
  * kernel/super/user modes plus the 11/70 Unibus map. Without these the
  * I/O page answers NXM to MMU setup and any MMU-using guest (Unix V5,
@@ -10,7 +10,7 @@
  *
  * The register file itself lives on the CPU (CPU.mmuPDR/mmuPAR/
  * unibusMap, pdp11.js) — this device only shuttles I/O page accesses to
- * it, exactly like iopage.js:
+ * it, exactly like the original machine:
  *
  *   • PDR (16 entries per mode, word = flags + page length):
  *       - Kernel (0): 17772300–17772337
@@ -22,7 +22,7 @@
  *       - User   (3): 17777640–17777677
  *   • Unibus map (11/70 only): 17770200–17770277, 32 double words.
  *
- * Index calculation (same as iopage.js):
+ * Index calculation (unchanged):
  *   (((pa & 0o0600) >>> 3) ^ ((pa & 0o0100) >>> 2)) | ((pa >>> 1) & 0o17)
  *
  * UMD-ish: exports to window.yapdpCore in the browser, module.exports in
@@ -37,7 +37,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper).
+     * copy of the original helper).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read
@@ -80,7 +80,7 @@
             if (this.cpuType === 70) {
                 // 32 double words = 128 bytes (0o17770200–0o17770377).
                 // bus.register(addr, 64) installs 16 8-byte slots = 128 bytes,
-                // covering the whole map (same registration as iopage.js).
+                // covering the whole map (same registration as before).
                 // The access() range check must span the same 128 bytes.
                 this.bus.register(0o17770200, 64, this); // Unibus Map
             }
@@ -98,7 +98,7 @@
             // ------------------------------------------------------------
             // 17770200–17770377 — Unibus map (11/70 only): 32 double words
             // (128 bytes). Note: the range check must cover the FULL map —
-            // iopage.js has no range check here at all, so map regs 16–31
+            // The original machine has no range check here at all, so map regs 16–31
             // (17770300–17770377) accept writes there; BSD 2.11 writes its
             // DMA-buffer identity mapping (e.g. map[26]) through those
             // addresses, and a too-narrow check silently NXMs the write,

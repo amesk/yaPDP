@@ -1,7 +1,7 @@
 /*
  * devices/kw11.js — KW11-P line clock as a core Device (no DOM).
  *
- * Refactor stage 3c: the KW11-P closure of iopage.js (17777546, vector
+ * Refactor stage 3c: the original KW11-P closure (17777546, vector
  * 0100, priority 6, 50 Hz tick) as a DOM-free Device. The boot ROM waits
  * in WAIT for the clock tickle — without this device a headless machine
  * never wakes from WAIT.
@@ -29,7 +29,7 @@
 
     /**
      * insertData — merge a byte/word write into an existing word (local
-     * copy of the iopage.js helper).
+     * copy of the original helper).
      */
     function insertData(currentWord, physicalAddress, data, byteFlag) {
         if (data < 0) return currentWord; // read
