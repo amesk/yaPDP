@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previous one is still on the line replaces the waiting character instead of
   restarting the line — the last write wins — and DONE plus the transmit
   interrupt wait until both characters have gone out.
-  (`src/devices/dl11.js`, `src/iopage.js`, `tests/dl11-tx-timing.test.js`)
+  (`src/devices/dl11.js`, `tests/dl11-tx-timing.test.js`)
 
 - **Every DL11 line runs at 9600 baud — interrupts included.** A character
   occupies one 9600-baud character time (10 bits, ≈1.04 ms) in both directions,
@@ -77,12 +77,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operator console and every VT52/VT100 terminal run at the rate their cable
   would give and pasted input follows it. A WAITing guest wakes at the next line
   deadline rather than its fixed idle tick and keeps the rate through long
-  non-yielding instruction batches. The core stack and the legacy stack share
-  the timing, emulation pause freezes the pending line time and resume continues
-  it, and a restored snapshot re-arms whichever transmission or feed was still
-  in flight.
-  (`src/devices/dl11.js`, `src/iopage.js`, `src/core/deadline-queue.js`,
-  `src/pdp11.js`, `src/browser-machine.js`, `tools/headless-machine.js`,
+  non-yielding instruction batches. Emulation pause freezes the pending line
+  time and resume continues it, and a restored snapshot re-arms whichever
+  transmission or feed was still in flight.
+  (`src/devices/dl11.js`, `src/core/deadline-queue.js`, `src/pdp11.js`,
+  `src/browser-machine.js`, `tools/headless-machine.js`,
   `tests/dl11-tx-timing.test.js`)
 
 - **The original Tetris runs at its historical tempo.** The Pascal port now
@@ -123,11 +122,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   phantom hold, and that device's input unlocks after the RTI of the new frame
   instead of staying blocked. An EMT/TRAP/BPT/IOT, trace or MMU trap inside a
   handler releases nothing when it returns, an RTI/RTT that cannot read its
-  frame keeps it open,
-  and the legacy stack behaves the same. The frame book is capped, evicting the
+  frame keeps it open. The frame book is capped, evicting the
   oldest records of any marker, so a guest that abandons hardware frames cannot
   grow it for the rest of the session.
-  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`, `src/iopage.js`,
+  (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`,
   `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The
@@ -194,6 +192,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paper in a saved state carry, so a listing keeps its column alignment.
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
+
+### Removed
+
+- **The legacy emulation stack is gone; the core machine layer is the only one
+  left.** `src/iopage.js` — the single-file machine of some 5600 lines — is
+  deleted, and with it the `?core=0` URL parameter: `pdp11.html` no longer
+  branches on `window.__coreMode` and always loads the core stack (`src/core/`,
+  `src/devices/`, `src/browser-machine.js`), the one the emulator already booted
+  by default. An old `?core=0` link now boots the core machine instead of
+  choosing a stack, and the documentation (ROADMAP item "Retire the legacy stack
+  (?core=0)" closed) names a single machine layer.
+  (`src/iopage.js`, `pdp11.html`, `docs/ARCHITECTURE.md`, `docs/machine-layer.md`,
+  `docs/ROADMAP.md`, `docs/known-issues.md`, `README.md`)
+
+- **One Node harness and one boot-test lane.** `tools/headless-boot.js` and
+  `tools/legacy-tape-boot.js` are removed — headless work goes through
+  `tools/headless-machine.js` only — and the stack-parity gate `e2e:os:legacy`
+  leaves `tools/validate.js` and `package.json` together with the `--legacy` /
+  `E2E_LEGACY` mode of `tests/e2e-osboot.js`. The tests that used to pin the
+  legacy stack (DL11 transmit and receive, LP11, interrupt cycle, data loader,
+  boot preset, disk path, disk store, static parity guards) run against the core
+  stack, and `tests/e2e-diskstore.js` verifies the IndexedDB write-back on it.
+  (`tools/headless-boot.js`, `tools/legacy-tape-boot.js`, `tools/validate.js`,
+  `package.json`, `tests/e2e-osboot.js`, `tests/e2e-diskstore.js`)
 
 ## [0.4.0] - 2026-10-30
 
