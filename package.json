@@ -52,7 +52,6 @@
     "e2e:startup-cls": "wireit",
     "e2e:poweron": "wireit",
     "e2e:os": "wireit",
-    "e2e:os:legacy": "wireit",
     "e2e:teletype": "wireit",
     "e2e:teletype-tape": "wireit",
     "e2e:bsd": "wireit",
@@ -223,21 +222,6 @@
         "css/**",
         "*.html",
         "states/**",
-        "package.json"
-      ]
-    },
-    "e2e:os:legacy": {
-      "command": "node tools/validate.js e2e:os:legacy",
-      "dependencies": [
-        "test"
-      ],
-      "files": [
-        "src/**",
-        "tests/e2e-osboot.js",
-        "tools/**",
-        "css/**",
-        "*.html",
-        "media/**",
         "package.json"
       ]
     },

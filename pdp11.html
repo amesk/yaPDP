@@ -2270,9 +2270,8 @@ Hello world
   <script src='src/pdp11-panel.js'></script>
   <script src='src/vt52zoom.js'></script>
   <script src='src/g60printer.js'></script>
-  <!-- The LP11 paper copy (text model + printable document), shared by the
-       devices/lp11.js Device and the legacy iopage.js closure. Must load
-       before either of them. -->
+  <!-- The LP11 paper copy (text model + printable document), used by the
+       devices/lp11.js Device. Must load before it. -->
   <script src='src/lp11paper.js'></script>
   <script src='src/config.js'></script>
   <script src="assets/vendor/fzstd.js"></script>
@@ -2299,38 +2298,27 @@ Hello world
   <script src='src/state-envelope.js'></script>
   <script src='src/media-progress.js'></script>
   <script src='src/diskstore.js'></script>
-  <!-- Shared device-deadline queue: needed by both machine layers (the core
-       browser adapter and legacy iopage.js drain it from the CPU loop). -->
+  <!-- Shared device-deadline queue: drained from the core CPU loop. -->
   <script src='src/core/deadline-queue.js'></script>
-  <script>
-    // The refactored machine layer (core classes + devices) is the DEFAULT.
-    // The legacy monolithic iopage.js remains available for comparison /
-    // rollback via ?core=0 (it registers its own copies of every device).
-    // Both modes expose the same global `iopage` contract, so the rest of
-    // the UI is unchanged.
-    window.__coreMode = !/[?&]core=0/.test(location.search);
-    if (window.__coreMode) {
-      document.write("<script src='src/core/bus.js'><\/script>");
-      document.write("<script src='src/core/device.js'><\/script>");
-      document.write("<script src='src/core/io.js'><\/script>");
-      document.write("<script src='src/devices/disk-service.js'><\/script>");
-      document.write("<script src='src/core/machine.js'><\/script>");
-      document.write("<script src='src/devices/dl11.js'><\/script>");
-      document.write("<script src='src/devices/kw11.js'><\/script>");
-      document.write("<script src='src/devices/cpu-regs.js'><\/script>");
-      document.write("<script src='src/devices/mmu-regs.js'><\/script>");
-      document.write("<script src='src/devices/rk11.js'><\/script>");
-      document.write("<script src='src/devices/rl11.js'><\/script>");
-      document.write("<script src='src/devices/rp11.js'><\/script>");
-      document.write("<script src='src/devices/tm11.js'><\/script>");
-      document.write("<script src='src/devices/uda50.js'><\/script>");
-      document.write("<script src='src/devices/ptr11.js'><\/script>");
-      document.write("<script src='src/devices/lp11.js'><\/script>");
-      document.write("<script src='src/browser-machine.js'><\/script>");
-    } else {
-      document.write("<script src='src/iopage.js'><\/script>");
-    }
-  </script>
+  <!-- The machine layer: core base classes + one module per device, assembled
+       by the browser adapter. This is the only machine stack. -->
+  <script src='src/core/bus.js'></script>
+  <script src='src/core/device.js'></script>
+  <script src='src/core/io.js'></script>
+  <script src='src/devices/disk-service.js'></script>
+  <script src='src/core/machine.js'></script>
+  <script src='src/devices/dl11.js'></script>
+  <script src='src/devices/kw11.js'></script>
+  <script src='src/devices/cpu-regs.js'></script>
+  <script src='src/devices/mmu-regs.js'></script>
+  <script src='src/devices/rk11.js'></script>
+  <script src='src/devices/rl11.js'></script>
+  <script src='src/devices/rp11.js'></script>
+  <script src='src/devices/tm11.js'></script>
+  <script src='src/devices/uda50.js'></script>
+  <script src='src/devices/ptr11.js'></script>
+  <script src='src/devices/lp11.js'></script>
+  <script src='src/browser-machine.js'></script>
   <!-- The Boot ROM's "booted device" mailbox: a one-register I/O device the
        ROM writes so a manual "BOOT <dev>" can be remembered for 'last'. Loads
        after the machine layer (needs iopage.register). -->
