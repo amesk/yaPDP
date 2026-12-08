@@ -10,11 +10,11 @@
 
 ## The Strategy: Educational Gamification & Public Accessibility
 
-Most historic computer emulators require dense technical knowledge just to boot up. **yaPDP breaks this barrier.** Our mission is public engagement with the history of technology. 
+Most historic computer emulators require dense technical knowledge just to boot up. **yaPDP breaks this barrier.** Our mission is public engagement with the history of technology.
 
 Even if a visitor has never heard of a PDP-11, the project's gamified environment invites them to interact, flick switches, and watch historical software come alive. We bridge the gap between generations, revealing how early operating systems (like Unix V5) and programming languages (like C) established foundations that still impact modern smartphones, cloud servers, and consumer software.
 
-*   **100% Free & Open (MIT):** Free tools for universities, history of science courses, and digital museums worldwide.
+* **100% Free & Open (MIT):** Free tools for universities, history of science courses, and digital museums worldwide.
 
 ---
 
@@ -115,6 +115,7 @@ For build instructions and toolchain configuration, see [`docs/BUILDING.md`](doc
 4. Run standard UNIX commands (`ls`, `ps -aux`, `df`) or compile C programs with `cc`.
 
 ### Manual & Feature Walkthroughs
+
 * **User Manual:** Step-by-step user guide with DEC-styled layout and live screenshots: [`manual.html`](https://amesk.github.io/yaPDP/manual.html).
 * **Feature Deep-Dive:** Walkthrough of hardware pages, panel tricks, and peripheral controls: [`docs/FEATURES.md`](docs/FEATURES.md).
 * **Historical Fidelity & Limitations:** What yaPDP reproduces accurately and where to be cautious: [`docs/manual/fidelity.md`](docs/manual/fidelity.md).
@@ -134,7 +135,7 @@ For build instructions and toolchain configuration, see [`docs/BUILDING.md`](doc
 Building **yaPDP** involved implementing low-level computer architecture and real-time hardware emulation in JavaScript:
 
 * **CPU Core (`src/pdp11.js`):** Cycle-accurate 16-bit PDP-11 CPU instruction decoder, registers, and trap logic.
-* **Memory & Memory-Mapped I/O (`src/iopage.js`):** Interconnects CPU execution with virtual hardware peripheral registers.
+* **Memory & Memory-Mapped I/O (`src/core/bus.js`, `src/devices/`):** Interconnects CPU execution with virtual hardware peripheral registers through the core bus and one card per device.
 * **Application & State Glue (`src/pdp11-app.js`, `src/config.js`):** Connects the emulation engine to browser DOM elements, sound players, and state synchronization.
 * **Bootstrap Loader & OS Wizard (`src/bootcode.js`, `src/osboot.js`, `src/quickboot.js`):** Bootloader injection logic and prompt-aware automated OS startup scripts.
 * **Automation & Video Pipeline:** Automated screenshot generation via `tools/screenshots-manual.js` and headless promo video assembly via `tools/record-video.js` / `tools/assemble-video.js`. The assembled clips are published to the project's YouTube playlist in one command (`npm run youtube:publish`) — setup and quota rules in [`docs/YOUTUBE.md`](docs/YOUTUBE.md).
