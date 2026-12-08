@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * headless-machine.js — boot a guest OS on the NEW headless stack
- * (refactor stages 0-3), WITHOUT iopage.js.
+ * (refactor stages 0-3), WITHOUT the browser adapter.
  *
  * The machine is assembled from the core base classes + devices:
  *
@@ -13,7 +13,7 @@
  *          └─ mountDrive("rk0.dsk", { readBlock, writeBlock }) — FILE provider
  *
  * The real CPU (src/pdp11.js) is loaded into a VM sandbox exactly like
- * headless-boot.js, but instead of iopage.js the sandbox gets a thin
+ * headless-boot.js, but instead of the browser adapter the sandbox gets a thin
  * `iopage` ADAPTER delegating to our Bus:
  *
  *   sandbox.iopage = {
@@ -23,7 +23,7 @@
  *
  * The CPU loop (pdp11Processor) calls iopage.processPendingCallbacks()
  * and iopage.poll() every instruction batch, so disk completions and
- * device interrupts run in CPU context — same contract as iopage.js.
+ * device interrupts run in CPU context — same contract as the browser adapter.
  *
  * CLI usage:  node tools/headless-machine.js [image.zst] [url-name] [boot-cmd] [prompt]
  * Programmatic: const { bootHeadless } = require("./headless-machine.js");
@@ -128,7 +128,7 @@ function bytes(s) { return Array.from(s).map((c) => c.charCodeAt(0)); }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 /**
- * mapUnibus — 1:1 copy of the iopage.js helper. The CPU object is passed
+ * mapUnibus — 1:1 copy of the original helper. The CPU object is passed
  * in (const declarations in a vm context are not sandbox properties, so
  * sb.CPU would be undefined).
  */
@@ -153,6 +153,11 @@ function mapUnibus(CPU, ba) {
  *   urlName   logical disk url, default rk0.dsk (RK11 drive 0)
  *   bootCmd   command typed at the bootloader prompt, default "BOOT RK0\r"
  *   waitFor   prompt marker regexp, default "."
+ *   preset    true = a device-specific PROM (bootDevice 'last') boots its
+ *             medium on its own: no '@' prompt and no typed command, so the
+ *             readiness marker is waited for directly.
+ *   onSandbox (sb) => void — a caller may preset sandbox globals (Config /
+ *             LastBoot / OSBoot for bootDevice 'last') before the machine runs.
  *   steps     [{send, waitFor}] multi-step boot: send each line after the
  *             bootloader prompt and wait for its marker in the output
  *             produced after the send (Unix V5, RSTS, ...)
@@ -188,7 +193,7 @@ async function bootHeadless(opts = {}) {
 
   const sb = buildSandbox();
 
-  // CPU + panel + bootcode + FPU (everything except iopage.js).
+  // CPU + panel + bootcode + FPU (everything except the browser adapter).
   load(sb, "assets/vendor/fzstd.js");
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/bootcode.js");
@@ -201,7 +206,7 @@ async function bootHeadless(opts = {}) {
   const pendingCallbacks = [];
   // One monotonic clock for the queue and io.now(): performance.now() in
   // Node with a Date.now() fallback. The same source is forwarded into the
-  // sandbox above, so legacy iopage.js reads it too.
+  // sandbox above, so the adapter reads it too.
   const monotonicNow = () => (typeof performance !== "undefined" &&
     typeof performance.now === "function") ? performance.now() : Date.now();
   // Shared device-deadline queue (refactor step 1). Devices keep their host
@@ -374,7 +379,7 @@ async function bootHeadless(opts = {}) {
 
   // --- UDA50 RA drives (ra0-ra2): LAZY decompress on first read, so
   // non-RA boots (RT-11, V5, BSD-from-rp) never pay for the ~170MB of
-  // RA images. Matches iopage.js fetch-on-demand behaviour. ---
+  // RA images. Matches the original fetch-on-demand behaviour. ---
   for (const ra of [0, 1, 2]) {
     const raUrl = `ra${ra}.dsk`;
     let raRaw = null;
@@ -476,6 +481,10 @@ async function bootHeadless(opts = {}) {
   // to the bus). Without it the ROM's I/O write would trap.
   load(sb, "src/boot-mailbox.js");
 
+  // A caller may preset sandbox globals before the machine starts — e.g. the
+  // Config/LastBoot/OSBoot the emulated Boot ROM reads for bootDevice 'last'.
+  if (typeof opts.onSandbox === "function") opts.onSandbox(sb);
+
   // --- Start: load bootcode, PC=BOOTBASE, run (pdp11.js boot()) ---
   const t0 = Date.now();
   let bootPromptMs = -1;
@@ -483,21 +492,27 @@ async function bootHeadless(opts = {}) {
   sb.boot();
   let lastTick = 0;
 
-  while (out.indexOf("@") === -1) {
-    if (Date.now() - t0 > timeoutMs) throw new Error("timeout waiting for bootloader prompt\n" + out);
-    // Optional diagnostics: sample the CPU while waiting.
-    const tickInterval = opts.debugTickInterval || 500;
-    if (typeof opts.debugTick === "function" && Date.now() - lastTick > tickInterval) {
-      lastTick = Date.now();
-      const pc = vm.runInContext("CPU.registerVal[7].toString(8)", sb);
-      const rs = vm.runInContext("CPU.runState", sb);
-      opts.debugTick({ out, pc, runState: rs, evalIn: (c) => vm.runInContext(c, sb) });
+  if (opts.preset) {
+    // A device-specific PROM boots the preset medium on its own: there is
+    // no '@' prompt and nothing is typed, so readiness is waited for now.
+    bootPromptMs = Date.now() - t0;
+  } else {
+    while (out.indexOf("@") === -1) {
+      if (Date.now() - t0 > timeoutMs) throw new Error("timeout waiting for bootloader prompt\n" + out);
+      // Optional diagnostics: sample the CPU while waiting.
+      const tickInterval = opts.debugTickInterval || 500;
+      if (typeof opts.debugTick === "function" && Date.now() - lastTick > tickInterval) {
+        lastTick = Date.now();
+        const pc = vm.runInContext("CPU.registerVal[7].toString(8)", sb);
+        const rs = vm.runInContext("CPU.runState", sb);
+        opts.debugTick({ out, pc, runState: rs, evalIn: (c) => vm.runInContext(c, sb) });
+      }
+      await sleep(50);
     }
-    await sleep(50);
+    bootPromptMs = Date.now() - t0;
   }
-  bootPromptMs = Date.now() - t0;
 
-  if (opts.steps && opts.steps.length) {
+  if (!opts.preset && opts.steps && opts.steps.length) {
     // Multi-step boot (Unix V5, RSTS, ...): send each line and wait for its
     // marker to appear in the output produced AFTER the send — so a marker
     // already present in the boot output (e.g. the bootloader's "@") does
@@ -527,7 +542,7 @@ async function bootHeadless(opts = {}) {
       }
     }
   } else {
-    sb.window.dlReceiveQueue(0, bytes(bootCmd));
+    if (!opts.preset) sb.window.dlReceiveQueue(0, bytes(bootCmd));
 
     // Readiness: either a quiet period (stableMs set — wait until the
     // console has not grown for stableMs, marker-free; used to explore an
@@ -574,6 +589,9 @@ async function bootHeadless(opts = {}) {
     out, stats: { bootPromptMs, readyMs }, getOut: () => out,
     evalIn: (code) => vm.runInContext(code, sb),
     machine,
+    // The CPU VM context — tests that preset Boot ROM globals after a boot
+    // (a manual BOOT replayed by 'last') assign them here.
+    sandbox: sb,
     // The (possibly written-back) boot image — pass to a later
     // bootHeadless({ imageBytes }) to continue from guest writes.
     imageBytes: raw,

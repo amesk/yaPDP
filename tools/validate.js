@@ -61,7 +61,6 @@ const SUITES = [
     ["e2e:startup-cls",        ["tests/e2e-startup-cls.js"]],
     ["e2e:poweron",            ["tests/e2e-poweron-no-boot.js"]],
     ["e2e:os",                 ["tests/e2e-osboot.js"]],
-    ["e2e:os:legacy",          ["tests/e2e-osboot.js", "--legacy"]],
     ["e2e:teletype",           ["tests/e2e-teletype.js"]],
     ["e2e:teletype-tape",      ["tests/e2e-teletype-tape.js"]],
     ["e2e:bsd",                ["tests/e2e-bsd-boot.js"]],
