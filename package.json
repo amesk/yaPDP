@@ -92,7 +92,7 @@
     "kokoro-js": "^1.2.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
-    "puppeteer-core": "^25.18.1",
+    "puppeteer-core": "^26.0.0",
     "puppeteer-stream": "^3.0.23",
     "sharp": "^0.35.6",
     "wireit": "^0.15.0"
