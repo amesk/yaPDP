@@ -17,9 +17,10 @@
  *     desync the light pen from the mouse.
  *
  * The helper globals the device relies on (insertData, requestInterrupt) are
- * extracted verbatim from src/iopage.js so the test never drifts from the
- * production code. DOM/timers are stubbed — the renderer only touches them
- * when a DPC write starts the processor loop, which never actually runs here.
+ * extracted verbatim from src/browser-machine.js — the core stack's provider
+ * of those globals — so the test never drifts from the production code.
+ * DOM/timers are stubbed — the renderer only touches them when a DPC write
+ * starts the processor loop, which never actually runs here.
  *
  * Run with:  node tests/vt11.test.js
  * Exit code 0 = all tests passed, non-zero = failure.
@@ -32,7 +33,7 @@ const vm = require("vm");
 const assert = require("assert");
 
 const VT11_SOURCE = path.join(__dirname, "..", "src", "vt11.js");
-const IOPAGE_SOURCE = path.join(__dirname, "..", "src", "iopage.js");
+const MACHINE_SOURCE = path.join(__dirname, "..", "src", "browser-machine.js");
 
 // VT11 register block base (17772000).
 const VT11_BASE = 0o17772000;
@@ -143,14 +144,18 @@ function makePauseControl(initiallyPaused) {
 
 function loadVT11(opts) {
     const src = fs.readFileSync(VT11_SOURCE, "utf8");
-    const iopageSrc = fs.readFileSync(IOPAGE_SOURCE, "utf8");
-    const insertData = extractBlock(iopageSrc, "function insertData", "");
-    const requestInterrupt = extractBlock(iopageSrc, "function requestInterrupt", "");
+    const machineSrc = fs.readFileSync(MACHINE_SOURCE, "utf8");
+    const insertData = extractBlock(machineSrc, "function insertData", "");
+    const requestInterrupt = extractBlock(machineSrc, "window.requestInterrupt = function", "");
 
     const registrations = [];
     const container = makeEl(opts.trackContexts);
 
     const sandbox = {};
+    // browser-machine.js installs the helpers on window; bind window to the
+    // sandbox itself so `window.requestInterrupt = ...` creates the global
+    // the device calls.
+    sandbox.window = sandbox;
     sandbox.CPU = { interruptRequested: 0, runState: 0 };
     sandbox.STATE_WAIT = 3;
     sandbox.STATE_RUN = 1;

@@ -19,8 +19,7 @@
  *      address 0o17770350; a too-narrow check NXMs the write and DMA
  *      lands at 0+offset → "unix not found").
  *   2. UDA50 MSCP controller port (ra0-ra2) — autoconfig must report
- *      "ra 0 csr 172150 vector 154 vectorset attached" exactly like
- *      iopage.js.
+ *      "ra 0 csr 172150 vector 154 vectorset attached".
  *
  * Success = the kernel boots, autoconfigures rk/xp/ra, init runs the
  * standard startup and the console reaches "login:".

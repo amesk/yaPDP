@@ -4,7 +4,7 @@
  *
  * Loads the real production module (src/config.js) in an isolated VM context
  * and exercises its DOM-free helpers: validate() normalization, load()/save()
- * round-trip, reset() and the in-memory snapshot used by iopage.js.
+ * round-trip, reset() and the in-memory snapshot used by the machine layer.
  *
  * The config covers the CONFIG page settings:
  *   consoleType (teletype/vt52), userTerminals (0-2), printer (bool),
@@ -322,7 +322,7 @@ function run() {
             "after reset, load yields defaults");
     }
 
-    // ---- in-memory snapshot (used by iopage.js at load time) -------
+    // ---- in-memory snapshot (used by the machine at load time) -------
     {
         // In a fresh sandbox with no window/localStorage, get() must equal
         // DEFAULTS and the snapshot object must be stable across calls.

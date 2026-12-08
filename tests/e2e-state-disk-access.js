@@ -121,8 +121,6 @@ async function openPage(browser, errors, search) {
                     search: location.search,
                     hasDataLoader: typeof DataLoader !== "undefined",
                     hasIopage: typeof iopage !== "undefined",
-                    coreMode: typeof window.__coreMode !== "undefined"
-                        ? window.__coreMode : "unknown",
                     runState: typeof CPU !== "undefined" ? CPU.runState : "no-cpu",
                     pc: typeof CPU !== "undefined" ? CPU.registerVal[7] : -1,
                     dlKeys: typeof DataLoader !== "undefined"
@@ -186,8 +184,6 @@ async function openPage(browser, errors, search) {
                     search: location.search,
                     hasDataLoader: typeof DataLoader !== "undefined",
                     hasIopage: typeof iopage !== "undefined",
-                    coreMode: typeof window.__coreMode !== "undefined"
-                        ? window.__coreMode : "unknown",
                     runState: typeof CPU !== "undefined" ? CPU.runState : "no-cpu",
                     pc: typeof CPU !== "undefined" ? CPU.registerVal[7] : -1,
                     dlKeys: typeof DataLoader !== "undefined"

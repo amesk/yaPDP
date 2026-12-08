@@ -2,7 +2,7 @@
 /**
  * Headless-machine tests — the NEW headless stack (refactor stages 0-3).
  *
- * Boots RT-11 v4.0 in pure Node WITHOUT iopage.js: the machine is
+ * Boots RT-11 v4.0 in pure Node WITHOUT the browser adapter: the machine is
  * assembled from the core base classes and devices (Machine, Bus,
  * ConsoleDL11, Rk11, CpuRegs, Kw11, DiskService with a FILE provider),
  * and the real pdp11.js CPU is wired to the bus through the thin sandbox
@@ -35,7 +35,7 @@ async function run() {
     stats.readyMs + "ms, bootloader @" + stats.bootPromptMs + "ms)");
 
   // ---- Test 2: the bus/devices are the refactored classes -----------
-  // The machine runs without iopage.js: prove the sandbox iopage is our
+  // The machine runs without the browser adapter: prove the sandbox iopage is our
   // adapter and the devices are the core classes (via the returned
   // machine handle).
   const { machine } = await bootHeadless();
@@ -46,7 +46,7 @@ async function run() {
   assert.ok(machine.findDevice("kw11"), "Kw11 present");
   assert.ok(machine.disk.hasDrive("rk0.dsk"), "file provider mounted");
   // The sandbox iopage must be the adapter (has access/poll/reset but is
-  // NOT the real iopage.js — no deviceAccess of its own).
+  // NOT the real browser adapter — no deviceAccess of its own).
   const adapterPoll = evalIn("typeof iopage.poll === 'function'");
   assert.strictEqual(adapterPoll, true, "sandbox iopage is the adapter");
   halt();

@@ -32,7 +32,7 @@ async function run() {
 
   // ---- Test 1: MTS defaults (unit selected, write-locked, ready) ----
   // Before the first tape command the per-drive control block does not
-  // exist yet, so the dynamic BOT bit is not asserted (same as iopage.js).
+  // exist yet, so the dynamic BOT bit is not asserted.
   // MTS_SEL|MTS_WRL|MTS_RDY = 0x40|0x04|0x01 = 0x45 = 0o105
   const mts0 = rd(MTS_BASE);
   assert.strictEqual(mts0, 0o105,

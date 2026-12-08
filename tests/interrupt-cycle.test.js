@@ -20,13 +20,12 @@
  *     above zero, so after the handlers return the bytes are read in the
  *     exact order they were sent (no swap, no loss).
  *
- * The nested-frame scenario runs twice: on the core Machine/Bus stack and on
- * the legacy iopage.js stack, because both derive the depth from the one
- * trap()/RTI pair in pdp11.js and must stay in sync.
+ * Every scenario runs on the core Machine/Bus stack: the depth is derived
+ * from the one trap()/RTI pair in pdp11.js, which the core devices observe.
  *
  * The frame stack itself is checked too: CPU.trapFrames must stay a balanced
- * LIFO (IRQ → EMT inside the handler → IRQ → three returns) on both stacks,
- * and a guest that throws its EMT frame away (SP reset, no RTI) must leave
+ * LIFO (IRQ → EMT inside the handler → IRQ → three returns), and a guest
+ * that throws its EMT frame away (SP reset, no RTI) must leave
  * only an abandoned marker 0 that owns no level and cannot hold a later live
  * ISR.
  *
@@ -85,7 +84,6 @@ const EMT_VECTOR = 0o30;
 const EMT_ISR = 0o3100;   // EMT handler: INC R4; RTI
 // Extra pieces for the frame-stack (LIFO) and abandoned-frame scenarios.
 const PIR_VECTOR = 0o240; // CPU PIR interrupt vector
-const PIR_ISR = 0o3200;   // PIR handler: INC R5; RTI
 const GUEST = 0o2100;     // guest code: EMT; JMP @#BG (abandoned-frame test)
 
 // ----------------------------------------------------------------------
@@ -341,89 +339,6 @@ async function synchronousTrapInsideIsrCore() {
 }
 
 /**
- * synchronousTrapInsideIsrLegacy — the same nested-frame contract on the
- * iopage.js stack (the rollback path), driven through the real legacy
- * iopage poll() and its own console DL11 closure.
- */
-async function synchronousTrapInsideIsrLegacy() {
-  const sb = makeSandbox();
-  load(sb, "src/core/deadline-queue.js");
-  load(sb, "src/pdp11-panel.js");
-  load(sb, "src/pdp11.js");
-  load(sb, "src/iopage.js");
-  const CPU = vm.runInContext("CPU", sb);
-  const iopage = vm.runInContext("iopage", sb);
-
-  primeKernel(sb, CPU);
-  CPU.registerVal[2] = CON_BUF;
-
-  // Background: WAIT; BR .-2
-  word(CPU, BG, 0o000001);
-  word(CPU, BG + 2, 0o000776);
-  // Console ISR: MOV @#177562,R0 ; EMT ; MOV R0,(R2)+ ; RTI
-  word(CPU, CON_ISR, 0o013700);
-  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
-  word(CPU, CON_ISR + 4, 0o104000);   // EMT 0 → synchronous trap, vector 30
-  word(CPU, CON_ISR + 6, 0o010022);   // MOV R0, (R2)+
-  word(CPU, CON_ISR + 8, 0o000002);   // RTI
-  // EMT handler: INC R4 ; RTI
-  word(CPU, EMT_ISR, 0o005204);       // INC R4
-  word(CPU, EMT_ISR + 2, 0o000002);   // RTI
-  word(CPU, EMT_VECTOR, EMT_ISR);
-  word(CPU, EMT_VECTOR + 2, 0);
-  word(CPU, CON_VECTOR, CON_ISR);     // the legacy console DL11 vector
-  word(CPU, CON_VECTOR + 2, 0);
-
-  // Enable receive interrupts, then queue 'A' and 'H' through the bridge.
-  iopage.access(CON_RCSR, DL_RCSR_IE, false);
-  sb.window.__yapdpBridge.dlReceiveQueue(0, [0x41, 0x48]);
-  assert.ok(CPU.interruptRequested !== 0,
-    "legacy EMT: the console receive raised the CPU interrupt request");
-
-  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
-  const step = makeStepper(sb);
-  const rcsr = () => iopage.access(CON_RCSR, -1, false);
-
-  assert.strictEqual(depth(), 0, "legacy EMT: depth starts at 0");
-  assert.strictEqual(step(), 1,
-    "legacy EMT: the hardware IRQ frame raises the depth to 1");
-  assert.strictEqual(rcsr() & DL_RCSR_DONE, 0,
-    "legacy EMT: the ISR read RBUF and cleared DONE");
-
-  assert.strictEqual(step(), 1,
-    "legacy EMT: the EMT frame belongs to no interrupt, the ISR level stays 1");
-  assert.strictEqual(step(), 1,
-    "legacy EMT: the EMT handler runs inside the still-open hardware ISR");
-  assert.strictEqual(step(), 1,
-    "legacy EMT: RTI from the EMT handler must NOT release the ISR's level");
-  assert.strictEqual(vm.runInContext("CPU.registerVal[4]", sb), 1,
-    "legacy EMT: the EMT handler really ran (INC R4)");
-
-  // The hardware ISR is live, so the paced feed must keep holding 'H'. The
-  // legacy device paces on real milliseconds: give the deadline time to fall
-  // due, then drain the queue the CPU loop drains.
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  iopage.processPendingTimers();
-  assert.strictEqual(rcsr() & DL_RCSR_DONE, 0,
-    "legacy EMT: no byte is handed over while the outer ISR is still running");
-
-  assert.strictEqual(step(), 1, "legacy EMT: the outer ISR stores its byte");
-  assert.strictEqual(CPU.memory[CON_BUF >>> 1], 0x41,
-    "legacy EMT: the console ISR stored the byte it read");
-  assert.strictEqual(step(), 0,
-    "legacy EMT: RTI from the outer ISR drops the depth to 0");
-  assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
-    "legacy EMT: the outer RTI returned to the background program");
-
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  iopage.processPendingTimers();
-  assert.ok(rcsr() & DL_RCSR_DONE,
-    "legacy EMT: 'H' is delivered once the depth is back to 0");
-  assert.strictEqual(iopage.access(CON_RCSR + 2, -1, false), 0x48,
-    "legacy EMT: the delivered byte is 'H'");
-}
-
-/**
  * trapFrameLifoCore — the frame stack stays a balanced LIFO across a hardware
  * IRQ, a SYNCHRONOUS EMT taken inside that handler and a second hardware IRQ
  * taken by the EMT handler's WAIT, then three returns in reverse order.
@@ -547,103 +462,6 @@ async function trapFrameLifoCore() {
     "LIFO core: the EMT handler ran once (INC R4)");
   assert.strictEqual(CPU.memory[CON_BUF >>> 1], 0x41, "LIFO core: console stored 'A'");
   assert.strictEqual(CPU.memory[TTY_BUF >>> 1], 0x42, "LIFO core: nested ISR stored 'B'");
-}
-
-/**
- * trapFrameLifoLegacy — the same LIFO contract on the rollback iopage.js
- * stack. That stack carries only the console DL11, so the second hardware
- * interrupt comes from the CPU PIR line: iopage.poll() hands it to trap()
- * through the same interruptFramePending path a device IRQ uses.
- *
- * Console ISR: MOV @#177562,R0 ; EMT ; MOV R0,(R2)+ ; RTI
- * EMT handler: WAIT ; INC R4 ; RTI
- * PIR handler: INC R5 ; RTI
- */
-async function trapFrameLifoLegacy() {
-  const sb = makeSandbox();
-  load(sb, "src/core/deadline-queue.js");
-  load(sb, "src/pdp11-panel.js");
-  load(sb, "src/pdp11.js");
-  load(sb, "src/iopage.js");
-  const CPU = vm.runInContext("CPU", sb);
-  const iopage = vm.runInContext("iopage", sb);
-
-  primeKernel(sb, CPU);
-  CPU.registerVal[2] = CON_BUF;
-
-  // Background: WAIT; BR .-2
-  word(CPU, BG, 0o000001);
-  word(CPU, BG + 2, 0o000776);
-  // Console ISR: MOV @#177562,R0 ; EMT ; MOV R0,(R2)+ ; RTI
-  word(CPU, CON_ISR, 0o013700);
-  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
-  word(CPU, CON_ISR + 4, 0o104000);
-  word(CPU, CON_ISR + 6, 0o010022);
-  word(CPU, CON_ISR + 8, 0o000002);
-  // EMT handler: WAIT (takes the PIR interrupt) ; INC R4 ; RTI
-  word(CPU, EMT_ISR, 0o000001);
-  word(CPU, EMT_ISR + 2, 0o005204);
-  word(CPU, EMT_ISR + 4, 0o000002);
-  // PIR handler: INC R5 ; RTI
-  word(CPU, PIR_ISR, 0o005205);
-  word(CPU, PIR_ISR + 2, 0o000002);
-  word(CPU, EMT_VECTOR, EMT_ISR);
-  word(CPU, EMT_VECTOR + 2, 0);
-  word(CPU, PIR_VECTOR, PIR_ISR);
-  word(CPU, PIR_VECTOR + 2, 0);
-  word(CPU, CON_VECTOR, CON_ISR);
-  word(CPU, CON_VECTOR + 2, 0);
-
-  iopage.access(CON_RCSR, DL_RCSR_IE, false);
-  sb.window.__yapdpBridge.dlReceiveQueue(0, [0x41]);
-  assert.ok(CPU.interruptRequested !== 0,
-    "LIFO legacy: the console receive raised the CPU interrupt request");
-
-  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
-  const frames = () => trapFrameMarkers(sb);
-  const step = makeStepper(sb);
-  const rcsr = () => iopage.access(CON_RCSR, -1, false);
-
-  assert.strictEqual(depth(), 0, "LIFO legacy: depth starts at 0");
-  assert.deepStrictEqual(frames(), [], "LIFO legacy: no frame is pushed yet");
-
-  assert.strictEqual(step(), 1, "LIFO legacy: the hardware IRQ frame raises the depth to 1");
-  assert.deepStrictEqual(frames(), [1], "LIFO legacy: the hardware IRQ pushed marker 1");
-  assert.strictEqual(rcsr() & DL_RCSR_DONE, 0,
-    "LIFO legacy: the console ISR consumed 'A'");
-
-  assert.strictEqual(step(), 1, "LIFO legacy: the EMT frame owns no interrupt level");
-  assert.deepStrictEqual(frames(), [1, 0],
-    "LIFO legacy: the EMT pushed marker 0 above the ISR frame");
-
-  // The PIR line is the legacy stack's second hardware interrupt source.
-  CPU.PIR = 0o200;
-  assert.strictEqual(step(), 2, "LIFO legacy: the PIR interrupt raises the depth to 2");
-  assert.deepStrictEqual(frames(), [1, 0, 1],
-    "LIFO legacy: the PIR frame pushed marker 1 on top");
-  CPU.PIR = 0; // acknowledged: the PIR request does not survive the take
-
-  assert.strictEqual(step(), 2, "LIFO legacy: the PIR handler runs INC R5");
-  assert.strictEqual(step(), 1, "LIFO legacy: RTI #1 releases the PIR level (2 → 1)");
-  assert.deepStrictEqual(frames(), [1, 0],
-    "LIFO legacy: RTI #1 popped marker 1, the EMT frame stays");
-
-  assert.strictEqual(step(), 1, "LIFO legacy: the EMT handler runs INC R4");
-  assert.strictEqual(step(), 1, "LIFO legacy: RTI #2 pops marker 0 and keeps the depth at 1");
-  assert.deepStrictEqual(frames(), [1],
-    "LIFO legacy: RTI #2 left only the outer hardware frame");
-
-  assert.strictEqual(step(), 1, "LIFO legacy: the outer ISR stores 'A'");
-  assert.strictEqual(step(), 0, "LIFO legacy: RTI #3 releases the outer hardware level (1 → 0)");
-  assert.deepStrictEqual(frames(), [], "LIFO legacy: the frame stack is balanced again");
-
-  assert.strictEqual(vm.runInContext("CPU.registerVal[7]", sb), BG,
-    "LIFO legacy: the outer RTI returned to the background program");
-  assert.strictEqual(vm.runInContext("CPU.registerVal[4]", sb), 1,
-    "LIFO legacy: the EMT handler ran once (INC R4)");
-  assert.strictEqual(vm.runInContext("CPU.registerVal[5]", sb), 1,
-    "LIFO legacy: the PIR handler ran once (INC R5)");
-  assert.strictEqual(CPU.memory[CON_BUF >>> 1], 0x41, "LIFO legacy: console stored 'A'");
 }
 
 /**
@@ -1022,104 +840,6 @@ async function stackFaultInRtiCore() {
     "stack fault core: the delivered byte is 'H'");
 }
 
-/**
- * stackFaultInRtiLegacy — the same aborted-return contract on the rollback
- * iopage.js stack, driven through its own console DL11 feed (which also holds
- * input on CPU.interruptDepth > 0).
- */
-async function stackFaultInRtiLegacy() {
-  const sb = makeSandbox();
-  load(sb, "src/core/deadline-queue.js");
-  load(sb, "src/pdp11-panel.js");
-  load(sb, "src/pdp11.js");
-  load(sb, "src/iopage.js");
-  const CPU = vm.runInContext("CPU", sb);
-  const iopage = vm.runInContext("iopage", sb);
-
-  primeKernel(sb, CPU);
-
-  // Background: WAIT; BR .-2
-  word(CPU, BG, 0o000001);
-  word(CPU, BG + 2, 0o000776);
-  // Console ISR: MOV @#177562,R0 ; MOV #FAULT_SP,SP ; RTI ; RTI
-  word(CPU, CON_ISR, 0o013700);
-  word(CPU, CON_ISR + 2, CON_BASE_VIRT + 2);
-  word(CPU, CON_ISR + 4, 0o012706);
-  word(CPU, CON_ISR + 6, FAULT_SP);
-  word(CPU, CON_ISR + 8, 0o000002);
-  word(CPU, CON_ISR + 10, 0o000002);
-  // MMU handler: INC R4 ; RTI
-  word(CPU, MMU_ISR, 0o005204);
-  word(CPU, MMU_ISR + 2, 0o000002);
-  word(CPU, MMU_VECTOR, MMU_ISR);
-  word(CPU, MMU_VECTOR + 2, 0);
-  word(CPU, CON_VECTOR, CON_ISR);
-  word(CPU, CON_VECTOR + 2, 0);
-
-  iopage.access(CON_RCSR, DL_RCSR_IE, false);
-  sb.window.__yapdpBridge.dlReceiveQueue(0, [0x41, 0x48]);
-  assert.ok(CPU.interruptRequested !== 0,
-    "stack fault legacy: the console receive raised the CPU interrupt request");
-
-  const depth = () => vm.runInContext("CPU.interruptDepth", sb);
-  const frames = () => trapFrameMarkers(sb);
-  const pc = () => vm.runInContext("CPU.registerVal[7]", sb);
-  const sp = () => vm.runInContext("CPU.registerVal[6]", sb);
-  const step = makeStepper(sb);
-  const rcsr = () => iopage.access(CON_RCSR, -1, false);
-  const settle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    iopage.processPendingTimers();
-  };
-
-  assert.strictEqual(step(), 1, "stack fault legacy: the IRQ frame raises the depth to 1");
-  assert.deepStrictEqual(frames(), [1], "stack fault legacy: the IRQ pushed marker 1");
-  assert.strictEqual(sp(), STACK - 4,
-    "stack fault legacy: the hardware frame sits at the top of the stack");
-
-  assert.strictEqual(step(), 1, "stack fault legacy: the ISR moves SP to the faulting pointer");
-  assert.strictEqual(sp(), FAULT_SP, "stack fault legacy: SP now straddles two pages");
-
-  enableKernelMmu(CPU, FAULT_PAGE);
-
-  assert.strictEqual(step(), 1,
-    "stack fault legacy: the aborted RTI must NOT release the ISR's level");
-  assert.deepStrictEqual(frames(), [1, 0],
-    "stack fault legacy: the hardware marker survives below the MMU trap frame");
-  assert.strictEqual(pc(), MMU_ISR,
-    "stack fault legacy: control went to the MMU fault handler");
-  assert.strictEqual(depth(), 1, "stack fault legacy: the depth stays at 1");
-
-  // The live hardware frame still owns its level: the legacy feed keeps 'H'.
-  await settle();
-  assert.strictEqual(rcsr() & DL_RCSR_DONE, 0,
-    "stack fault legacy: no byte is handed over at depth 1");
-
-  assert.strictEqual(step(), 1, "stack fault legacy: the MMU handler runs INC R4");
-  assert.strictEqual(vm.runInContext("CPU.registerVal[4]", sb), 1,
-    "stack fault legacy: the MMU handler really ran");
-  assert.strictEqual(step(), 1,
-    "stack fault legacy: the handler's RTI pops marker 0 and keeps the ISR level");
-  assert.deepStrictEqual(frames(), [1],
-    "stack fault legacy: only the hardware marker is left");
-  assert.strictEqual(pc(), ISR_RTI_RETRY,
-    "stack fault legacy: the handler returned past the faulting RTI");
-
-  CPU.registerVal[6] = STACK - 4;
-  assert.strictEqual(step(), 0,
-    "stack fault legacy: the retried RTI releases the level (1 → 0)");
-  assert.deepStrictEqual(frames(), [],
-    "stack fault legacy: the frame stack is balanced again");
-  assert.strictEqual(pc(), BG,
-    "stack fault legacy: the RTI returned to the background program");
-
-  await settle();
-  assert.ok(rcsr() & DL_RCSR_DONE,
-    "stack fault legacy: 'H' is delivered once the depth is back to 0");
-  assert.strictEqual(iopage.access(CON_RCSR + 2, -1, false), 0x48,
-    "stack fault legacy: the delivered byte is 'H'");
-}
-
 async function run() {
   const sb = makeSandbox();
   // CPU_TYPE lives in pdp11-panel.js and the core reads it at load time.
@@ -1259,19 +979,16 @@ async function run() {
   assert.strictEqual(CPU.memory[(CON_BUF + 2) >>> 1], 0x48,
     "the console buffer holds the second byte in order ('A', then 'H')");
 
-  // ---- Synchronous trap inside a hardware ISR (core + legacy) --------
+  // ---- Synchronous trap inside a hardware ISR -------------------------
   await synchronousTrapInsideIsrCore();
-  await synchronousTrapInsideIsrLegacy();
 
-  // ---- Frame-stack LIFO balance (core + legacy) and a thrown EMT frame --
+  // ---- Frame-stack LIFO balance and a thrown EMT frame ----------------
   await trapFrameLifoCore();
-  await trapFrameLifoLegacy();
   await abandonedEmtFrameCore();
   await abandonedHardwareFrameCore();
 
   // ---- An aborted RTI must keep the hardware frame and its level ----
   await stackFaultInRtiCore();
-  await stackFaultInRtiLegacy();
 
   console.log("interrupt-cycle tests: all passed");
   process.exit(0); // the sandbox schedules the CPU loop — exit explicitly

@@ -24,7 +24,7 @@
  *   5. QuickBoot.deviceFromSearch() — the emulator half of the contract:
  *      valid keys pass, unknown keys and malformed escapes return null instead
  *      of throwing halfway through page load, and the parameter composes with
- *      the other switches (?core=, ?bridge=).
+ *      the other switches (?bridge=, ?cfg=).
  *
  * No browser: the pages are read as text and the two production modules are
  * driven in a VM sandbox, the same way tests/osboot.test.js does it.
@@ -172,7 +172,7 @@ function run() {
         ["", null],                       // no query at all
         ["?plain=1", null],               // some other parameter
         ["?boot=rk0", "rk0"],             // the plain deep link
-        ["?core=1&boot=rp1", "rp1"],      // composes with the other switches
+        ["?cfg=teletype&boot=rp1", "rp1"], // composes with the other switches
         ["?bridge=1&boot=rk1vt52", "rk1vt52"],
         ["?boot=rk1tty", "rk1tty"],       // a scenario that shares a disk image
         ["?boot=RK0", null],              // device keys are case-sensitive
@@ -214,7 +214,7 @@ function run() {
         ["?boots=1", null],              // a different parameter must not match
         ["?noboot=1", null],
         ["?boot=rk0", "rk0"],
-        ["?core=1&boot=rp1", "rp1"],
+        ["?cfg=teletype&boot=rp1", "rp1"],
         ["?boot=%", "%"],                // dangling escape: echoed as typed
         ["?boot=not-a-scenario", "not-a-scenario"],
         ["?boot=%3Crk0%3E", "<rk0>"]     // decoded, then tamed by boundKey()

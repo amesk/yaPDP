@@ -30,7 +30,6 @@ const ROOT = path.join(__dirname, "..");
 const G60_JS = path.join(ROOT, "src", "g60printer.js");
 const G60_CSS = path.join(ROOT, "css", "g60printer.css");
 const LP11_DEVICE = path.join(ROOT, "src", "devices", "lp11.js");
-const IOPAGE = path.join(ROOT, "src", "iopage.js");
 
 // Machine geometry the page already uses.
 const COLUMNS = 132;
@@ -137,11 +136,11 @@ function run() {
     assert.ok(/opts\.lineHeight[\s\S]{0,80}?:\s*16;/.test(js),
         "G60Printer's lineHeight must still default to 16px");
 
-    // --- 6. Both LP11 printer builders pass the cell height ----------------
-    for (const file of [LP11_DEVICE, IOPAGE]) {
-        const src = fs.readFileSync(file, "utf8");
+    // --- 6. The LP11 printer builder passes the cell height ----------------
+    {
+        const src = fs.readFileSync(LP11_DEVICE, "utf8");
         assert.ok(/lineHeight:\s*window\.G60Printer\.LP11_CELL_HEIGHT/.test(src),
-            path.relative(ROOT, file) + " must pass the LP11 cell height");
+            "src/devices/lp11.js must pass the LP11 cell height");
     }
 
     console.log("\nAll LP11 sheet-aspect tests passed.");

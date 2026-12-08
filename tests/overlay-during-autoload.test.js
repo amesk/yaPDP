@@ -120,7 +120,7 @@ function testArrivedByDeepLink() {
         "a pending key means this launch IS the deferred deep-link boot");
 
     // Some other parameter is not a deep link.
-    assert.strictEqual(loadQuickBoot("?core=1").QuickBoot.arrivedByDeepLink(), false,
+    assert.strictEqual(loadQuickBoot("?cfg=teletype").QuickBoot.arrivedByDeepLink(), false,
         "an unrelated parameter is not a deep link");
     console.log("PASS: arrivedByDeepLink() sees the parameter and the pending key");
 }

@@ -10,8 +10,8 @@
  *   • the .nav-led is absolutely positioned and hidden by default;
  *   • .nav-led.on blinks via the nav-led-blink keyframe (like the LP11
  *     READY LED);
- *   • src/navactivity.js is loaded before src/iopage.js, and iopage.js calls
- *     the NavActivity pulse helpers from the DL11/LP11 output paths.
+ *   • src/navactivity.js is loaded before the core machine scripts, and the
+ *     core output paths call the NavActivity pulse helpers.
  *
  * These are deliberately simple string checks on the production CSS/HTML/JS
  * so a future "simplification" that breaks the indicator is caught.
@@ -28,7 +28,8 @@ const assert = require("assert");
 
 const PDP11_CSS = path.join(__dirname, "..", "css", "pdp11.css");
 const PDP11_HTML = path.join(__dirname, "..", "pdp11.html");
-const IOPAGE_JS = path.join(__dirname, "..", "src", "iopage.js");
+const BROWSER_MACHINE_JS = path.join(__dirname, "..", "src", "browser-machine.js");
+const LP11_JS = path.join(__dirname, "..", "src", "devices", "lp11.js");
 
 // Output-capable sidebar pages and their data-page attributes.
 const PAGES = ["teletype", "vt52-console", "vt52", "vt52-2", "printer"];
@@ -58,7 +59,8 @@ function extractRule(css, selector) {
 function run() {
     const css = fs.readFileSync(PDP11_CSS, "utf8");
     const html = fs.readFileSync(PDP11_HTML, "utf8");
-    const iopage = fs.readFileSync(IOPAGE_JS, "utf8");
+    const machine = fs.readFileSync(BROWSER_MACHINE_JS, "utf8");
+    const lp11 = fs.readFileSync(LP11_JS, "utf8");
 
     // --- Every output-capable sidebar button has a .nav-led ---------------
     for (const page of PAGES) {
@@ -100,24 +102,24 @@ function run() {
     assert.ok(css.includes("@keyframes nav-led-blink"),
         "css must define the @keyframes nav-led-blink");
 
-    // --- Script order: navactivity.js loads before iopage.js ---------------
+    // --- Script order: navactivity.js loads before the core machine --------
     {
         const navAt = html.indexOf("src='src/navactivity.js'");
-        const ioAt = html.indexOf("src='src/iopage.js'");
+        const machineAt = html.indexOf("src/browser-machine.js");
         assert.ok(navAt !== -1, "pdp11.html must load src/navactivity.js");
-        assert.ok(ioAt !== -1, "pdp11.html must load src/iopage.js");
-        assert.ok(navAt < ioAt,
-            "src/navactivity.js must be loaded before src/iopage.js");
+        assert.ok(machineAt !== -1, "pdp11.html must load src/browser-machine.js");
+        assert.ok(navAt < machineAt,
+            "src/navactivity.js must be loaded before src/browser-machine.js");
     }
 
-    // --- iopage.js routes output through the NavActivity helpers -----------
+    // --- The core output paths route through the NavActivity helpers -------
     {
-        assert.ok(/NavActivity\.pulseConsole\(/.test(iopage),
-            "iopage.js must call NavActivity.pulseConsole for console output");
-        assert.ok(/NavActivity\.pulseTerminal\(/.test(iopage),
-            "iopage.js must call NavActivity.pulseTerminal for user-terminal output");
-        assert.ok(/NavActivity\.set\("printer",\s*busy\)/.test(iopage),
-            "iopage.js must drive the Printer lamp from the LP11 busy ticker");
+        assert.ok(/NavActivity\.pulseConsole\(/.test(machine),
+            "browser-machine.js must call NavActivity.pulseConsole for console output");
+        assert.ok(/NavActivity\.pulseTerminal\(/.test(machine),
+            "browser-machine.js must call NavActivity.pulseTerminal for user-terminal output");
+        assert.ok(/NavActivity\.set\("printer",\s*busy\)/.test(lp11),
+            "devices/lp11.js must drive the Printer lamp from the LP11 busy ticker");
     }
 
     console.log("nav-led-css: all tests passed");

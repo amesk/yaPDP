@@ -93,7 +93,7 @@ async function poll(page, predicate, timeoutMs) {
 
 // Count every typed console step, across page reloads: a step is one
 // dlReceiveQueue() call whose bytes end with CR (quickboot.js sends the whole
-// step — text plus Enter — in one call). The bridge is created by iopage.js
+// step — text plus Enter — in one call). The bridge is created by the machine
 // after document start, so the trap is installed on the property itself.
 function installTypedCounter(page) {
   return page.evaluateOnNewDocument(() => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Boot-ROM preset & record tests (bootDevice 'last').
+ * Boot-ROM preset & record tests (bootDevice 'last') — core stack.
  *
  * With bootDevice 'last' the emulated socket holds a device-specific PROM: the
  * emulator presets the device name at the fixed cell 0o1000 and boot.mac
@@ -9,8 +9,8 @@
  * BY HAND at the '@' prompt ("BOOT RK1"), boot.mac records it at cell 0o1002,
  * so the next boot() can remember it for 'last'.
  *
- * Both are driven here against the REAL emulator sources in the headless
- * sandbox (the headless-boot harness).
+ * Both are driven here against the REAL CPU and core devices through the
+ * headless-machine harness (tools/headless-machine.js) — no browser adapter.
  *
  * Run with:  node tests/boot-preset.test.js
  * Exit code 0 = passed, non-zero = failure.
@@ -18,15 +18,17 @@
 "use strict";
 
 const assert = require("assert");
-const { bootRT11 } = require("../tools/headless-boot.js");
+const { bootHeadless } = require("../tools/headless-machine.js");
 
 const DEVICE_CELL = 0o1000 >>> 1;   // preset cell: "RK"
 const RK = "R".charCodeAt(0) | ("K".charCodeAt(0) << 8);
 
 (async function run() {
   // ---- 1. The preset boots the device with no '@' and no typing ----------
-  const r1 = await bootRT11({
+  const r1 = await bootHeadless({
     preset: true,          // a device PROM boots on its own: no '@', no typing
+    image: "media/rk1.dsk.zst",
+    urlName: "rk1.dsk",
     waitFor: ".",
     timeoutMs: 90000,
     onSandbox: function (sb) {
@@ -48,7 +50,13 @@ const RK = "R".charCodeAt(0) | ("K".charCodeAt(0) << 8);
   console.log("PASS 1: preset boots the device without '@'");
 
   // ---- 2. A manual boot is recorded and replayed by 'last' ---------------
-  const r2 = await bootRT11();   // interactive: the harness types "BOOT RK1"
+  const r2 = await bootHeadless({
+    image: "media/rk1.dsk.zst",
+    urlName: "rk1.dsk",
+    bootCmd: "BOOT RK1\r",   // interactive: the harness types the command
+    waitFor: ".",
+    timeoutMs: 90000,
+  });
   const rec = r2.evalIn("BootMailbox.peek()");
   assert.strictEqual(rec.code, RK, "boot.mac recorded the device it booted (RK)");
   assert.strictEqual(rec.unit, 1, "boot.mac recorded the unit (1)");

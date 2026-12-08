@@ -27,13 +27,8 @@
  * (needs puppeteer; starts the dev server itself if :1170 is not serving)
  *
  * Stack selection: the refactored machine layer (core classes + devices,
- * browser-machine.js) is the DEFAULT since the refactor; the legacy
- * monolithic iopage.js runs only with ?core=0. Set E2E_LEGACY=1 to run
- * the guest matrix against the legacy stack — together with the default
- * run this is the stack-parity gate. A guest marked `coreOnly` (currently
- * ULTRIX-11, whose kernel load stalls on the legacy stack) is covered on
- * the default stack only. E2E_LEGACY=1 replaced the old
- * tools/_check-basic.js parity tool.
+ * browser-machine.js) is the only machine stack — the page always boots
+ * into it.
  */
 "use strict";
 
@@ -47,15 +42,6 @@ const ROOT = path.join(__dirname, "..");
 const ARTIFACTS = path.join(__dirname, "artifacts");
 const PORT = 1170;
 const BASE = `http://127.0.0.1:${PORT}`;
-
-// E2E_LEGACY=1 (or --legacy) runs the guest matrix against the legacy
-// monolithic iopage.js stack (?core=0). The default run exercises the
-// refactored core stack, which is now the mode the page boots into by
-// default.
-const legacyMode = process.env.E2E_LEGACY === "1" ||
-    process.argv.includes("--legacy");
-const STACK_PARAM = legacyMode ? "core=0&" : "";
-const STACK_LABEL = legacyMode ? "legacy iopage (?core=0)" : "refactored core (default)";
 
 // Device -> config that EXACTLY matches the OSBoot scenario's `hardware`
 // block (mirrors tools/screenshots-os.js OS_CFG). Seeding it means the
@@ -87,15 +73,9 @@ const GUESTS = [
         // Multi-user init opens getty on two extra DL11s; the scenario declares
         // userTerminals: 2, and the seed must match or the wizard reloads the
         // page mid-run. The wizard's own Ctrl-D step completes at "login:".
-        //
-        // coreOnly: the legacy ?core=0 stack never finishes loading the ULTRIX
-        // kernel in the browser — the boot program spins polling the RP11 with
-        // no completion, even with both terminals configured. That is a
-        // separate, pre-existing legacy limitation; the default (core) stack
-        // is the one the product ships, so the guest is covered there.
         cfg: { consoleType: "vt100", userTerminals: 2,
             userTerminalTypes: ["vt100", "vt100"], printer: false, vt11: false },
-        coreOnly: true, readyWhen: "login:", timeout: 180000 },
+        readyWhen: "login:", timeout: 180000 },
     // BSD 2.11 runs on a VT100 console now (1980-81, two years after the VT100).
     { device: "rp1",   name: "BSD 2.11",
         cfg: { consoleType: "vt100", printer: true, vt11: false },
@@ -186,7 +166,7 @@ async function openPage(browser, guest) {
         } catch (err) { /* ignore storage errors */ }
     }, cfg);
 
-    await page.goto(`${BASE}/pdp11.html?${STACK_PARAM}bridge=1`, { waitUntil: "load", timeout: 90000 });
+    await page.goto(`${BASE}/pdp11.html?bridge=1`, { waitUntil: "load", timeout: 90000 });
     await page.waitForFunction(() => typeof window.switchPage === "function",
         { timeout: 30000 });
 
@@ -338,12 +318,8 @@ async function bootGuest(browser, guest) {
         args: ["--no-sandbox", "--disable-setuid-sandbox",
             "--disable-dev-shm-usage"],
     });
-    console.log(`e2e-osboot: stack = ${STACK_LABEL}`);
-    // A guest marked coreOnly is covered on the default stack only: the legacy
-    // ?core=0 comparison stack has its own (pre-existing) limitations.
-    const runGuests = GUESTS.filter((g) => !(legacyMode && g.coreOnly));
     try {
-        for (const guest of runGuests) {
+        for (const guest of GUESTS) {
             await bootGuest(browser, guest);
         }
     } finally {
@@ -351,8 +327,8 @@ async function bootGuest(browser, guest) {
         if (server) server.kill();
     }
 
-    const passed = runGuests.length - failures;
-    console.log(`\n${passed}/${runGuests.length} guest OS(es) booted`);
+    const passed = GUESTS.length - failures;
+    console.log(`\n${passed}/${GUESTS.length} guest OS(es) booted`);
     if (failures) {
         console.error(`e2e-osboot: ${failures} failure(s)`);
         process.exit(1);

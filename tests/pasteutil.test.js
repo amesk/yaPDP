@@ -4,7 +4,7 @@
  *
  * Loads the real production module (src/pasteutil.js) in an isolated VM
  * context and exercises the DOM-free helpers used by every terminal paste
- * path (pdp11-app.js VT52 pages and iopage.js user TTYs):
+ * path (pdp11-app.js VT52 pages and the user TTYs):
  *   • textToBytes()  — CR/LF normalization + 7-bit masking
  *   • sendToUnit()   — DL11 receive-queue routing (unit 0 / unit N)
  *   • pasteIntoUnit()— normalization + routing in one call

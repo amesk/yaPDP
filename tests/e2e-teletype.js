@@ -25,7 +25,7 @@
  * The teletype is the most hook-dense part of the emulator (keyboard ->
  * dlReceiveQueue, rendering -> g60printer onChar, prompt-waiting ->
  * __consoleOutputHook, tape drain -> onConsoleInputDrained), so this suite
- * is the regression net for the headless-machine refactor of iopage.js.
+ * is the regression net for the headless-machine refactor.
  *
  * Run with:  node tests/e2e-teletype.js
  * (needs puppeteer; starts the dev server itself if :1170 is not serving)

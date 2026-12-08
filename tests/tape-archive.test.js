@@ -8,7 +8,7 @@
  * [length][data][length] with the trailing copy acting as the next record's
  * length field — the arithmetic in src/devices/tm11.js (`position + 4 +
  * address`, rounded to even) lands exactly on that shared field — and a zero
- * length is a tape mark, which is how iopage.js reads EOF.
+ * length is a tape mark, which the reader treats as EOF.
  *
  * The payloads are the Unix V5 tp directory (twelve 40-byte entries in block
  * 0, files addressed by block) and a v7 tar stream (512-byte headers with the
