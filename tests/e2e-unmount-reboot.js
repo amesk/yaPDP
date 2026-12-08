@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Unmount → REBOOT regression test (puppeteer + real Chromium, ?core=1).
+ * Unmount → REBOOT regression test (puppeteer + real Chromium).
  *
  * Reported symptom: boot RT-11 from RK1, unmount RK1 on the Storage page, then
  * REBOOT — every boot variant ended in "HALT at 2 PSW: 4", and the manual

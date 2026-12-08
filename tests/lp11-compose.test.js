@@ -210,13 +210,12 @@ function run() {
     }
 
     // 8. Parity guard: the screen path builds the same cell, and only the LP11
-    //    instances compose (a Model 33 ASR keeps its authentic blot).
+    //    device composes (a Model 33 ASR keeps its authentic blot).
     {
         const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
         const g60 = read("src/g60printer.js");
         const css = read("css/g60printer.css");
         const device = read("src/devices/lp11.js");
-        const iopage = read("src/iopage.js");
 
         assert.ok(/options\.composeGlyphs/.test(g60),
             "g60printer.js documents the compose option");
@@ -228,8 +227,6 @@ function run() {
             "css/g60printer.css paints the composed cell");
         assert.ok(/composeGlyphs:\s*true/.test(device),
             "the LP11 Device composes");
-        assert.ok(/composeGlyphs:\s*true/.test(iopage),
-            "the legacy LP11 closure composes");
     }
 
     console.log("lp11-compose.test.js: all tests passed");

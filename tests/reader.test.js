@@ -10,9 +10,9 @@
  *   2. Structural: string checks on the production markup (pdp11.html) —
  *      the #readertape window, the Load tape / Remove tape from reader
  *      buttons, the hidden file input with its accept list, the script tag —
- *      and on css/g60printer.css (the hanging-tape rules), src/iopage.js
- *      (the "input drained" signal), src/pdp11-app.js (mode wiring) and
- *      src/snapshots.js (L2 capture/restore).
+ *      and on css/g60printer.css (the hanging-tape rules),
+ *      src/browser-machine.js (the "input drained" signal),
+ *      src/pdp11-app.js (mode wiring) and src/snapshots.js (L2 capture/restore).
  *   3. Behaviour (browser): a Puppeteer probe loads a real .ptap into the
  *      reader, checks the hanging tape, the FREE-only Remove button and the
  *      START-mode feed. Run with the dev server on :1170:
@@ -32,7 +32,7 @@ const assert = require("assert");
 const SOURCE_PATH = path.join(__dirname, "..", "src", "reader.js");
 const HTML_PATH = path.join(__dirname, "..", "pdp11.html");
 const CSS_PATH = path.join(__dirname, "..", "css", "g60printer.css");
-const IOPAGE_PATH = path.join(__dirname, "..", "src", "iopage.js");
+const MACHINE_PATH = path.join(__dirname, "..", "src", "browser-machine.js");
 const APP_PATH = path.join(__dirname, "..", "src", "pdp11-app.js");
 const SNAPSHOTS_PATH = path.join(__dirname, "..", "src", "snapshots.js");
 
@@ -123,7 +123,7 @@ function loadReaderModule() {
 {
   const html = fs.readFileSync(HTML_PATH, "utf8");
   const css = fs.readFileSync(CSS_PATH, "utf8");
-  const iopage = fs.readFileSync(IOPAGE_PATH, "utf8");
+  const machine = fs.readFileSync(MACHINE_PATH, "utf8");
   const app = fs.readFileSync(APP_PATH, "utf8");
   const snaps = fs.readFileSync(SNAPSHOTS_PATH, "utf8");
   const src = fs.readFileSync(SOURCE_PATH, "utf8");
@@ -174,9 +174,10 @@ function loadReaderModule() {
   assert.ok(/#readertape__body\s*\{[^}]*width:\s*97px/.test(cssNl),
     "#readertape__body must state its own 97px width (no scrollbar reserves it)");
 
-  // iopage.js: the DL11 console input signals "drained" for the AUTO reader.
-  assert.ok(iopage.includes("window.onConsoleInputDrained"),
-    "iopage.js fires the input-drained signal");
+  // browser-machine.js: the core DL11 console input signals "drained" for the
+  // AUTO reader (the ConsoleDL11 onDrained seam).
+  assert.ok(machine.includes("window.onConsoleInputDrained"),
+    "browser-machine.js fires the input-drained signal");
 
   // pdp11-app.js: the reader switch drives the mechanism and the FREE-only
   // button; X-ON kicks the AUTO reader.
@@ -227,7 +228,7 @@ function loadReaderModule() {
   assert.ok(/window\.paperTape\.tapeKick\(\s*body,\s*1\s*\)/.test(
       src.replace(/\r\n/g, "\n")),
     "reader.js must kick the reader tape through window.paperTape.tapeKick");
-  console.log("OK  structural checks (html/css/iopage/app/snapshots)");
+  console.log("OK  structural checks (html/css/machine/app/snapshots)");
 }
 
 // ------------------------------------------------------------------

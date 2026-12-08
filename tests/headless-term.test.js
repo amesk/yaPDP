@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * headless-term batch-mode tests — the rt11-term feature set on the NEW
- * headless stack (no browser, no puppeteer, no iopage.js).
+ * headless stack (no browser, no puppeteer, no legacy monolith).
  *
  * Spawns tools/headless-term.js with a batch script on stdin and checks:
  *   - RT-11 boots (banner), prompt synchronization holds

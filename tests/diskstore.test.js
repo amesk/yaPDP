@@ -3,11 +3,11 @@
  * DiskStore write-back cache modular tests.
  *
  * These tests extract the DiskStore section from the real source file
- * (src/diskstore.js, the refactored home of the write-back layer) and the
- * createCache/fetchBlock sections from src/iopage.js (their original
- * location) so they exercise the actual production code rather than a
- * copy, then run them in an isolated VM context with a lightweight
- * in-memory IndexedDB stub.
+ * (src/diskstore.js, the home of the write-back layer) so they exercise the
+ * actual production code rather than a copy, and run it in an isolated VM
+ * context with a lightweight in-memory IndexedDB stub. The read side of the
+ * overlay is exercised through the core DiskService (src/devices/
+ * disk-service.js), exactly as browser-machine.js consumes it.
  *
  * Run with:  node tests/diskstore.test.js
  *
@@ -20,8 +20,9 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 
+const { DiskService, IO_BLOCKSIZE, OP_READ } = require("../src/devices/disk-service.js");
+
 const DISKSTORE_PATH = path.join(__dirname, "..", "src", "diskstore.js");
-const IOPAGE_PATH = path.join(__dirname, "..", "src", "iopage.js");
 
 // ------------------------------------------------------------------
 // Minimal brace-balancing extractor for a single top-level declaration
@@ -136,35 +137,17 @@ function buildSandbox() {
 
 function loadSections() {
   const diskSrc = fs.readFileSync(DISKSTORE_PATH, "utf8");
-  const ioSrc = fs.readFileSync(IOPAGE_PATH, "utf8");
-  const ioBlockSize = "const IO_BLOCKSIZE = 131072;";
   const diskStore = extractBlock(diskSrc, "var DiskStore = (() => {", ")();");
-  const createCache = extractBlock(ioSrc, "function createCache(cache, block, dataView)");
-  const fetchBlock = extractBlock(ioSrc, "async function fetchBlock(controlBlock, block)");
-  const imageError = extractBlock(ioSrc, "function imageError(reason, message)");
-  const assertCompleteImage = extractBlock(ioSrc, "function assertCompleteImage(response, buffer, url)");
-  return { ioBlockSize, diskStore, createCache, fetchBlock, imageError, assertCompleteImage };
+  return { diskStore };
 }
 
 function makeContext(sandbox, sections) {
   const code = [
-    sections.ioBlockSize,
-    "var DataLoader;",
     sections.diskStore,
-    sections.createCache,
-    sections.imageError,
-    sections.assertCompleteImage,
-    sections.fetchBlock,
-    "var _fetchCalls = 0;",
-    "async function __fetch() { _fetchCalls++; return { ok:false, status:404, arrayBuffer: async () => new ArrayBuffer(0) }; }",
-    "fetch = __fetch;",
   ].join("\n");
 
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
-  Object.defineProperty(sandbox, "__fetchCalls", {
-    get: () => sandbox._fetchCalls,
-  });
   return sandbox;
 }
 
@@ -212,7 +195,7 @@ async function run() {
     console.log("PASS test 2: getBlock undefined for unwritten block");
   }
 
-  // ---- Test 3: fetchBlock serves saved block without network --------
+  // ---- Test 3: DiskService reads the saved block (core overlay) -----
   {
     const sb = buildSandbox();
     makeContext(sb, sections);
@@ -221,20 +204,36 @@ async function run() {
 
     // Write a distinctive pattern to block 3 of rp1.dsk.
     const ctrl = makeCtrl("rp1.dsk", true);
-    ctrl.cache[3] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[3] = new Uint16Array(IO_BLOCKSIZE >>> 1);
     for (let i = 0; i < 8; i++) ctrl.cache[3][i] = 0xDEAD + i;
     DiskStore.markDirty(ctrl, 3);
     await DiskStore.flush("rp1.dsk");
 
-    // New control block (fresh page state) — fetchBlock must overlay.
-    const ctrl2 = makeCtrl("rp1.dsk", true);
-    const status = await sb.fetchBlock(ctrl2, 3);
-    assert.strictEqual(status, 200);
-    assert.strictEqual(sb.__fetchCalls, 0, "no network fetch for saved block");
-    assert.ok(ctrl2.cache[3], "block populated");
-    assert.strictEqual(ctrl2.cache[3][0], 0xDEAD);
-    assert.strictEqual(ctrl2.cache[3][7], 0xDEAD + 7);
-    console.log("PASS test 3: fetchBlock overlays saved block without network");
+    // Fresh control block (new page state) — the core DiskService must see
+    // the saved bytes through a provider that consults DiskStore, exactly
+    // like browser-machine.js dataLoaderProvider does. There is no base
+    // image at all, so the saved overlay is the only possible source.
+    const mem = new Uint16Array(8);
+    const completed = [];
+    const host = {
+      busReadWord: () => -1,
+      busWriteWord: (a, d) => { mem[a >>> 1] = d; return d; },
+      writeByteByPhysical: (a, d) => { mem[a >>> 1] = d; return d; },
+      mapUnibus: (a) => a,
+      scheduleCallback: (fn, ...args) => { fn(...args); },
+    };
+    const disk = new DiskService(host);
+    disk.mountDrive("rp1.dsk", {
+      readBlock: async (n) => (await DiskStore.getBlock("rp1.dsk", n)) || new Uint8Array(0),
+      writeBlock: async () => {},
+    });
+    const cb = { url: "rp1.dsk", callback: (controlBlock, code) => completed.push(code) };
+    await disk.io(cb, OP_READ, 3 * IO_BLOCKSIZE, 0, 16, null); // 8 words
+
+    assert.deepStrictEqual(completed, [0], "the read completed");
+    assert.strictEqual(mem[0], 0xDEAD, "the saved word reached guest memory");
+    assert.strictEqual(mem[7], 0xDEAD + 7, "the saved block is intact");
+    console.log("PASS test 3: DiskService overlays a saved block without a base image");
   }
 
   // ---- Test 4: listDirty / dirtyBlockCount --------------------------

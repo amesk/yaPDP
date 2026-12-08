@@ -19,9 +19,7 @@ const path = require("path");
 const http = require("http");
 const { spawn } = require("child_process");
 
-// E2E_CORE=1 exercises the refactored machine layer (?core=1).
-const URL = "http://localhost:1170/pdp11.html"
-    + (process.env.E2E_CORE ? "?core=1" : "");
+const URL = "http://localhost:1170/pdp11.html";
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -71,7 +69,7 @@ async function ensureServer() {
 
     // --- 1. Open the emulator ---
     // Enable the LP11 printer in the persisted config BEFORE the page loads:
-    // iopage.js registers the device at load time based on __config.printer.
+    // the machine registers the device at load time based on __config.printer.
     await page.evaluateOnNewDocument(() => {
       try {
         Object.defineProperty(window, "__trapTrace", { value: { depth: 0, events: [] }, writable: true, configurable: true });

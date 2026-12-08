@@ -98,8 +98,7 @@ function run() {
             `wireit task "${key}" is not in SUITES of tools/validate.js`);
     }
 
-    // 5. No suite file left behind, and no suite listed twice for one file
-    //    (osboot is the exception: --legacy is a second, distinct suite).
+    // 5. No suite file left behind.
     const covered = new Set(SUITES.map(([, argv]) => path.basename(argv[0])));
     for (const file of e2eFiles()) {
         assert.ok(covered.has(file),

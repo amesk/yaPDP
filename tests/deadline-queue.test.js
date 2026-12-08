@@ -16,8 +16,8 @@
  *     infinite loop inside the current one.
  *
  * It also pins the wiring, because the queue is useless if nobody drains it:
- *   - every iopage adapter (legacy iopage.js, browser-machine.js, the
- *     headless-machine.js sandbox adapter) exposes processPendingTimers();
+ *   - every iopage adapter (browser-machine.js, the headless-machine.js
+ *     sandbox adapter) exposes processPendingTimers();
  *   - pdp11Processor() calls it BEFORE the state switch (so WAIT/HALT/RESET
  *     are covered) and once per instruction inside the STATE_RUN loop.
  *
@@ -153,19 +153,14 @@ function fakeClock(start) {
     const html = read("pdp11.html");
     const tagAt = html.indexOf("src/core/deadline-queue.js");
     assert.ok(tagAt !== -1, "pdp11.html must load src/core/deadline-queue.js");
-    const legacyAt = html.indexOf("src/iopage.js");
-    assert.ok(legacyAt === -1 || tagAt < legacyAt,
-        "deadline-queue.js must load before the legacy iopage.js");
     const browserAt = html.indexOf("src/browser-machine.js");
     assert.ok(browserAt === -1 || tagAt < browserAt,
         "deadline-queue.js must load before browser-machine.js");
 
-    const boot = read("tools/headless-boot.js");
+    // The core headless harness is the one that stays.
+    const boot = read("tools/headless-machine.js");
     const bootQueueAt = boot.indexOf("src/core/deadline-queue.js");
-    const bootIoPageAt = boot.indexOf('"src/iopage.js"');
-    assert.ok(bootQueueAt !== -1, "headless-boot.js must load the deadline queue");
-    assert.ok(bootIoPageAt === -1 || bootQueueAt < bootIoPageAt,
-        "headless-boot.js must load the queue before iopage.js");
+    assert.ok(bootQueueAt !== -1, "headless-machine.js must load the deadline queue");
 
     console.log("PASS test 2: deadline queue factory exposed and loaded before its users");
 })();
@@ -175,8 +170,7 @@ function fakeClock(start) {
 // ----------------------------------------------------------------------
 (function adaptersExposeDrain() {
     const adapters = [
-        "src/iopage.js",          // legacy stack (?core=0 rollback path)
-        "src/browser-machine.js", // core stack in the browser (default)
+        "src/browser-machine.js", // core stack in the browser
         "tools/headless-machine.js", // core stack in Node
     ];
     for (const rel of adapters) {

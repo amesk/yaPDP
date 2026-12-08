@@ -2,12 +2,12 @@
 /**
  * LP11 paper-copy modular tests.
  *
- * Exercises src/lp11paper.js — the ONE text state machine both printer paths
- * share (the devices/lp11.js Device and the legacy iopage.js closure). It used
- * to live twice, and the copies drifted: the Device wrote a literal two-character
- * "\f" instead of a real page break, and only the legacy copy padded TABs. This
- * suite pins the shared behaviour, plus the source-level parity guard that keeps
- * either implementation from growing its own copy again.
+ * Exercises src/lp11paper.js — the ONE text state machine the LP11 printer
+ * path (the devices/lp11.js Device) uses. It used to be duplicated, and the
+ * copies drifted: one wrote a literal two-character "\f" instead of a real
+ * page break, and only the other padded TABs. This suite pins the shared
+ * behaviour, plus the source-level guard that keeps the Device from growing
+ * its own copy of the state machine again.
  *
  * The stream under test is what a 2.11BSD lpd writes to the LP11 controller:
  * printable ASCII, BS (0o10), TAB (0o11), LF (0o12), CR (0o15) and FF (0o14).
@@ -25,7 +25,6 @@ const assert = require("assert");
 const ROOT = path.join(__dirname, "..");
 const PAPER_PATH = path.join(ROOT, "src", "lp11paper.js");
 const DEVICE_PATH = path.join(ROOT, "src", "devices", "lp11.js");
-const IOPAGE_PATH = path.join(ROOT, "src", "iopage.js");
 const PAGE_PATH = path.join(ROOT, "pdp11.html");
 
 const paper = require(PAPER_PATH);
@@ -282,30 +281,24 @@ function run() {
         }
     }
 
-    // 11. Parity guard: both printer paths must delegate to this module instead
-    //     of carrying their own copy of the state machine again.
+    // 11. Parity guard: the printer path must delegate to this module instead
+    //     of carrying its own copy of the state machine again.
     {
         const device = fs.readFileSync(DEVICE_PATH, "utf8");
-        const iopage = fs.readFileSync(IOPAGE_PATH, "utf8");
         const page = fs.readFileSync(PAGE_PATH, "utf8");
 
         assert.ok(/require\("\.\.\/lp11paper\.js"\)/.test(device),
             "devices/lp11.js must require src/lp11paper.js");
-        assert.ok(/Lp11PaperLib\.printDocument/.test(iopage),
-            "iopage.js must print through src/lp11paper.js");
-        assert.ok(/lp11paper\.js/.test(iopage),
-            "iopage.js must load src/lp11paper.js");
+        assert.ok(/Lp11Paper\.printDocument/.test(device),
+            "devices/lp11.js must print through src/lp11paper.js");
         assert.ok(!/function\s+lp11TextPut/.test(device),
             "devices/lp11.js must not keep its own textPut copy");
-        assert.ok(!/function\s+lp11TextPut/.test(iopage),
-            "iopage.js must not keep its own textPut copy");
 
         const paperTag = page.indexOf("src/lp11paper.js");
-        const legacyTag = page.indexOf("src/iopage.js");
         const deviceTag = page.indexOf("src/devices/lp11.js");
         assert.ok(paperTag !== -1, "pdp11.html must load src/lp11paper.js");
-        assert.ok(paperTag < legacyTag && paperTag < deviceTag,
-            "pdp11.html must load src/lp11paper.js before either printer path");
+        assert.ok(paperTag < deviceTag,
+            "pdp11.html must load src/lp11paper.js before devices/lp11.js");
     }
 
     console.log("lp11-text.test.js: all tests passed");

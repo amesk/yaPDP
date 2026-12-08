@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 /**
- * LP11 ON LINE operator-key modular tests.
+ * LP11 ON LINE operator-key tests (core device).
  *
- * Extracts the pure lp11OnlineToggle() helper straight from the real source
- * (src/iopage.js) so the test exercises the production logic rather than a
- * copy, then runs it in an isolated VM context. Also does light source-level
- * checks that the OFF LINE behaviour is wired up: the LPDB print path is gated
- * on lp11Online and the state starts ON LINE.
+ * Drives the real Lp11 Device from src/devices/lp11.js — the production core
+ * printer — instead of extracting the old closure, and adds a
+ * few source-level guards on the same module for the OFF LINE / sticky ERROR
+ * wiring and the READY LED pacing.
+ *
+ * Behaviour under test:
+ *   - the printer starts ON LINE;
+ *   - the ON LINE key flips the state and syncs the LED/key ".off" class;
+ *   - going OFF LINE mid-print stops the renderer and releases a throttled
+ *     guest (DONE restored, receive/transmit interrupt still honoured);
+ *   - an LPDB write while OFF LINE is consumed instantly: DONE stays set and
+ *     the sticky ERROR bit is latched so the OS driver can report an error;
+ *   - reading LPCS clears that sticky ERROR bit;
+ *   - an LPCS write preserves DONE/ERROR (only IE is updated);
+ *   - returning ON LINE clears a latched ERROR.
  *
  * Run with:  node tests/lp11-online.test.js
  *
@@ -16,123 +26,201 @@
 
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 const assert = require("assert");
 
-const SOURCE_PATH = path.join(__dirname, "..", "src", "iopage.js");
+const { Lp11 } = require(path.join(__dirname, "..", "src", "devices", "lp11.js"));
+const DEVICE_PATH = path.join(__dirname, "..", "src", "devices", "lp11.js");
+const G60_PATH = path.join(__dirname, "..", "src", "g60printer.js");
 
-// ------------------------------------------------------------------
-// Minimal brace-balancing extractor for a single top-level function.
-// ------------------------------------------------------------------
-function extractBlock(src, startMarker) {
-    const start = src.indexOf(startMarker);
-    if (start === -1) {
-        throw new Error("marker not found: " + startMarker);
-    }
-    const braceOpen = src.indexOf("{", start);
-    if (braceOpen === -1) {
-        throw new Error("no opening brace for: " + startMarker);
-    }
-    let depth = 0;
-    for (let i = braceOpen; i < src.length; i++) {
-        const c = src[i];
-        if (c === "{") depth++;
-        else if (c === "}") {
-            depth--;
-            if (depth === 0) return src.slice(start, i + 1);
-        }
-    }
-    throw new Error("unbalanced braces for: " + startMarker);
-}
+const LPCS = 0o4;
+const LPDB = 0o6;
+const LP_LPCS_DONE = 0x80;
+const LP_LPCS_IE = 0x40;
+const LP_LPCS_ERR = 0x20;
 
-function loadToggle() {
-    const src = fs.readFileSync(SOURCE_PATH, "utf8");
-    const fn = extractBlock(src, "function lp11OnlineToggle");
-    const sandbox = {};
-    vm.createContext(sandbox);
-    vm.runInContext(fn + "\n; this.toggle = lp11OnlineToggle;", sandbox);
-    return sandbox.toggle;
+function makeDevice() {
+    const cpu = { interruptRequested: 0, runState: 0 };
+    const machine = { host: { cpu } };
+    return { cpu, dev: new Lp11(machine, "lp11", { regions: [] }) };
 }
 
 function run() {
-    const toggle = loadToggle();
-    const src = fs.readFileSync(SOURCE_PATH, "utf8");
-
-    // --- Pure toggle behaviour: flips the state ------------------------------
-    assert.strictEqual(toggle(true), false, "ON LINE → OFF LINE");
-    assert.strictEqual(toggle(false), true, "OFF LINE → ON LINE");
+    const src = fs.readFileSync(DEVICE_PATH, "utf8");
 
     // --- The ON LINE state starts enabled ------------------------------------
-    assert.ok(/let\s+lp11Online\s*=\s*true\s*;/.test(src),
-        "lp11Online must start true (printer on line at power-on)");
+    {
+        const { dev } = makeDevice();
+        assert.strictEqual(dev.lp11Online, true,
+            "the printer must be on line at power-on");
+    }
 
-    // --- The LPDB print path is gated on lp11Online --------------------------
-    assert.ok(/if\s*\(\s*lp11Online\s*\)\s*\{/.test(src),
-        "LPDB print path must be gated on lp11Online (no output when OFF LINE)");
+    // --- Pure toggle behaviour: flips the state ------------------------------
+    {
+        const { dev } = makeDevice();
+        dev.onLine();
+        assert.strictEqual(dev.lp11Online, false, "ON LINE → OFF LINE");
+        dev.onLine();
+        assert.strictEqual(dev.lp11Online, true, "OFF LINE → ON LINE");
+    }
 
-    // --- The operator key is exported and syncs LED + key via ".off" ---------
-    assert.ok(/window\.lp11OnLine\s*=\s*lp11OnLine\s*;/.test(src),
-        "lp11OnLine must be exported on window");
-    assert.ok(/classList\.toggle\("off",\s*!lp11Online\)/.test(src),
-        "ON LINE toggle must sync the LED/key .off class");
-    assert.ok(/wasOnline\s*=\s*lp11Online/.test(src) && /lp11Printer\.stop\(\)/.test(src),
-        "going OFF LINE mid-print must stop the current print cycle (lp11Printer.stop())");
+    // --- Going OFF LINE mid-print stops the renderer -------------------------
+    {
+        const { dev } = makeDevice();
+        let stopped = 0;
+        dev.lp11Printer = { stop() { stopped++; }, isBusy() { return true; } };
 
-    // --- READY LED is driven from the printer's busy state ------------------
-    const g60 = fs.readFileSync(path.join(__dirname, "..", "src", "g60printer.js"), "utf8");
+        dev.onLine(); // OFF LINE
+        assert.strictEqual(stopped, 1,
+            "going OFF LINE mid-print must stop the current print cycle");
+        assert.ok(dev.lpcs & LP_LPCS_DONE,
+            "going OFF LINE must release a throttled guest (DONE restored)");
+    }
+
+    // --- OFF LINE with IE still raises the printer interrupt -----------------
+    {
+        const { cpu, dev } = makeDevice();
+        dev.access(LPCS, LP_LPCS_IE, false);
+        cpu.interruptRequested = 0;
+
+        dev.onLine(); // OFF LINE
+        assert.strictEqual(cpu.interruptRequested, 1,
+            "restoring DONE while LPCS IE is set must request the interrupt");
+    }
+
+    // --- The operator key syncs the LED and key ".off" classes ---------------
+    {
+        const { dev } = makeDevice();
+        const classes = [];
+        const led = { classList: { toggle(name, on) { classes.push(["led", name, on]); } } };
+        const key = { classList: { toggle(name, on) { classes.push(["key", name, on]); } } };
+        const previous = globalThis.document;
+        globalThis.document = {
+            getElementById(id) {
+                if (id === "lp11-online-led") return led;
+                if (id === "lp11-online-key") return key;
+                return null;
+            },
+        };
+        try {
+            dev.onLine(); // OFF LINE
+            assert.deepStrictEqual(classes, [["led", "off", true], ["key", "off", true]],
+                "OFF LINE must add the .off class to the LED and the key");
+            classes.length = 0;
+            dev.onLine(); // ON LINE
+            assert.deepStrictEqual(classes, [["led", "off", false], ["key", "off", false]],
+                "ON LINE must remove the .off class from the LED and the key");
+        } finally {
+            if (previous === undefined) delete globalThis.document;
+            else globalThis.document = previous;
+        }
+    }
+
+    // --- An LPDB write while OFF LINE is consumed instantly ------------------
+    {
+        const { dev } = makeDevice();
+        dev.onLine(); // OFF LINE
+        dev.access(LPDB, "A".charCodeAt(0), false);
+
+        assert.ok(dev.lpcs & LP_LPCS_DONE,
+            "an OFF LINE byte is consumed instantly: DONE stays set");
+        assert.ok(dev.lpcs & LP_LPCS_ERR,
+            "an OFF LINE byte latches the sticky ERROR bit");
+        assert.deepStrictEqual(dev.lp11Buffer, [],
+            "nothing reaches the paper copy while OFF LINE");
+        assert.strictEqual(dev.lp11CurrentLine, "",
+            "nothing reaches the current line while OFF LINE");
+    }
+
+    // --- A printable LPDB write while ON LINE still reaches the paper copy ---
+    {
+        const { dev } = makeDevice();
+        dev.access(LPDB, "A".charCodeAt(0), false);
+        dev.access(LPDB, 0o12, false); // LF completes the line
+        assert.deepStrictEqual(dev.lp11Buffer, ["A"],
+            "an ON LINE byte prints into the paper copy");
+    }
+
+    // --- Reading LPCS clears the sticky ERROR flag ---------------------------
+    {
+        const { dev } = makeDevice();
+        dev.onLine(); // OFF LINE
+        dev.access(LPDB, 0x41, false); // latches ERROR
+        const lpcs = dev.access(LPCS, -1, false);
+        assert.ok(lpcs & LP_LPCS_DONE, "the read still reports DONE");
+        assert.ok(!(dev.lpcs & LP_LPCS_ERR),
+            "an LPCS read clears the sticky ERROR flag");
+    }
+
+    // --- An LPCS write preserves DONE and ERROR (only IE is updated) --------
+    {
+        const { dev } = makeDevice();
+        dev.onLine(); // OFF LINE
+        dev.access(LPDB, 0x41, false); // latches ERROR
+        assert.ok(dev.lpcs & LP_LPCS_ERR, "ERROR is latched before the write");
+        dev.access(LPCS, LP_LPCS_IE, false);
+        assert.ok(dev.lpcs & LP_LPCS_DONE,
+            "an LPCS write must preserve DONE");
+        assert.ok(dev.lpcs & LP_LPCS_ERR,
+            "an LPCS write must preserve ERROR");
+        assert.ok(dev.lpcs & LP_LPCS_IE, "an LPCS write updates IE");
+    }
+
+    // --- Returning ON LINE clears a latched ERROR flag ----------------------
+    {
+        const { dev } = makeDevice();
+        dev.onLine(); // OFF LINE
+        dev.access(LPDB, 0x41, false); // latches ERROR
+        dev.onLine(); // ON LINE
+        assert.ok(!(dev.lpcs & LP_LPCS_ERR),
+            "returning ON LINE must clear the latched ERROR flag");
+    }
+
+    // --- Source-level wiring of the OFF LINE / READY paths -----------------
+    assert.ok(/this\.lp11Online\s*=\s*true\s*;/.test(src),
+        "the device must start with lp11Online = true");
+    assert.ok(/if\s*\(\s*this\.lp11Online\s*\)\s*\{/.test(src),
+        "the LPDB print path must be gated on lp11Online");
+    assert.ok(/lpcs\s*&=\s*~LP_LPCS_DONE/.test(src),
+        "an LPDB write of a printable byte must clear DONE (throttle the CPU)");
+    assert.ok(/lpcs\s*\|=\s*LP_LPCS_DONE/.test(src),
+        "DONE must be re-asserted on character consumption / instant drop");
+    assert.ok(/const\s+LP_LPCS_ERR\s*=/.test(src),
+        "LPCS must define a sticky ERROR bit");
+    assert.ok(/LP_LPCS_DONE\s*\|\s*LP_LPCS_ERR/.test(src),
+        "the not-ready LPDB write must latch the ERROR flag (DONE stays set)");
+    assert.ok(/lpcs\s*&=\s*~LP_LPCS_ERR/.test(src),
+        "an LPCS read must clear the sticky ERROR flag");
+    assert.ok(/\(this\.lpcs\s*&\s*\(LP_LPCS_DONE\s*\|\s*LP_LPCS_ERR\)\)/.test(src),
+        "an LPCS write must preserve DONE and ERROR (only IE is updated)");
+    assert.ok(/wasOnline\s*=\s*this\.lp11Online/.test(src) &&
+        /lp11Printer\.stop\(\)/.test(src),
+        "going OFF LINE mid-print must stop the current print cycle");
+    assert.ok(/classList\.toggle\("off",\s*!this\.lp11Online\)/.test(src),
+        "the ON LINE toggle must sync the LED/key .off class");
+
+    // --- The READY LED is driven from the printer's busy state --------------
+    const g60 = fs.readFileSync(G60_PATH, "utf8");
     assert.ok(/this\.isBusy\s*=\s*function\s*\(\)/.test(g60),
         "G60Printer must expose isBusy() so the READY LED can track printing");
     assert.ok(/lp11Printer\.isBusy/.test(src),
-        "LP11 ready ticker must poll lp11Printer.isBusy()");
-    assert.ok(/setInterval\(lp11ReadyTick/.test(src),
-        "LP11 ready ticker must poll on an interval to sync the READY LED");
+        "the LP11 ready ticker must poll lp11Printer.isBusy()");
+    assert.ok(/setInterval\(tick,\s*120\)/.test(src),
+        "the LP11 ready ticker must poll on an interval to sync the READY LED");
     assert.ok(/classList\.toggle\("busy",\s*busy\)/.test(src),
-        "READY LED must get the .busy class while the printer is printing");
+        "the READY LED must get the .busy class while the printer is printing");
 
-    // --- Historically-accurate DONE throttling ------------------------------
-    // The LP11 must NOT keep DONE always set: writing a printable byte to LPDB
-    // clears DONE and the renderer's onChar callback re-asserts it as the
-    // character is consumed, throttling the CPU at printer speed. Dropped
-    // (unprintable) bytes and any byte while OFF LINE are consumed instantly
-    // and keep DONE set, so the OS never blocks or hangs.
+    // --- The G60 instance keeps the fast pacing and composes glyphs ---------
     {
-        // onChar must be wired into the LP11 printer instance.
-        const lp11OptsStart = src.indexOf('new window.G60Printer("lp11_printer"');
-        assert.ok(lp11OptsStart !== -1, "LP11 must create its G60Printer instance");
-        const lp11OptsEnd = src.indexOf("});", lp11OptsStart);
-        assert.ok(lp11OptsEnd !== -1 && lp11OptsEnd > lp11OptsStart,
-            "LP11 G60 options block must be closed");
-        const lp11Opts = src.slice(lp11OptsStart, lp11OptsEnd);
-        assert.ok(/onChar:\s*function\s*\(\s*\)/.test(lp11Opts),
-            "LP11 G60 instance must wire an onChar callback that re-asserts DONE");
-        assert.ok(/charsPerTick:\s*3/.test(lp11Opts),
-            "LP11 G60 instance must keep the fast charsPerTick pacing");
-
-        // A printable LPDB write must clear DONE to throttle the CPU...
-        assert.ok(/lpcs\s*&=\s*~LP_LPCS_DONE/.test(src),
-            "LPDB write of a printable byte must clear DONE (throttle the CPU)");
-        // ...and DONE must be re-asserted when the character is consumed or
-        // when a dropped byte is consumed instantly.
-        assert.ok(/lpcs\s*\|=\s*LP_LPCS_DONE/.test(src),
-            "DONE must be re-asserted on character consumption / instant drop");
-        // Not ready (OFF LINE / powered off): the byte is consumed instantly,
-        // DONE stays set so the OS never blocks, and the sticky ERROR flag is
-        // latched so the OS driver can report an error.
-        assert.ok(/consumed instantly, DONE stays set/.test(src),
-            "not-ready LPDB path must consume the byte instantly");
-        assert.ok(/const\s+LP_LPCS_ERR\s*=/.test(src),
-            "LPCS must define a sticky ERROR bit");
-        assert.ok(/LP_LPCS_DONE\s*\|\s*LP_LPCS_ERR/.test(src),
-            "not-ready LPDB write must latch the ERROR flag (DONE stays set)");
-        assert.ok(/A read clears the sticky ERROR flag/.test(src),
-            "an LPCS read must clear the sticky ERROR flag");
-        assert.ok(/clear any latched/.test(src),
-            "returning ON LINE must clear the latched ERROR flag");
-        assert.ok(/\(lpcs & \(LP_LPCS_DONE \| LP_LPCS_ERR\)\)/.test(src),
-            "an LPCS write must preserve DONE and ERROR (only IE is updated)");
-        // Going OFF LINE mid-print must restore DONE (release a throttled guest).
-        assert.ok(/Going OFF LINE stops the renderer's pacing timer/.test(src),
-            "OFF LINE transition must restore DONE after stopping the renderer");
+        const optsStart = src.indexOf('new window.G60Printer("lp11_printer"');
+        assert.ok(optsStart !== -1, "the LP11 must create its G60Printer instance");
+        const optsEnd = src.indexOf("});", optsStart);
+        assert.ok(optsEnd !== -1 && optsEnd > optsStart,
+            "the LP11 G60 options block must be closed");
+        const opts = src.slice(optsStart, optsEnd);
+        assert.ok(/onChar:\s*function\s*\(\s*\)/.test(opts),
+            "the LP11 G60 instance must wire an onChar callback that re-asserts DONE");
+        assert.ok(/charsPerTick:\s*3/.test(opts),
+            "the LP11 G60 instance must keep the fast charsPerTick pacing");
     }
 
     console.log("lp11-online.test.js: all tests passed");

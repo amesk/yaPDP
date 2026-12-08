@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Headless write-back tests — the full guest write path on the NEW
- * headless machine layer (no iopage.js, no browser).
+ * headless machine layer (no browser adapter, no browser).
  *
  *   1. RT-11 boots headlessly; the guest creates a file (COPY) — real
  *      writes land in the DiskService cache and are marked dirty.
@@ -10,9 +10,9 @@
  *   3. A fresh machine boots from the written-back imageBytes — DIR must
  *      show the file and TYPE must print it (the write survived).
  *
- * This is the headless-stack twin of tests/disk-path.test.js (which runs
- * the iopage.js machine); it anchors the write-back contract of
- * bootHeadless ({ writeBlock, imageBytes }).
+ * This mirrors tests/disk-path.test.js at the headless boundary; it
+ * anchors the write-back contract of bootHeadless
+ * ({ writeBlock, imageBytes }).
  *
  * Run with:  node tests/writeback.test.js
  * Exit code 0 = passed, non-zero = failure.
