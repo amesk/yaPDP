@@ -9,7 +9,7 @@ Use the sidebar to switch between:
 - **[TTY 1 / TTY 2](#user-terminals)** — user video terminals (VT52 or VT100), shown only when configured.
 - **[Printer](#printer)** — the LP11 line printer page, shown only when configured.
 - **[Display](#vt11)** — the VT11 vector-graphics CRT page, shown only when configured.
-- **[Storage](#storage)** — storage media in two tabs: Images (drop zone, mounted images) and Paper Tapes (reader, punch export).
+- **[Storage](#storage)** — storage media in three tabs: Images (the image library — import, selection, Delete, Download, Reset image / Reset all; the default tab), Drive Assignments (the mount / unmount / boot rows) and Paper Tapes (reader, punch export).
 - **[Config](#config)** — configure the emulated peripherals (persisted between sessions).
 - **Info** — detailed instructions, OS reference and the About block (version, website, author and license).
 

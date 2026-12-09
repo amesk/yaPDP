@@ -87,6 +87,8 @@ async function main() {
                 active: !!(pageEl && pageEl.classList.contains("active")),
                 missing: missing,
                 headings: headings,
+                assignTab: !!document.getElementById("storage-tab-assign"),
+                assignPanel: !!document.getElementById("storage-panel-assign"),
                 legacyHidden: !!(legacy && legacy.hidden),
                 librarySelect: !!(select && typeof select.options.length === "number"),
                 anywaySlots: [1, 2, 3].filter((n) => document.getElementById(
@@ -98,10 +100,10 @@ async function main() {
             JSON.stringify(storage));
         h.check("every refactored Storage control is present",
             storage.missing.length === 0, "missing: " + storage.missing.join(", "));
-        h.check("Image Library and Drive Assignments are both rendered",
+        h.check("the Image Library is rendered and Drive Assignments has its own tab",
             storage.headings.indexOf("Image Library") !== -1 &&
-            storage.headings.indexOf("Drive Assignments") !== -1,
-            JSON.stringify(storage.headings));
+            storage.assignTab && storage.assignPanel,
+            JSON.stringify(storage));
         h.check("the three assignment rows carry their 'Assign anyway' buttons",
             storage.anywaySlots === 3, JSON.stringify(storage));
         h.check("the Image Library select is a real list (it may be empty)",

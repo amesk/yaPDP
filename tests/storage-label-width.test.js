@@ -348,6 +348,26 @@ async function run() {
             "image, device, Mount and Boot share ONE row — the row must not " +
             "wrap into a stack of separate lines");
 
+        // The Storage page splits the library and the assignment rows into
+        // two tabs: the rows (and their drop-independent lists) live in their
+        // own panel, while the import drop zone stays in the Images panel.
+        for (const id of ["storage-tab-images", "storage-tab-assign", "storage-tab-tapes"]) {
+            assert.ok(new RegExp('id="' + id + '"').test(html),
+                "the Storage tab bar must offer " + id);
+        }
+        assert.ok(/class="config-tab active" id="storage-tab-images"/.test(html),
+            "Images is the default Storage tab");
+        const imagesPanel = html.slice(html.indexOf('id="storage-panel-images"'),
+            html.indexOf('id="storage-panel-assign"'));
+        const assignPanel = html.slice(html.indexOf('id="storage-panel-assign"'),
+            html.indexOf('id="storage-panel-tapes"'));
+        assert.ok(/id="drop-zone"/.test(imagesPanel),
+            "the import drop zone lives in the Images panel");
+        assert.ok(!/class="assign-row"/.test(imagesPanel),
+            "no assignment row stays behind in the Images panel");
+        assert.strictEqual((assignPanel.match(/class="assign-row"/g) || []).length, 3,
+            "all three assignment rows live in the Drive Assignments panel");
+
         const css = fs.readFileSync(CSS, "utf8");
         assert.ok(/\.assign-row\s*\{[^}]*display:\s*flex[^}]*gap:/.test(css),
             ".assign-row is a tight flex line");

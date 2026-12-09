@@ -47,7 +47,7 @@ const SIDEBAR_PAGES = [
   { target: 'user-terminals', name: 'TTY 1 / TTY 2', descEn: 'user video terminals (VT52 or VT100), shown only when configured.', descRu: 'пользовательские видеотерминалы (VT52 или VT100), показываются только если настроены.' },
   { target: 'printer', name: 'Printer', descEn: 'the LP11 line printer page, shown only when configured.', descRu: 'страница построчного принтера LP11, показывается только если настроен.' },
   { target: 'vt11', name: 'Display', descEn: 'the VT11 vector-graphics CRT page, shown only when configured.', descRu: 'страница векторного CRT VT11, показывается только если настроен.' },
-  { target: 'storage', name: 'Storage', descEn: 'storage media in two tabs: Images (drop zone, mounted images) and Paper Tapes (reader, punch export).', descRu: 'носители в двух вкладках: Images (зона перетаскивания, смонтированные образы) и Paper Tapes (читатель, экспорт перфоратора).' },
+  { target: 'storage', name: 'Storage', descEn: 'storage media in three tabs: Images (the image library — import, selection, Delete, Download, Reset image / Reset all; the default tab), Drive Assignments (the mount / unmount / boot rows) and Paper Tapes (reader, punch export).', descRu: 'носители в трёх вкладках: Images (библиотека образов — импорт, выбор, Delete, Download, Reset image / Reset all; вкладка по умолчанию), Drive Assignments (строки mount / unmount / boot) и Paper Tapes (читатель, экспорт перфоратора).' },
   { target: 'config', name: 'Config', descEn: 'configure the emulated peripherals (persisted between sessions).', descRu: 'настройка эмулируемых периферийных устройств (сохраняется между сессиями).' },
   { target: '', name: 'Info', descEn: 'detailed instructions, OS reference and the About block (version, website, author and license; the version marker at the bottom of the sidebar opens this page).', descRu: 'подробные инструкции, справочник по ОС и блок About (версия, сайт, автор и лицензия; маркер версии внизу боковой панели открывает эту страницу).' },
 ];
@@ -1110,8 +1110,8 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
 
         <p className="text-sm leading-relaxed text-[#c8b890]">
           {lang === 'en'
-            ? 'The page has two tabs — Images and Paper Tapes — because the two workflows are completely different. An image is a whole device mounted into the machine and remembered between sessions; a paper tape is a stream of bytes the reader walks through from the first frame to the end.'
-            : 'Страница состоит из двух вкладок — «Образы» и «Перфоленты» — потому что это два совершенно разных сценария. Образ — это целое устройство, подключённое к машине и запоминаемое между сеансами; перфолента — поток байтов, который считыватель проходит от первого кадра до конца.'}
+            ? 'The page has three tabs — Images, Drive Assignments and Paper Tapes — because the workflows are completely different. An image is a whole device imported once and kept in the library; a drive assignment row mounts an image into the machine and is remembered between sessions; a paper tape is a stream of bytes the reader walks through from the first frame to the end. Images is the default tab.'
+            : 'Страница состоит из трёх вкладок — «Images», «Drive Assignments» и «Paper Tapes» — потому что это разные сценарии. Образ — это целое устройство, один раз импортированное в библиотеку; строка назначения привода монтирует образ в машину и запоминается между сеансами; перфолента — поток байтов, который считыватель проходит от первого кадра до конца. Вкладка по умолчанию — Images.'}
         </p>
 
         <div className="space-y-3 text-xs">

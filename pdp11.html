@@ -1554,14 +1554,19 @@
     <div class="page" id="page-storage">
       <h2>Storage</h2>
       <p>
-        Manage storage media: load a paper tape, import disk or tape images by
-        drag & drop, and unmount mounted images.
+        Manage storage media in three sections. <strong>Images</strong> holds the image
+        library &mdash; import disk or tape images by drag & drop, download them or reset
+        their saved writes; <strong>Drive Assignments</strong> mounts an image into an
+        emulated drive, unmounts it or boots from it; <strong>Paper Tapes</strong> loads and
+        rewinds the paper-tape reader and exports the punch tape.
       </p>
 
       <div class="config-tabs">
         <div class="config-tab-bar" role="tablist" aria-label="Storage sections">
           <button type="button" class="config-tab active" id="storage-tab-images" role="tab" aria-selected="true"
             aria-controls="storage-panel-images" data-config-tab="images">Images</button>
+          <button type="button" class="config-tab" id="storage-tab-assign" role="tab" aria-selected="false"
+            aria-controls="storage-panel-assign" data-config-tab="assign">Drive Assignments</button>
           <button type="button" class="config-tab" id="storage-tab-tapes" role="tab" aria-selected="false"
             aria-controls="storage-panel-tapes" data-config-tab="tapes">Paper Tapes</button>
         </div>
@@ -1627,7 +1632,15 @@
               </div>
             </div>
 
-            <h3 class="storage-section-title">Drive Assignments</h3>
+            <span class="config-hint">Mount, Unmount and Boot live on the Drive Assignments tab.</span>
+          </div>
+        </div>
+
+        <div class="config-tab-panel" id="storage-panel-assign" role="tabpanel"
+          aria-labelledby="storage-tab-assign">
+          <div class="config-form">
+            <span class="config-hint">Import, Download and Reset image live on the Images tab.
+              Files dropped anywhere on this page are imported there.</span>
 
             <div class="config-field">
               <span class="config-label">Assignments</span>

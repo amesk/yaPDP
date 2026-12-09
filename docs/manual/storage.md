@@ -1,14 +1,14 @@
 ## Storage (paper tape, disk & tape images)
 
-The Storage page manages every kind of storage media. It has two tabs — **Images** and
-**Paper Tapes** — because the two workflows are completely different. An image is a whole device
-mounted into the machine and remembered between sessions; a paper tape is a stream of bytes that the
-reader walks through from the first frame to the end.
+The Storage page manages every kind of storage media. It has three tabs — **Images**, **Drive
+Assignments** and **Paper Tapes** — because the workflows are completely different. An image is a
+whole device imported once and kept in the library; a drive assignment row mounts an image into the
+machine and is remembered between sessions; a paper tape is a stream of bytes that the reader walks
+through from the first frame to the end.
 
 ![The Storage page — Images tab](assets/images/manual/storage.png){.shot}
 
-The Storage page, Images tab: the image library on top, the drive assignment
-slots below.{.shot-caption}
+The Storage page, Images tab: the image library and its actions.{.shot-caption}
 
 **Images tab — Image Library:**
 
@@ -16,7 +16,13 @@ slots below.{.shot-caption}
 - **The file name is the device name.** An image keeps the device URL taken from the file itself: `RP1.DSK.ZST` becomes `rp1.dsk`, which is why the guest boots it with `boot rp1`. Rename the file to the unit you want to use — or leave the name alone and bind the image to a drive afterwards (see below). The table below maps every device to its drive, its controller and its boot command.
 - **Image — the library list.** The list holds every image stored in this browser plus every image the machine currently holds — including one the machine auto-loaded and you never imported, as long as it carries saved guest writes; it stays complete after Unmount and after a reload. The counter beside it follows that list. The line under the list shows the full name, the image size when it is known, and how many blocks the guest has changed, and whether the image came from your own import or the build. **Delete** erases an image you imported from this browser after a confirmation (guest writes included, with an **Export first** shortcut) and is offered only for imported images — detach an image from its drive first. **Download** is offered only when there is something to save — guest writes, or an image you imported; a pristine bundled image is served fresh from the server instead.
 - **Image actions.** **Download** saves the selected image — guest-OS writes included — to your machine; only an image with something to save can be downloaded. **Reset image** discards the saved guest writes of the selected image (and drops the live drive cache, so a running guest re-reads the pristine image instead of flushing the old blocks straight back), **Reset all** discards them for every image, returning the media to its pristine state. Saved writes are overlaid on the base image on the next launch: only the blocks the guest actually wrote are kept, and a saved block always wins over the pristine one.
-- **Drive Assignments.** Three compact slots, each picking an **Image** and a **Device** (rk0-rk7, rl0-rl3, rp0-rp4, ra0-ra3, tm0-tm2). The **Image** list groups what you already hold (**Library**) and the pristine media this build ships (**Shipped** — rk0.dsk, rl0.dsk, rp0.dsk and the like), so a bundled disk can be assigned before it was ever booted; the machine streams it on the first read. **Mount** binds the image to the device and loads it (e.g. rp1.dsk → RP1); while a row holds a binding its Image and Device selectors are locked, so a live drive cannot be re-pointed by accident. **Unmount** appears while the row holds a binding and releases the drive: it drops the binding and takes the medium out of the machine (the image stays in the library), so the drive falls back to its file-name convention on the next boot. **Eject** appears for an image that is loaded in the machine but bound to no drive (a boot medium or a streamed disk) and just takes it out, without touching any binding. **Boot** restarts the machine from the chosen device and switches to the console so you can watch it boot. An image already bound in another row cannot be selected, and an image whose size does not fit the controller (an RP06 image on an RK05-only RK11) is refused unless you press **Assign anyway** (the override is remembered: a persisted assignment is not asked again after a reload). An image whose file name is a drive's own name (`rk0.dsk`, `rp2.dsk`) is the medium that drive reads even with no binding at all, so mounting it on another drive would put one cartridge in two drives; the row says so and leaves that deliberate choice to **Assign anyway**. A device used by two rows is refused with an explanation. Mounted images live in browser storage (IndexedDB) and are re-mounted automatically on the next launch.
+![The Storage page — Drive Assignments tab](assets/images/manual/storage-assign.png){.shot}
+
+The Storage page, Drive Assignments tab: the mount, unmount and boot rows.{.shot-caption}
+
+**Drive Assignments tab:**
+
+- **Three compact slots.** Each picks an **Image** and a **Device** (rk0-rk7, rl0-rl3, rp0-rp4, ra0-ra3, tm0-tm2). The **Image** list groups what you already hold (**Library**) and the pristine media this build ships (**Shipped** — rk0.dsk, rl0.dsk, rp0.dsk and the like), so a bundled disk can be assigned before it was ever booted; the machine streams it on the first read. **Mount** binds the image to the device and loads it (e.g. rp1.dsk → RP1); while a row holds a binding its Image and Device selectors are locked, so a live drive cannot be re-pointed by accident. **Unmount** appears while the row holds a binding and releases the drive: it drops the binding and takes the medium out of the machine (the image stays in the library), so the drive falls back to its file-name convention on the next boot. **Eject** appears for an image that is loaded in the machine but bound to no drive (a boot medium or a streamed disk) and just takes it out, without touching any binding. **Boot** restarts the machine from the chosen device and switches to the console so you can watch it boot. An image already bound in another row cannot be selected, and an image whose size does not fit the controller (an RP06 image on an RK05-only RK11) is refused unless you press **Assign anyway** (the override is remembered: a persisted assignment is not asked again after a reload). An image whose file name is a drive's own name (`rk0.dsk`, `rp2.dsk`) is the medium that drive reads even with no binding at all, so mounting it on another drive would put one cartridge in two drives; the row says so and leaves that deliberate choice to **Assign anyway**. A device used by two rows is refused with an explanation. Mounted images live in browser storage (IndexedDB) and are re-mounted automatically on the next launch.
 
 **Which file is which device:**
 

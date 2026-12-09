@@ -308,10 +308,14 @@
         if (!list.length) return;
 
         var done = 0;
+        var imported = false;
 
         function finish() {
             if (done !== list.length) return;
             refreshMountedList();
+            // An import lands in the library, so show the library: the file
+            // may have been dropped while another Storage tab was open.
+            if (imported) showImagesTab();
         }
 
         list.forEach(function (file) {
@@ -393,6 +397,7 @@
                     registerMountProvider(url);
                 }
                 userImages[url] = true;
+                imported = true;
                 // A freshly dropped image replaces whatever was on disk:
                 // discard any previously saved write-back blocks so stale
                 // guest writes cannot overlay the new image.
@@ -1347,6 +1352,14 @@
     function storagePageActive() {
       var page = document.getElementById("page-storage");
       return !!(page && page.classList.contains("active"));
+    }
+
+    // Bring the imported file into view: switch the Storage page to its
+    // Images tab. A no-op while the Storage page is not active.
+    function showImagesTab() {
+      if (!storagePageActive()) return;
+      var tab = document.getElementById("storage-tab-images");
+      if (tab && typeof tab.click === "function") tab.click();
     }
 
     // A dropped file name matches the paper-tape zone (raw or .zst).
