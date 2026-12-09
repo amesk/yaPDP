@@ -54,6 +54,16 @@ const SLOW_3G = {
 const CLS_CWV_BUDGET = 0.1;
 const CLS_STRICT_BUDGET = 0.01;
 
+// The gate's own hard cap (src/loading-gate.js, CEILING_MS). The gauge below is
+// timed from the moment loading-gate.js itself came alive, which is BEFORE
+// LoadingGate.start() arms that cap: on Slow 3G the seven boot scripts in
+// between (pdp11-app.js alone is 209 KB) still have to arrive on their own —
+// ~295 KB at 50 KB/s plus 7 × 400 ms RTT is already ~8.7 s, and only then does
+// the 15 s ceiling start. A 25 s budget therefore left ~1 s of slack for the
+// worst case and flaked on a loaded CI runner (median 25264 ms vs 25000).
+const GATE_CEILING_MS = 15000;
+const GATE_WINDOW_BUDGET_MS = 40000; // ceiling + boot-script arrival, ×1.5
+
 // A fresh console with a fresh power-on view: the artwork passes run for the
 // console the config names, so the measured page is the one a user lands on.
 const CFG = {
@@ -126,9 +136,13 @@ const CLS_COLLECTOR = `
         }).observe({ type: "layout-shift", buffered: true });
     } catch (err) { window.__cls.error = String(err); }
     // The gate announces its lift; freeze the CLS reached at that instant so
-    // "before" and "after" can be told apart.
-    document.addEventListener("yapdp:ready", () => {
+    // "before" and "after" can be told apart. The same event says WHY it lifted:
+    // "settled" (the awaited artwork/fonts/manifest arrived) or "ceiling" (the
+    // 15 s cap fired first — the designed path on Slow 3G, so only reported).
+    document.addEventListener("yapdp:ready", (event) => {
         window.__cls.gateLiftShift = window.__cls.value;
+        window.__cls.gateReason =
+            (event && event.detail && event.detail.reason) || "?";
     });
 `;
 
@@ -201,6 +215,7 @@ async function visit(browser, { throttled }) {
     const atLift = await page.evaluate(() => ({
         cls: window.__cls.value,
         atLift: window.__cls.gateLiftShift,
+        reason: window.__cls.gateReason || "?",
         entries: window.__cls.entries.slice(-6)
     }));
 
@@ -252,6 +267,7 @@ async function main() {
         const clsAfterLift = coldResults.map((r) => r.atLift.atLift ?? r.atLift.cls);
         const clsTotal = coldResults.map((r) => r.settled.cls);
         const gateMs = coldResults.map((r) => r.gateMs);
+        const gateReasons = coldResults.map((r) => r.atLift.reason);
 
         const medianAtLift = median(clsAfterLift);
         const medianTotal = median(clsTotal);
@@ -262,13 +278,18 @@ async function main() {
             clsTotal.map((v) => v.toFixed(4)).join(", "));
         console.log("                 gate lifted at  = " +
             gateMs.map((v) => v + "ms").join(", ") + " (median " +
-            median(gateMs) + "ms)");
+            median(gateMs) + "ms; by " + gateReasons.join(", ") + ")");
 
-        // The gate has a 15 s ceiling by design; allow slack for the throttle.
-        check("cold visits lift the gate well inside its ceiling (25s)",
-            median(gateMs) < 25000,
-            "median gate window " + median(gateMs) + "ms (whole load: " +
-            coldResults.map((r) => r.loadMs).join(", ") + "ms)");
+        // The gate has a 15 s ceiling by design, but the window timed here also
+        // contains the boot scripts that arrive between loading-gate.js and
+        // LoadingGate.start() — see GATE_WINDOW_BUDGET_MS. A gate that hangs is
+        // still caught: the ceiling bounds the settling half, the budget the
+        // whole window.
+        check("cold visits lift the gate inside the ceiling plus boot arrival (40s)",
+            median(gateMs) < GATE_WINDOW_BUDGET_MS,
+            "median gate window " + median(gateMs) + "ms (ceiling " +
+            GATE_CEILING_MS + "ms; lifted by " + gateReasons.join(", ") +
+            "; whole load: " + coldResults.map((r) => r.loadMs).join(", ") + "ms)");
 
         check("startup shift stays inside the Core Web Vitals budget (0.1)",
             medianTotal <= CLS_CWV_BUDGET,
