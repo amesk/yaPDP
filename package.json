@@ -68,6 +68,7 @@
     "e2e:import-export": "wireit",
     "e2e:state:disk-access": "wireit",
     "e2e:unmount": "wireit",
+    "e2e:core-param": "wireit",
     "e2e:maintenance": "wireit",
     "e2e:firstrun-deeplink": "wireit",
     "e2e:quickboot-take-control": "wireit",
@@ -402,6 +403,22 @@
       "files": [
         "src/**",
         "tests/e2e-unmount-reboot.js",
+        "tests/e2e-teletype-harness.js",
+        "tools/**",
+        "css/**",
+        "*.html",
+        "media/**",
+        "package.json"
+      ]
+    },
+    "e2e:core-param": {
+      "command": "node tools/validate.js e2e:core-param",
+      "dependencies": [
+        "test"
+      ],
+      "files": [
+        "src/**",
+        "tests/e2e-core-param-smoke.js",
         "tests/e2e-teletype-harness.js",
         "tools/**",
         "css/**",

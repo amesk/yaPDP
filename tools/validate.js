@@ -78,6 +78,9 @@ const SUITES = [
     ["e2e:import-export",      ["tests/e2e-import-export.js"]],
     ["e2e:state:disk-access",  ["tests/e2e-state-disk-access.js"]],
     ["e2e:unmount",            ["tests/e2e-unmount-reboot.js"]],
+    // ?core=1 is a legacy switch (the core stack is the default) — this suite
+    // keeps the page and the Storage surface honest for links that carry it.
+    ["e2e:core-param",         ["tests/e2e-core-param-smoke.js"]],
     ["e2e:firstrun-deeplink",  ["tests/e2e-firstrun-deeplink.js"]],
     ["e2e:quickboot-take-control", ["tests/e2e-quickboot-take-control.js"]],
     ["e2e:diskstore",          ["tests/e2e-diskstore.js"]],

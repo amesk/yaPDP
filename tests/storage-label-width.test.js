@@ -72,14 +72,20 @@ function makePage(mounted, bindings) {
     const select = makeSelect();
     const exportSelect = makeSelect();
     const count = { textContent: "" };
-    const full = { textContent: "", hidden: true };
+    const info = { textContent: "", hidden: true };
+    // The three Drive Assignment rows are Storage lists as well: their image
+    // lists must obey the same name budget.
+    const assignSelects = { 1: makeSelect(), 2: makeSelect(), 3: makeSelect() };
     const document = {
         readyState: "complete",        // init() runs
         getElementById(id) {
             if (id === "mounted-select") return select;
             if (id === "downLoadSelect") return exportSelect;
             if (id === "mounted-count") return count;
-            if (id === "mounted-full") return full;
+            if (id === "image-info") return info;
+            if (id === "assign-image-1") return assignSelects[1];
+            if (id === "assign-image-2") return assignSelects[2];
+            if (id === "assign-image-3") return assignSelects[3];
             return null;
         },
         createElement() {
@@ -102,7 +108,7 @@ function makePage(mounted, bindings) {
         window: window,
         document: document,
         console: console,
-        DataLoader: { list: () => mounted.slice() },
+        DataLoader: { list: () => mounted.slice(), get: () => null },
         MountMap: { list: () => bindings || {} },
         DiskStore: {
             listDirty: () => [],
@@ -125,8 +131,9 @@ function makePage(mounted, bindings) {
         options: select.options,
         exportSelect: exportSelect,
         exportOptions: exportSelect.options,
+        assignSelects: assignSelects,
         count: count,
-        full: full,
+        info: info,
         api: sandbox.window.yapdpExportList
     };
 }
@@ -197,19 +204,19 @@ async function run() {
         assert.strictEqual(opt.value, long,
             "the option VALUE stays the full url: shortening is display only, " +
             "so mounting, binding and export keep working on the real image");
-        assert.strictEqual(opt.textContent,
-            page.api.shortImageName(long) + "  " + DOT + " nothing to export",
-            "the visible label is the shortened name plus the markers");
-        assert.strictEqual(opt.title, long + "  " + DOT + " nothing to export",
-            "the untruncated label lives in the option title (open-list tooltip)");
+        assert.strictEqual(opt.textContent, page.api.shortImageName(long),
+            "the visible label is just the shortened name");
+        assert.strictEqual(opt.title, long,
+            "the untruncated name lives in the option title (open-list tooltip)");
 
-        assert.strictEqual(page.full.textContent, long,
-            "the full name of the selected image is printed under the list");
-        assert.strictEqual(page.full.hidden, false,
-            "the caption is visible while an image is selected");
+        assert.strictEqual(page.info.textContent.indexOf(long), 0,
+            "the info line under the list heads with the full name of the " +
+            "selected image — the select itself only shows a shortened name");
+        assert.strictEqual(page.info.hidden, false,
+            "the info line is visible while an image is selected");
 
-        assert.strictEqual(page.select.title, long + "  " + DOT + " nothing to export",
-            "the CLOSED select carries the full label of its selection in its " +
+        assert.strictEqual(page.select.title, long,
+            "the CLOSED select carries the full name of its selection in its " +
             "own tooltip — no need to open the list to read a shortened name");
 
         assert.ok(String(opt.textContent).length < 60,
@@ -224,14 +231,12 @@ async function run() {
         openStorage(page);
 
         const opt = page.options[0];
-        const expected = page.api.shortImageName(long) + "  " + ARROW + "  RP1" +
-            "  " + DOT + " nothing to export";
+        const expected = page.api.shortImageName(long) + "  " + ARROW + "  RP1";
         assert.strictEqual(opt.textContent, expected,
             "the drive binding marker is appended AFTER the shortened name — " +
             "shortening must never swallow it");
-        assert.strictEqual(opt.title, long + "  " + ARROW + "  RP1" +
-            "  " + DOT + " nothing to export",
-            "and the title carries the same markers around the full name");
+        assert.strictEqual(opt.title, long + "  " + ARROW + "  RP1",
+            "and the title carries the same binding around the full name");
         assert.strictEqual(page.select.title, opt.title,
             "the select tooltip repeats that full label");
     }
@@ -269,9 +274,9 @@ async function run() {
         assert.deepStrictEqual(page.options.map((o) => String(o.textContent)),
             ["--mounted images--"],
             "an empty loader still renders the empty option");
-        assert.strictEqual(page.full.textContent, "",
-            "with no image selected the caption is empty");
-        assert.strictEqual(page.full.hidden, true,
+        assert.strictEqual(page.info.textContent, "",
+            "with no image selected the info line is empty");
+        assert.strictEqual(page.info.hidden, true,
             "and collapsed, so the form does not gain a blank line");
         assert.strictEqual(page.select.title, "",
             "a disabled list shows no tooltip");
@@ -308,6 +313,66 @@ async function run() {
         assert.ok(/id="downLoadSelect"[\s\S]{0,400}?<\/select>\s*&nbsp;/.test(html) === false,
             "the old inline flow (select + &nbsp; + button) must not come back — " +
             "it is what wrapped Download onto the next line");
+    }
+
+    // ---- 8. the Drive Assignment rows obey the same rules ---------------
+    {
+        const long = longName(150);
+        const page = makePage([long]);
+        await settle();
+        openStorage(page);
+
+        for (const n of [1, 2, 3]) {
+            const opts = page.assignSelects[n].options;
+            const opt = opts.filter((o) => o.value === long)[0];
+            assert.ok(opt,
+                "row " + n + " must offer the mounted image (the library drives " +
+                "every assignment list)");
+            assert.strictEqual(opt.value, long,
+                "row " + n + " keeps the full url as the option value");
+            assert.strictEqual(opt.textContent, page.api.shortImageName(long),
+                "row " + n + " shortens the name by the same budget as the " +
+                "other Storage lists");
+            assert.ok(String(opt.textContent).length <= 32,
+                "row " + n + " cannot render a 155-character name in full");
+        }
+
+        const html = fs.readFileSync(HTML, "utf8");
+        for (const n of [1, 2, 3]) {
+            assert.ok(new RegExp('<div class="assign-row" data-slot="' + n + '">')
+                .test(html),
+                "assignment slot " + n + " is one compact .assign-row");
+        }
+        assert.ok(/<div class="assign-row" data-slot="1">\s*<select id="assign-image-1"[\s\S]*?<button type="button" id="assign-boot-1"/
+            .test(html),
+            "image, device, Mount and Boot share ONE row — the row must not " +
+            "wrap into a stack of separate lines");
+
+        const css = fs.readFileSync(CSS, "utf8");
+        assert.ok(/\.assign-row\s*\{[^}]*display:\s*flex[^}]*gap:/.test(css),
+            ".assign-row is a tight flex line");
+        assert.ok(/\.assign-row select\s*\{[^}]*flex:\s*1 1 110px[^}]*min-width:\s*0[^}]*max-width:\s*100%/
+            .test(css),
+            "an assignment select shrinks with a long image name instead of " +
+            "widening the page: flex-basis + min-width: 0 + max-width: 100%");
+        assert.ok(/\.assign-row button\s*\{[^}]*flex:\s*none/.test(css),
+            "the action buttons never shrink or wrap away");
+        assert.ok(/#assign-toggle-1,\s*#assign-toggle-2,\s*#assign-toggle-3\s*\{[^}]*min-width:/
+            .test(css),
+            "Mount/Unmount are one button with two labels, so it gets a fixed " +
+            "width that fits the longer label and never resizes on toggle");
+        assert.ok(/\.config-control button:disabled\s*\{[^}]*opacity:\s*0?\.45/
+            .test(css),
+            "a disabled Storage action button (Mount/Unmount/Boot) is dimmed " +
+            "and uses the not-allowed cursor, so it never looks live");
+        assert.ok(/\.config-control button:hover:not\(:disabled\)/.test(css),
+            "a disabled button must not light up on hover");
+        assert.ok(/\.assign-row \.config-warning,\s*\n\.assign-row \.config-hint\s*\{[^}]*flex:\s*1 0 100%/
+            .test(css),
+            "a warning/hint takes its own line under the controls, so three " +
+            "rows stay three lines tall");
+        assert.ok(/\.assign-row \.config-warning:empty\s*\{\s*display:\s*none/.test(css),
+            "an empty warning collapses: no vertical growth without a reason");
     }
 
     console.log("storage-label-width: all checks passed");
