@@ -2909,7 +2909,17 @@ function boot(opts) {
     // opts.interactive).
     var bootToken = "";
     var bootTape = null;
-    if (!forceInteractive &&
+    // Explicit device from the caller — the Storage page's Drive Assignments
+    // rows boot the device they name. This is the only per-device path: with
+    // no opts.device the decision below is byte-for-byte what it always was.
+    var explicitDevice = (opts && opts.device) ? String(opts.device).trim() : "";
+    if (explicitDevice) {
+        var explicit = explicitDevice.toUpperCase();
+        if (/^[A-Z]{2}[0-7]?$/.test(explicit)) {
+            bootToken = explicit.length === 2 ? explicit + "0" : explicit;
+        }
+    }
+    if (!bootToken && !forceInteractive &&
         typeof Config !== "undefined" && Config.get &&
         Config.get().bootDevice === "last" &&
         typeof LastBoot !== "undefined" && LastBoot.get &&
