@@ -62,6 +62,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/screenshot.js`, `pdp11.html`, `css/pdp11.css`, `tests/screenshot.test.js`,
   `docs/manual/machine-state.md`, `docs/ARCHITECTURE.md`)
 
+- **Each Drive Assignment row can boot the device it names.** A **Boot** button
+  beside **Mount** and **Unmount** restarts the machine from the device selected
+  in that row, passing the device as the boot argument on the same path the panel
+  uses, and jumps to the console so the boot is visible instead of leaving the
+  operator on the Storage page. (`src/dragdrop.js`, `src/pdp11.js`, `pdp11.html`,
+  `tests/boot-device-param.test.js`)
+
+- **A pristine bundled disk can be assigned before it was ever booted.** Each
+  Drive Assignment row's Image list now has a **Shipped** group built from
+  `media/manifest.json` (rk0.dsk, rl0.dsk, rp0.dsk and the rest of the media the
+  build ships), alongside the **Library** group of images the operator already
+  holds. Assigning a shipped image binds the drive and the disk provider streams
+  the bytes on the first read, so `rk1.dsk` no longer has to be booted through
+  the wizard or the loader before it can be mounted; the Image Library itself is
+  unchanged. (`src/dragdrop.js`, `tests/storage-library.test.js`)
+
 ### Changed
 
 - **The DL11 transmitter has a holding register.** A character written while the
@@ -99,7 +115,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/quickboot.js`, `pdp11.html`, `src/onboarding.js`, `docs/FEATURES.md`,
   `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
 
+- **The Storage page is an Image Library over three Drive Assignments.** The
+  Images tab opens with the library — upload, image selection, delete,
+  changed-block statistics, download, reset image, reset all — and continues
+  with three compact assignment rows, each pairing an image selector with a
+  device selector (rk0-rk7, rl0-rl3, rp0-rp4, ra0-ra3, tm0-tm2) and a
+  **Mount** / **Unmount** / **Boot** buttons — a bound row locks its selectors
+  and **Unmount** releases the drive (drops the binding and takes the medium
+  out, leaving the image in the library); **Eject** takes a loaded but unbound
+  medium out without touching any binding; and an image already bound in another
+  row cannot be selected — so importing an image and putting it into a drive
+  read as two separate tasks instead of one mixed list.
+  (`src/dragdrop.js`, `pdp11.html`, `css/pdp11.css`,
+  `tests/storage-library.test.js`, `tests/e2e-unmount-reboot.js`,
+  `tests/e2e-core-param-smoke.js`)
+
+- **An imported image lands in the library, not on a drive.** Uploading a disk
+  image adds it to the Image Library without mounting it: the image enters the
+  machine only when a Drive Assignment row is pointed at it and mounted, so an
+  import cannot quietly become the medium the next boot reads.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
+
+- **A drive-named image cannot silently answer for another drive.** A
+  controller resolves `<prefix><unit>.<ext>` by the historical template even
+  with an empty mount table, so `rk0.dsk` is what RK0 reads whether or not a
+  binding exists. Mounting such an image on a different drive now reports the
+  clash in the assignment row and leaves the decision to **Assign anyway**, so
+  one cartridge never ends up behind two devices with a shared cache and a
+  shared write-back set; on the drive it is named after it mounts normally.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`, `docs/manual/`)
+
 ### Fixed
+
+- **An assignment made with "Assign anyway" is not asked again.** A binding the
+  operator forced past the drive-geometry check is persisted in the mount table,
+  so after a reload or reboot the row keeps it and stays actionable instead of
+  re-showing the mismatch and demanding **Assign anyway** a second time.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
+
+- **Reset and Download reach images the machine auto-loaded.** An image the guest
+  wrote to without the operator importing it (a bundled disk such as `rp2.dsk`)
+  stays in the Image Library because it carries saved guest writes, so **Reset
+  image** and **Download** can still reach it. **Reset image** also drops the
+  live drive cache, so a running guest re-reads the pristine image instead of
+  flushing the discarded blocks straight back on the next tick.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
 - **Console input is held by the return frames actually on the stack, not by the
   values left in their slots.** A frame is identified by the stack position of
@@ -192,6 +252,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paper in a saved state carry, so a listing keeps its column alignment.
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
+
+- **An image stays in the Image Library after Unmount and after a reload.** The
+  library is built from the persisted catalog rather than from the mounted set,
+  so taking a medium out of a drive leaves the image in the list, and a page
+  reload finds every imported image still there, ready to be assigned again.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`,
+  `tests/storage-mounted-refresh.test.js`)
 
 ### Removed
 

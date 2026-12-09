@@ -1245,10 +1245,19 @@ textarea {
 .panel-action-btn:hover,
 .tty-btn:hover,
 .printer-actions button:hover,
-.config-control button:hover {
+.config-control button:hover:not(:disabled) {
     background: linear-gradient(180deg, #6a5838, #4a4030);
     border-color: #e0c880;
     color: #fff6e0;
+}
+
+/* A disabled CONFIG / STORAGE action button must LOOK inert — dimmed, with a
+   not-allowed cursor and no hover glow — instead of identical to a live one.
+   This is what makes Mount / Unmount / Boot read as unavailable. */
+.config-control button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
 }
 
 .panel-action-btn {
@@ -4360,14 +4369,95 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     box-sizing: border-box;
 }
 
-/* Full label of the selected image. The select can only show a shortened name
-   (see shortImageName), so the whole one wraps here on its own line — the
-   ellipsis must never be the only place a name lives. */
-.mounted-full {
+/* The info line heads with the selected image's full name (the select only shows
+   a shortened one): a long name wraps here instead of widening the page. */
+#image-info {
     overflow-wrap: anywhere;
 }
 
-.mounted-full[hidden] {
+/* --- Storage → Image Library / Drive Assignments ------------------------- */
+/* Section headings split the Images tab into two tasks without turning each
+   slot into a card: the library on top, three compact assignment rows below. */
+.storage-section-title {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 13px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #c8a860;
+}
+
+.storage-section-title:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}
+
+/* Filename · size · changed blocks of the library selection. */
+#image-info {
+    overflow-wrap: anywhere;
+}
+
+#image-info[hidden] {
+    display: none;
+}
+
+/* One compact row per assignment slot: image, device, Mount/Unmount, Boot.
+   The row wraps only when the column is genuinely too narrow — never into a
+   stack of full-width controls while there is horizontal room. */
+.assign-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    /* Tight enough that image + device + Mount + Boot stay on ONE line in the
+       426px control column; only a warning/override adds a second line. */
+    gap: 6px;
+    padding: 6px 0;
+}
+
+.assign-row + .assign-row {
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.assign-row select {
+    flex: 1 1 110px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* A locked row (image/device disable while bound) reads as locked, not live. */
+.assign-row select:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.assign-row button {
+    padding: 4px 8px;
+    flex: none;
+}
+
+/* Mount and Unmount are one button with two labels; pin a width that fits the
+   longer "Unmount" so toggling the state never resizes the row. */
+#assign-toggle-1,
+#assign-toggle-2,
+#assign-toggle-3 {
+    box-sizing: border-box;
+    min-width: 6em;
+    text-align: center;
+}
+
+/* A geometry mismatch or a conflicting selection explains itself on its own
+   line under the controls of the slot it belongs to. */
+.assign-row .config-warning,
+.assign-row .config-hint {
+    flex: 1 0 100%;
+    margin-top: 0;
+}
+
+.assign-row .config-warning:empty {
     display: none;
 }
 

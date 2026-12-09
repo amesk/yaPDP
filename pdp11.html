@@ -1569,6 +1569,8 @@
         <div class="config-tab-panel active" id="storage-panel-images" role="tabpanel"
           aria-labelledby="storage-tab-images">
           <div class="config-form">
+            <h3 class="storage-section-title">Image Library</h3>
+
             <div class="config-field">
               <span class="config-label">Import image</span>
               <div class="config-control">
@@ -1579,34 +1581,66 @@
                   <input type="file" id="drop-file-input" accept=".dsk,.tap,.ptap,.zst,.dsk.zst,.tap.zst,.ptap.zst"
                     multiple hidden>
                 </span>
+                <span class="config-hint">An imported image is stored in this browser and listed below.
+                  Importing does not load it into the machine &mdash; mount it from a Drive Assignment
+                  row when you need it.</span>
               </div>
             </div>
 
             <div class="config-field">
-              <span class="config-label">Mounted images</span>
+              <span class="config-label">Image</span>
               <div class="config-control">
                 <span class="config-inline">
-                  <select id="mounted-select" disabled>
-                    <option value="">--none--</option>
+                  <select id="mounted-select" disabled title="Image in the library">
+                    <option value="">--mounted images--</option>
                   </select>
-                  <button type="button" id="mounted-remove" disabled
-                    title="Take the selected image out of the machine; it stays in browser storage">Unmount</button>
                   <button type="button" id="mounted-delete" disabled
-                    title="Erase the selected image from browser storage">Delete image</button>
+                    title="Erase the selected image from browser storage">Delete</button>
                   <span id="mounted-count" class="mounted-count">0 images</span>
                 </span>
-                <!-- Full label of the selected image: the select shows a name
-                     shortened to a fixed budget (src/dragdrop.js, shortImageName),
-                     so the untruncated one wraps here instead of widening the page. -->
-                <span id="mounted-full" class="config-hint mounted-full" hidden></span>
-                <span class="config-hint">Unmount takes the selected image out of the
-                  machine and keeps it in browser storage (it is back on the next launch).
-                  Delete image erases it from this browser, guest writes included &mdash; only
-                  images you imported can be deleted, because bundled media is streamed from
-                  the server again.</span>
+                <span id="image-info" class="config-hint" hidden></span>
+                <span class="config-hint">The library lists every disk or tape image stored in this
+                  browser plus every image the machine currently holds. Delete erases an image you
+                  imported, guest writes included.</span>
+              </div>
+            </div>
+
+            <div class="config-field">
+              <span class="config-label">Image actions</span>
+              <div class="config-control">
+                <!-- Compatibility seam only: the visible controls follow the
+                     Image Library selection, and this hidden list keeps the
+                     legacy export path (refreshExportList) intact. -->
                 <span class="config-inline">
-                  <select id="assign-drive" disabled title="Drive to bind the selected image to">
-                    <option value="">&mdash; not bound &mdash;</option>
+                  <select id="downLoadSelect" hidden aria-hidden="true"></select>
+                  <button type="button" id="download-btn" disabled>Download</button>
+                  <button type="button" id="persist-reset" disabled
+                    title="Discard saved write-back blocks for the selected image">Reset image</button>
+                  <button type="button" id="persist-reset-all"
+                    title="Discard saved write-back blocks for all images">Reset all</button>
+                  <span id="persist-count" class="persist-count"></span>
+                </span>
+                <span class="config-hint">Download saves the selected image (guest writes included) to
+                  your machine; only an image with something to save can be downloaded. Reset image
+                  discards the guest writes saved for the selected image, Reset all for every image,
+                  returning the media to its pristine state.</span>
+              </div>
+            </div>
+
+            <h3 class="storage-section-title">Drive Assignments</h3>
+
+            <div class="config-field">
+              <span class="config-label">Assignments</span>
+              <div class="config-control">
+                <!-- Three UI slots, not three new controllers: each row picks an
+                     image and an emulated device, then Mount applies the binding
+                     through MountMap (or Unmount takes the medium out). -->
+                <div class="assign-row" data-slot="1">
+                  <select id="assign-image-1" class="assign-image" title="Image to mount">
+                    <option value="">&mdash; image &mdash;</option>
+                  </select>
+                  <select id="assign-device-1" class="assign-device" title="Storage device">
+                    <option value="">&mdash; device &mdash;</option>
                     <optgroup label="RK11 — RK05">
                       <option value="rk0">rk0</option>
                       <option value="rk1">rk1</option>
@@ -1642,51 +1676,39 @@
                       <option value="tm2">tm2</option>
                     </optgroup>
                   </select>
-                  <button type="button" id="assign-btn" disabled>Bind</button>
-                  <button type="button" id="assign-anyway-btn" disabled hidden>Assign anyway</button>
-                </span>
-                <span id="assign-warning" class="config-warning"></span>
-                <span class="config-hint">Pick an image, pick a drive and press Bind (e.g. rp1.dsk
-                  &rarr; RP1); choose "&mdash; not bound &mdash;" to detach and return the drive to the
-                  file-name convention. An image whose size does not fit the controller is refused unless you
-                  press "Assign anyway". Mounted images persist across sessions; a bound drive is shown as
-                  "image &rarr; DRIVE".</span>
-              </div>
-            </div>
-
-            <div class="config-field">
-              <span class="config-label">Export image</span>
-              <div class="config-control">
-                <!-- One row, like the Mounted images control above: the select
-                     gives way (see #downLoadSelect in the stylesheet) instead of
-                     pushing Download onto the next line when a name is long. -->
-                <span class="config-inline">
-                  <select id="downLoadSelect" disabled>
-                    <option value="">--none--</option>
+                  <button type="button" id="assign-toggle-1" disabled>Mount</button>
+                  <button type="button" id="assign-boot-1" disabled>Boot</button>
+                  <button type="button" id="assign-anyway-btn" class="assign-anyway" disabled hidden>Assign
+                    anyway</button>
+                  <span id="assign-warning" class="config-warning"></span>
+                </div>
+                <div class="assign-row" data-slot="2">
+                  <select id="assign-image-2" class="assign-image" title="Image to mount">
+                    <option value="">&mdash; image &mdash;</option>
                   </select>
-                  <button type="button" id="download-btn" disabled>Download</button>
-                </span>
-                <span class="config-hint">Download the selected image (guest writes included) to your
-                  machine. Only images with something to save are listed &mdash; one the guest has written
-                  to, or one you mounted yourself; a pristine bundled image is marked
-                  "&middot; nothing to export" in the list above.</span>
-              </div>
-            </div>
-
-            <div class="config-field">
-              <span class="config-label">Persistent disk changes</span>
-              <div class="config-control persist-control">
-                <select id="persist-select" disabled>
-                  <option value="">--no saved changes--</option>
-                </select>
-                <button type="button" id="persist-reset"
-                  title="Discard saved write-back blocks for the selected image">Reset image</button>
-                <button type="button" id="persist-reset-all"
-                  title="Discard saved write-back blocks for all images">Reset all</button>
-                <span id="persist-count" class="persist-count"></span>
-                <span class="config-hint">Guest-OS writes are saved to browser storage and overlaid on the base
-                  image on the next launch. Reset discards the saved changes, returning the image to its pristine
-                  state.</span>
+                  <select id="assign-device-2" class="assign-device" title="Storage device"></select>
+                  <button type="button" id="assign-toggle-2" disabled>Mount</button>
+                  <button type="button" id="assign-boot-2" disabled>Boot</button>
+                  <button type="button" id="assign-anyway-btn-2" class="assign-anyway" disabled hidden>Assign
+                    anyway</button>
+                  <span id="assign-warning-2" class="config-warning"></span>
+                </div>
+                <div class="assign-row" data-slot="3">
+                  <select id="assign-image-3" class="assign-image" title="Image to mount">
+                    <option value="">&mdash; image &mdash;</option>
+                  </select>
+                  <select id="assign-device-3" class="assign-device" title="Storage device"></select>
+                  <button type="button" id="assign-toggle-3" disabled>Mount</button>
+                  <button type="button" id="assign-boot-3" disabled>Boot</button>
+                  <button type="button" id="assign-anyway-btn-3" class="assign-anyway" disabled hidden>Assign
+                    anyway</button>
+                  <span id="assign-warning-3" class="config-warning"></span>
+                </div>
+                <span class="config-hint">Pick an image and a device, then Mount binds the image to the
+                  drive (e.g. rp1.dsk &rarr; RP1); with "&mdash; device &mdash;" selected, Mount detaches
+                  the image and returns the drive to the file-name convention. Unmount takes the medium
+                  out of the machine, Boot restarts the machine from the chosen device. An image whose
+                  size does not fit the controller is refused unless you press "Assign anyway".</span>
               </div>
             </div>
           </div>

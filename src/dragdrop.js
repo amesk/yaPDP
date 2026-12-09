@@ -23,13 +23,25 @@
 "use strict";
 
 (function () {
-    // Images the user has mounted this session (via drag & drop or restored
-    // from IndexedDB), keyed by canonical URL. Bundled desktop images are NOT
-    // tracked here: the "Export image" rule uses this map to tell the
-    // operator's own files from media the machine merely streams. The
-    // "Mounted images" counter follows the LIST itself (see
-    // refreshMountedList), so it can never contradict what the select shows.
+    // Images the user has imported or mounted (drag & drop, restored from
+    // IndexedDB), keyed by canonical URL. Bundled desktop images are NOT
+    // tracked here: the export rule uses this map to tell the operator's own
+    // files from media the machine merely streams. The library counter follows
+    // the LIST itself (see refreshMountedList), so it can never contradict
+    // what the select shows.
     var userImages = {};
+
+    // Persisted image catalog: url -> bytes, read once from IndexedDB at
+    // startup and kept in step with every import and delete. The Image Library
+    // is built from this catalog plus userImages and the mounted set, so an
+    // image stays listed — and can be mounted again — after Unmount and after
+    // a page reload, even while DataLoader does not hold it.
+    var catalog = {};
+
+    // Images the export rule currently offers. Kept so the visible Download
+    // button (which follows the library selection) can be enabled from the
+    // same rule the hidden compatibility list uses.
+    var lastExportableUrls = [];
 
     // Resolves once the images persisted from a previous session are mounted.
     // Snapshot restore waits for it: judging a state before the user's own
@@ -154,6 +166,9 @@
             // very object to the tests, so reassigning it would split the map
             // the page reads from the one that was handed out.
             urls.forEach(function (url) { delete userImages[url]; });
+            // The library is built from the catalog as well: forget the stored
+            // bytes too, or a cleared image would stay listed after a reset.
+            urls.forEach(function (url) { delete catalog[url]; });
             refreshMountedList();
             refreshExportList();
             return urls.length;
@@ -239,6 +254,34 @@
         return base;
     }
 
+    // The drives the page actually offers (the static optgroup set in
+    // pdp11.html, cloned into rows 2/3). Used to tell a device-named image
+    // (rk0.dsk) from one whose name is not a drive at all (myrt.dsk).
+    function knownAssignDrives() {
+        var known = {};
+        for (var n = 1; n <= ASSIGN_SLOTS; n++) {
+            var select = document.getElementById("assign-device-" + n);
+            if (!select || !select.options) continue;
+            for (var i = 0; i < select.options.length; i++) {
+                var v = String(select.options[i].value || "");
+                if (v) known[v.toLowerCase()] = true;
+            }
+        }
+        return known;
+    }
+
+    // The drive an image is named after: controllers resolve the url by the
+    // historical "<prefix><unit>.<ext>" template even with an empty MountMap,
+    // so rk0.dsk IS the RK0 medium whether or not a binding exists. Returns ""
+    // when the name is not a drive of this build (myrt.dsk), which is exactly
+    // the case where any drive may take the image.
+    function conventionDrive(url, known) {
+        var m = /^([a-z]+)([0-9]+)\.(?:dsk|tap)$/i.exec(String(url || ""));
+        if (!m) return "";
+        var key = (m[1] + m[2]).toLowerCase();
+        return known[key] ? key : "";
+    }
+
     // Browsers do not reliably show an <option title> while the list is closed,
     // so the full label of the CURRENT entry is mirrored onto the <select>
     // itself: hovering the closed control explains a shortened name without
@@ -320,6 +363,7 @@
                 var bytes = new Uint8Array(buffer);
                 var url = canonicalName(file.name);
                 var isZst = /\.zst$/i.test(file.name);
+                var payload = bytes;
 
                 if (isZst) {
                     var raw = decompressZst(bytes);
@@ -327,13 +371,26 @@
                         if (++done === list.length) finish();
                         return;
                     }
-                    DataLoader.mount(url, raw);
+                    payload = raw;
                     // Store the decompressed bytes (as an exact-size buffer copy)
                     // so the image stays available offline on the next launch.
                     dbPut(url, raw.slice().buffer);
                 } else {
-                    DataLoader.mount(url, bytes);
                     dbPut(url, buffer);
+                }
+                // Import puts the image in the LIBRARY; it does not put the
+                // medium in a drive. The bytes enter DataLoader when a Drive
+                // Assignment row mounts the image (ensureMounted), or at the
+                // next launch, where init() re-mounts the persisted catalog.
+                catalog[url] = payload;
+                // Paper tapes are read straight out of DataLoader by the PTR11
+                // reader, so they keep the eager mount (the Paper Tapes tab is
+                // unchanged). A re-import over an already mounted image also
+                // replaces the bytes that are being served.
+                if (isPtap(url) ||
+                    (typeof DataLoader !== "undefined" && DataLoader.has(url))) {
+                    DataLoader.mount(url, payload);
+                    registerMountProvider(url);
                 }
                 userImages[url] = true;
                 // A freshly dropped image replaces whatever was on disk:
@@ -341,12 +398,6 @@
                 // guest writes cannot overlay the new image.
                 if (typeof DiskStore !== "undefined" && DiskStore.clear) {
                     DiskStore.clear(url);
-                }
-                // Core stack: register the lazy provider for this url so a
-                // remapped drive reading it is served from DataLoader.
-                if (typeof window !== "undefined" &&
-                    typeof window.__yapdpMountProvider === "function") {
-                    window.__yapdpMountProvider(url);
                 }
                 if (++done === list.length) finish();
             }).catch(function () {
@@ -364,21 +415,98 @@
         return urls.filter(function (url) { return !isPtap(url); });
     }
 
+    // ------------------------------------------------------------------
+    // Image Library
+    // ------------------------------------------------------------------
+    // The library is the union of
+    //   - the persisted image catalog (imports kept in IndexedDB, read at
+    //     startup and kept in step with every import and delete),
+    //   - the ownership map (userImages), and
+    //   - whatever DataLoader currently holds (bundled, network or restored
+    //     media the machine is actually running from).
+    // It deliberately does NOT depend on DataLoader: an unmounted image stays
+    // listed, selectable and therefore mountable again.
+    function libraryUrls() {
+        var have = {};
+        var out = [];
+        function add(url) {
+            if (!url || have[url]) return;
+            if (isPtap(url)) return; // paper tapes live in the Paper Tapes tab
+            have[url] = true;
+            out.push(url);
+        }
+        Object.keys(catalog).forEach(add);
+        Object.keys(userImages).forEach(add);
+        if (typeof DataLoader !== "undefined") DataLoader.list().forEach(add);
+        // Images with saved (or pending) guest writes stay selectable even when
+        // the machine auto-loaded them and they were never imported by hand:
+        // Reset image / Download act on the library selection, so a written
+        // rp2.dsk that is not in DataLoader right now must still be offered.
+        if (typeof DiskStore !== "undefined" && typeof DiskStore.listDirty === "function") {
+            (DiskStore.listDirty() || []).forEach(add);
+        }
+        return out.sort();
+    }
+
+    function selectedLibraryUrl() {
+        var select = document.getElementById("mounted-select");
+        return select ? (select.value || "") : "";
+    }
+
+    // The lazy disk provider the core stack registers per url (see init()).
+    function registerMountProvider(url) {
+        if (typeof window !== "undefined" &&
+            typeof window.__yapdpMountProvider === "function") {
+            try { window.__yapdpMountProvider(url); } catch (err) { /* ignore */ }
+        }
+    }
+
+    // Make sure DataLoader holds the bytes of `url`. A fresh import lives in
+    // the in-memory catalog; a persisted one may still need a read from
+    // IndexedDB (the startup read can be in flight, or the import happened in
+    // another tab). Reuses the startup re-mount path — no parallel storage
+    // abstraction.
+    function ensureMounted(url) {
+        if (!url || typeof DataLoader === "undefined") return Promise.resolve(false);
+        if (DataLoader.has(url)) return Promise.resolve(true);
+        if (catalog[url]) {
+            DataLoader.mount(url, catalog[url]);
+            registerMountProvider(url);
+            return Promise.resolve(true);
+        }
+        return dbGetAll().then(function (items) {
+            items.forEach(function (item) {
+                catalog[item.key] = item.bytes;
+                if (item.key === url && !DataLoader.has(url)) {
+                    DataLoader.mount(url, item.bytes);
+                    registerMountProvider(url);
+                }
+            });
+            return DataLoader.has(url);
+        }).catch(function () {
+            return DataLoader.has(url);
+        });
+    }
+
     function refreshMountedList() {
         var select = document.getElementById("mounted-select");
         if (!select) return;
-        var remove = document.getElementById("mounted-remove");
         var prev = select.value; // keep the operator's selection across rebuilds
 
-        var urls = diskImageUrls(DataLoader.list()).sort();
+        var urls = libraryUrls();
         var bindings = bindingsByUrl();
-        // Which of these images "Export image" can actually save. The same rule
-        // as the export list itself (exportableUrls), computed HERE so the two
-        // lists on one page can never tell different stories about one image.
+        // Which of these images "Download" can actually save. The same rule as
+        // the export list itself (exportableUrls), computed HERE so the two
+        // controls on one page can never tell different stories about one image.
+        // The operator's own images are candidates even when the library holds
+        // them without a live mount (import no longer mounts eagerly).
+        var mounted = (typeof DataLoader !== "undefined")
+            ? diskImageUrls(DataLoader.list()) : [];
         var changed = (typeof DiskStore !== "undefined" &&
                        typeof DiskStore.listDirty === "function")
             ? diskImageUrls(DiskStore.listDirty()) : [];
-        var exportable = exportableUrls(urls, changed, userImages);
+        var candidates = mounted.concat(diskImageUrls(Object.keys(userImages)));
+        var exportable = exportableUrls(candidates, changed, userImages);
         select.innerHTML = "";
         if (!urls.length) {
             var emptyOpt = document.createElement("option");
@@ -389,30 +517,27 @@
             urls.forEach(function (url) {
                 var opt = document.createElement("option");
                 opt.value = url;
-                // Say WHY an image has nothing to save. A pristine bundled image
-                // is mounted and streaming but has no entry in "Export image"
-                // (see exportableUrls), and a list that simply omits it reads as
-                // a bug unless the image itself says so.
-                var suffix = exportable.indexOf(url) === -1
-                    ? "  \u00b7 nothing to export" : "";
-                opt.textContent = imageLabel(url, bindings, NAME_LIMIT) + suffix;
+                // The entry carries only stable facts: the image name and its
+                // explicit drive binding. "nothing to export" was an assertion
+                // about Download availability that depended on provenance, so it
+                // read inconsistently (a freshly reset bundled image got it, an
+                // imported one did not). The Download button says it instead.
+                opt.textContent = imageLabel(url, bindings, NAME_LIMIT);
                 // The shortened name is a display choice, never a data loss:
                 // the whole label is one hover away, and on the line below.
-                opt.title = imageLabel(url, bindings) + suffix;
+                opt.title = imageLabel(url, bindings);
                 select.appendChild(opt);
             });
         }
         select.disabled = urls.length === 0;
-        if (remove) remove.disabled = urls.length === 0;
         if (prev && urls.indexOf(prev) !== -1) select.value = prev;
-        refreshMountedCaption();
         syncSelectTitle(select);
-        syncDriveSelectToList();
-        refreshAssignControls();
         refreshDeleteButton();
+        refreshImageInfo();
+        refreshAssignRows();
 
         // The counter belongs to the list beside it, so it counts what the list
-        // offers: every mounted image — dragged in, bundled, or fetched for a
+        // offers: every library image — imported, bundled, or fetched for a
         // restored state — not only the operator's own files. Counting
         // userImages read "0 images" next to the two disks a teleport was
         // running from.
@@ -426,76 +551,408 @@
         // imported via drag & drop (or restored from IndexedDB) can be chosen
         // as the tape read by the PTR11 reader.
         refreshPtrList();
-        // Keep the "Export image" list in sync (core stack; see refreshExportList).
+        // Keep the export rule/controls in sync (see refreshExportList).
         refreshExportList();
     }
 
-    // The select can only show a shortened name (shortImageName), so the full
-    // label of the chosen image is printed on a line of its own under the list.
-    // That line wraps: it must grow downwards, never sideways.
-    function refreshMountedCaption() {
-        var el = document.getElementById("mounted-full");
-        if (!el) return;
-        var select = document.getElementById("mounted-select");
-        var url = select ? select.value : "";
-        var full = url ? imageLabel(url, bindingsByUrl()) : "";
-        el.textContent = full;
-        el.hidden = !full;
-    }
-
-    // Size of a mounted image in bytes, or null when it is not mounted.
+    // Size of an image in bytes: the mounted copy when there is one, else the
+    // stored catalog copy, else null. DriveGeometry and the info line both
+    // need this even when the image is not currently mounted.
     function imageSize(url) {
-        if (!url || typeof DataLoader === "undefined") return null;
-        var bytes = DataLoader.get(url);
-        return (bytes && typeof bytes.length === "number") ? bytes.length : null;
+        if (!url) return null;
+        if (typeof DataLoader !== "undefined") {
+            var bytes = DataLoader.get(url);
+            if (bytes && typeof bytes.length === "number") return bytes.length;
+        }
+        var stored = catalog[url];
+        return (stored && typeof stored.length === "number") ? stored.length : null;
     }
 
-    // Point the drive select at the image's current binding (or "not bound").
-    // Used when the SELECTED IMAGE changes — never on every refresh, so a drive
-    // the operator just picked is not overwritten under their hands.
-    function syncDriveSelectToList() {
-        var select = document.getElementById("mounted-select");
-        var driveSel = document.getElementById("assign-drive");
-        if (!select || !driveSel) return;
-        var url = select.value || "";
-        var bound = (url && bindingsByUrl()[url]) || [];
-        driveSel.value = bound.length === 1 ? bound[0] : "";
+    function formatImageSize(bytes) {
+        if (typeof bytes !== "number" || !isFinite(bytes)) return "";
+        var mb = bytes / (1024 * 1024);
+        if (mb >= 0.1) return mb.toFixed(1) + " MB";
+        return bytes + " B";
     }
 
-    // Enable the Apply/Assign-anyway buttons from the selected image + drive,
-    // and REFUSE an image whose size does not fit the chosen controller
-    // (DriveGeometry) unless "Assign anyway" is pressed. Picking "— not bound —"
-    // IS the detach action (enabled only while the image is bound).
-    function refreshAssignControls() {
-        var select = document.getElementById("mounted-select");
-        var driveSel = document.getElementById("assign-drive");
-        var assignBtn = document.getElementById("assign-btn");
-        var assignAnywayBtn = document.getElementById("assign-anyway-btn");
-        var warning = document.getElementById("assign-warning");
-        if (!select) return;
+    // Filename, size and the changed-block count of the library selection.
+    function refreshImageInfo() {
+        var el = document.getElementById("image-info");
+        if (!el) return;
+        var url = selectedLibraryUrl();
+        if (!url) {
+            el.textContent = "";
+            el.hidden = true;
+            return;
+        }
+        // The full name (and any drive binding) heads the line: the select only
+        // shows a shortened name, so this is the one place the whole label lives.
+        // For a short name it is the same string as the raw url.
+        var parts = [imageLabel(url, bindingsByUrl())];
+        var size = formatImageSize(imageSize(url));
+        if (size) parts.push(size);
+        // Provenance stays visible: only an imported image lives in this
+        // browser's storage; bundled/network media is streamed again.
+        parts.push(canDeleteImage(url) ? "imported" : "bundled or network");
+        var n = 0;
+        try {
+            if (typeof DiskStore !== "undefined" &&
+                typeof DiskStore.changedBlockCount === "function") {
+                n = DiskStore.changedBlockCount(url) || 0;
+            }
+        } catch (err) { n = 0; }
+        parts.push(n === 1 ? "1 changed block" : n + " changed blocks");
+        el.textContent = parts.join("  \u00b7  ");
+        el.hidden = false;
+    }
 
-        var url = select.value || "";
-        var isTape = /\.ptap$/i.test(url);
-        var bound = (url && bindingsByUrl()[url]) || [];
-        var drive = driveSel ? driveSel.value : "";
-        var detach = (drive === "" && bound.length > 0);
+    // ------------------------------------------------------------------
+    // Drive Assignments — three UI slots, one compact row each
+    // ------------------------------------------------------------------
+    var ASSIGN_SLOTS = 3;
+    // Images THIS build ships (media/manifest.json), loaded once so a pristine
+    // bundled disk like rk1.dsk can be assigned from a row before it was ever
+    // booted. Kept OUT of libraryUrls(): the Image Library still lists only what
+    // the operator has (imported / loaded / written); these appear only in the
+    // row's own "Shipped" optgroup and are streamed on the first read.
+    var shippedImages = [];
 
-        var fit = { ok: true, reason: "" };
-        if (url && !isTape && drive &&
-            typeof DriveGeometry !== "undefined" && DriveGeometry.check) {
-            fit = DriveGeometry.check(drive, imageSize(url));
+    function assignRow(n) {
+        return {
+            slot: n,
+            image: document.getElementById("assign-image-" + n),
+            device: document.getElementById("assign-device-" + n),
+            toggle: document.getElementById("assign-toggle-" + n),
+            boot: document.getElementById("assign-boot-" + n),
+            // The first row keeps the historical IDs (the old "Assign anyway"
+            // path and the tests); the other rows carry a slot suffix.
+            anyway: document.getElementById(n === 1 ? "assign-anyway-btn" : "assign-anyway-btn-" + n),
+            warning: document.getElementById(n === 1 ? "assign-warning" : "assign-warning-" + n)
+        };
+    }
+
+    function fillAssignRowImages(row, urls, bindings) {
+        if (!row.image) return;
+        var prev = row.image.value || "";
+        row.image.innerHTML = "";
+        var empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "\u2014 image \u2014";
+        row.image.appendChild(empty);
+
+        // An <optgroup> in the real DOM holds its options; a minimal DOM stub may
+        // not implement optgroup.appendChild, so fall back to a flat list then.
+        function makeGroup(label) {
+            var g = document.createElement("optgroup");
+            g.label = label;
+            return (typeof g.appendChild === "function") ? g : null;
+        }
+        function emit(url, group) {
+            var opt = document.createElement("option");
+            opt.value = url;
+            opt.textContent = imageLabel(url, bindings, NAME_LIMIT);
+            opt.title = imageLabel(url, bindings);
+            if (group) group.appendChild(opt); else row.image.appendChild(opt);
         }
 
-        if (driveSel) driveSel.disabled = !url || isTape;
-        if (assignBtn) {
-            assignBtn.disabled = !(url && !isTape && (detach || (drive !== "" && fit.ok)));
+        // What the operator already has (imported / loaded / written).
+        if (urls.length) {
+            var libGroup = makeGroup("Library");
+            urls.forEach(function (url) { emit(url, libGroup); });
+            if (libGroup) row.image.appendChild(libGroup);
         }
-        var mismatch = !!(url && !isTape && drive !== "" && !fit.ok);
-        if (assignAnywayBtn) {
-            assignAnywayBtn.disabled = !mismatch;
-            assignAnywayBtn.hidden = !mismatch;
+        // Pristine media this build ships (bundled rk1.dsk etc.), so a disk can
+        // be assigned before it was ever booted; the provider streams it on the
+        // first read. Images already in the Library are not duplicated here.
+        var present = {};
+        urls.forEach(function (u) { present[u] = true; });
+        var shipped = shippedImages.filter(function (u) {
+            return !present[u] && !isPtap(u);
+        });
+        if (shipped.length) {
+            var shipGroup = makeGroup("Shipped");
+            shipped.forEach(function (url) { emit(url, shipGroup); });
+            if (shipGroup) row.image.appendChild(shipGroup);
         }
-        if (warning) warning.textContent = fit.ok ? "" : fit.reason;
+        var all = urls.concat(shipped);
+        row.image.value = (prev && all.indexOf(prev) !== -1) ? prev : "";
+        syncSelectTitle(row.image);
+    }
+
+    // Rebuild the image lists of the three rows and show the machine's current
+    // bindings in the slots that are still empty. Called from
+    // refreshMountedList, so the rows always follow the same library.
+    function refreshAssignRows() {
+        var urls = libraryUrls();
+        var present = {};
+        urls.forEach(function (u) { present[u] = true; });
+        // A drive may be bound to a pristine shipped image (absent from the
+        // library because it was never loaded or written): auto-fill must see it.
+        var assignable = urls.concat(shippedImages.filter(function (u) {
+            return !present[u] && !isPtap(u);
+        }));
+        var bindings = bindingsByUrl();
+        var map = (typeof MountMap !== "undefined" && typeof MountMap.list === "function")
+            ? MountMap.list() : {};
+        var rows = [];
+        for (var n = 1; n <= ASSIGN_SLOTS; n++) rows.push(assignRow(n));
+
+        rows.forEach(function (row) { fillAssignRowImages(row, urls, bindings); });
+
+        var shownImages = {};
+        var shownDrives = {};
+        rows.forEach(function (row) {
+            if (row.image && row.image.value) shownImages[row.image.value] = true;
+            if (row.device && row.device.value) shownDrives[row.device.value] = true;
+        });
+        var pending = Object.keys(map).sort().filter(function (drive) {
+            var url = map[drive];
+            return assignable.indexOf(url) !== -1 && !shownImages[url] && !shownDrives[drive];
+        });
+        rows.forEach(function (row) {
+            if (!row.image || !row.device || row.image.value || row.device.value) return;
+            if (!pending.length) return;
+            var drive = pending.shift();
+            row.image.value = map[drive];
+            row.device.value = drive;
+        });
+
+        updateAssignStates();
+    }
+
+    // Enable/disable Mount, Unmount, Boot and "Assign anyway" from the rows'
+    // selections. Detect-only: no new data model state and no automatic
+    // binding changes — pressing Mount is what applies MountMap.
+    function updateAssignStates() {
+        var bindings = bindingsByUrl();
+        var rows = [];
+        for (var n = 1; n <= ASSIGN_SLOTS; n++) rows.push(assignRow(n));
+        // Which urls are device-named (rk0.dsk): those bytes already answer for
+        // exactly one drive by convention, so a second drive is a deliberate
+        // choice, never a silent one.
+        var knownDrives = knownAssignDrives();
+
+        var deviceUse = {};
+        rows.forEach(function (row) {
+            var key = (row.device && row.device.value) ? row.device.value : "";
+            if (!key) return;
+            deviceUse[key] = (deviceUse[key] || 0) + 1;
+        });
+
+        rows.forEach(function (row) {
+            if (!row.image || !row.device || !row.toggle) return;
+            var url = row.image.value || "";
+            var drive = row.device.value || "";
+            var mounted = !!(url && typeof DataLoader !== "undefined" && DataLoader.has(url));
+            var bound = (url && bindings[url]) || [];
+            var otherDrives = drive ? bound.filter(function (d) { return d !== drive; }) : [];
+            var assignedHere = !!(drive && typeof MountMap !== "undefined" &&
+                typeof MountMap.get === "function" && MountMap.get(drive) === url);
+            var duplicateDevice = !!(drive && deviceUse[drive] > 1);
+            var homeDrive = url ? conventionDrive(url, knownDrives) : "";
+            var foreignHome = !!(homeDrive && drive && homeDrive !== drive);
+
+            var fit = { ok: true, reason: "" };
+            if (url && drive && typeof DriveGeometry !== "undefined" &&
+                typeof DriveGeometry.check === "function") {
+                fit = DriveGeometry.check(drive, imageSize(url));
+            }
+
+            var blocked = "";
+            if (!url) blocked = "Select an image.";
+            else if (assignedHere) {
+                // The binding already exists (chosen with "Assign anyway" and
+                // persisted in MountMap): accept it. Do not ask the operator to
+                // re-approve a live assignment on every rebuild/reload.
+                blocked = "";
+            } else if (duplicateDevice) {
+                blocked = "Device " + drive.toUpperCase() + " is already used by another row.";
+            } else if (otherDrives.length) {
+                blocked = "Image is already assigned to " +
+                    otherDrives.map(function (d) { return d.toUpperCase(); }).join(", ") +
+                    ". Detach it there first.";
+            } else if (foreignHome) {
+                // One medium, one drive: the controller resolves <drive>.dsk by
+                // its file name, so the SAME bytes would answer for the home
+                // drive too — two devices, one cache, one write-back set.
+                // "Assign anyway" stays available: an operator may want exactly
+                // that (e.g. a hand-made rk0.dsk used as a spare RK1 pack).
+                blocked = "Image " + url + " is the " + homeDrive.toUpperCase() +
+                    " medium by its file name, so " + homeDrive.toUpperCase() +
+                    " reads these same bytes even without a binding. Mounting it " +
+                    "on " + drive.toUpperCase() + " shares one cartridge between " +
+                    "two drives. Assign anyway only if that is what you want.";
+            } else if (!fit.ok) blocked = fit.reason;
+
+            // One action per row, named for what it actually does:
+            //   Unmount — the row holds a binding (MountMap.get(drive) === url):
+            //             release the drive (drop the binding + unload bytes).
+            //   Eject   — the image is loaded in the machine but bound nowhere
+            //             (a boot medium, a streamed image): just take it out.
+            //   Mount   — otherwise: bind the image to the chosen device.
+            // Keeping Unmount for a binding and Eject for a loaded-but-unbound
+            // medium removes the confusing split where two rows that look the
+            // same (image chosen, "— device —") offered different buttons only
+            // because one image happened to be loaded.
+            var unmounting = !!(assignedHere && url);
+            var ejecting = !!(mounted && url && !assignedHere &&
+                drive === "" && bound.length === 0);
+            row.toggle.textContent = unmounting ? "Unmount"
+                : (ejecting ? "Eject" : "Mount");
+            if (unmounting) {
+                row.toggle.disabled = false;
+                row.toggle.title = "Release " + drive.toUpperCase() + " and take " +
+                    url + " out of the machine (the stored copy stays)";
+            } else if (ejecting) {
+                row.toggle.disabled = false;
+                row.toggle.title = "Take " + url + " out of the machine (no drive is " +
+                    "assigned; the stored copy stays)";
+            } else if (!url) {
+                row.toggle.disabled = true;
+                row.toggle.title = "Select an image first";
+            } else if (drive === "") {
+                // "— device —" is the detach action: it only means something
+                // while the image is bound to some drive (existing doApply).
+                row.toggle.disabled = !bound.length;
+                row.toggle.title = bound.length
+                    ? "Detach " + url + " from its drive"
+                    : "Select a device to mount the image";
+            } else if (blocked) {
+                row.toggle.disabled = true;
+                row.toggle.title = blocked;
+            } else {
+                row.toggle.disabled = false;
+                row.toggle.title = "Mount " + url + " as " + drive.toUpperCase();
+            }
+
+            if (row.boot) {
+                row.boot.disabled = !(url && drive && !blocked);
+                row.boot.title = row.boot.disabled
+                    ? (blocked || "Select an image and a device first")
+                    : "Restart the machine from " + drive.toUpperCase();
+            }
+
+            // A geometry mismatch and a drive-name clash are both "you may do
+            // this, but only on purpose": the row explains the risk and offers
+            // Assign anyway, which is what makes the override honest.
+            var mismatch = !!(url && drive && (!fit.ok || foreignHome) &&
+                !duplicateDevice && !otherDrives.length && !assignedHere);
+            if (row.anyway) {
+                row.anyway.hidden = !mismatch;
+                row.anyway.disabled = !mismatch;
+            }
+            if (row.warning) {
+                row.warning.textContent = (blocked === "Select an image.") ? "" : blocked;
+            }
+
+            // A row that holds a real binding is locked: the operator cannot
+            // swap the image or the drive until Unmount releases the drive
+            // (Unmount drops the MountMap binding, so this never traps).
+            if (row.image) row.image.disabled = !!assignedHere;
+            if (row.device) row.device.disabled = !!assignedHere;
+
+            // Never offer an image already bound in another row: the dropdown
+            // cannot select a doubly-bound image in the first place.
+            if (row.image && row.image.options) {
+                for (var oi = 0; oi < row.image.options.length; oi++) {
+                    var opt = row.image.options[oi];
+                    if (!opt.value) continue;
+                    var optBound = bindings[opt.value] || [];
+                    var heldHere = !!(drive && optBound.indexOf(drive) !== -1);
+                    opt.disabled = optBound.length > 0 && !heldHere;
+                }
+            }
+        });
+    }
+
+    // Apply a row: mount the image when needed, then write the MountMap binding
+    // (drive === "" detaches, exactly like the old Bind button did).
+    function applyAssignment(n, override) {
+        var row = assignRow(n);
+        if (!row.image || !row.device || typeof MountMap === "undefined") {
+            return Promise.resolve(false);
+        }
+        var url = row.image.value || "";
+        var drive = row.device.value || "";
+        if (!url) return Promise.resolve(false);
+        if (drive && !override &&
+            typeof DriveGeometry !== "undefined" &&
+            typeof DriveGeometry.check === "function" &&
+            !DriveGeometry.check(drive, imageSize(url)).ok) {
+            return Promise.resolve(false);
+        }
+        // A bundled/network image has no stored bytes to mount here: the disk
+        // provider streams it when the guest reads it, so a failed lazy mount
+        // must not block the binding itself.
+        return ensureMounted(url).then(function () {
+            if (drive === "") {
+                if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
+            } else if (typeof MountMap.set === "function") {
+                MountMap.set(drive, url);
+            }
+            if (typeof MountMap.save === "function") {
+                MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
+            }
+            refreshMountedList();
+            return true;
+        });
+    }
+
+    // Boot the selected device. The pending row assignment is applied first, so
+    // "select image + device, press Boot" boots that image from that drive.
+    function bootAssignment(n) {
+        var row = assignRow(n);
+        if (!row.image || !row.device) return;
+        var drive = row.device.value || "";
+        if (!drive || !row.image.value) return;
+        applyAssignment(n, false).then(function () {
+            if (typeof window !== "undefined" && typeof window.boot === "function") {
+                window.boot({ device: drive });
+            }
+            // Send the operator to the console: a boot is something you watch,
+            // not a silent state change on the Storage page. The target page
+            // comes from the same consolePageFor mapping QuickBoot uses, so the
+            // teletype / VT52 / VT100 / VT11 display all land correctly.
+            if (typeof window !== "undefined" && typeof window.switchPage === "function") {
+                var cfg = (typeof Config !== "undefined" && typeof Config.get === "function")
+                    ? Config.get() : null;
+                var consolePage = (window.QuickBoot &&
+                    typeof window.QuickBoot.consolePageFor === "function")
+                    ? window.QuickBoot.consolePageFor(cfg)
+                    : "console";
+                window.switchPage(consolePage);
+            }
+        });
+    }
+
+    // Rebuild the device lists of rows 2 and 3 from row 1 (the single optgroup
+    // source in the page) and annotate every option with its DriveGeometry
+    // model. Cloning keeps ONE source of truth for the emulated devices.
+    function buildAssignDeviceLists() {
+        var first = document.getElementById("assign-device-1");
+        if (!first || !first.children) return;
+        var source = Array.prototype.slice.call(first.children);
+        for (var n = 2; n <= ASSIGN_SLOTS; n++) {
+            var target = document.getElementById("assign-device-" + n);
+            if (!target || (target.children && target.children.length)) continue;
+            source.forEach(function (node) {
+                target.appendChild(node.cloneNode(true));
+            });
+        }
+        if (typeof DriveGeometry === "undefined") return;
+        for (var m = 1; m <= ASSIGN_SLOTS; m++) {
+            var select = document.getElementById("assign-device-" + m);
+            if (!select || !select.options) continue;
+            for (var i = 0; i < select.options.length; i++) {
+                var opt = select.options[i];
+                var key = String(opt.value || "");
+                if (!key) continue;
+                var model = DriveGeometry.labelOf(key);
+                if (model) opt.textContent = key + " \u00b7 " + model;
+                var family = DriveGeometry.nameOf(key);
+                opt.title = family ? family + " \u2014 " + model : key;
+            }
+        }
     }
 
     // Rebuild the dynamic (dropped) part of the "Paper tape reader file"
@@ -573,9 +1030,18 @@
     function refreshDeleteButton() {
         var btn = document.getElementById("mounted-delete");
         if (!btn) return;
-        var select = document.getElementById("mounted-select");
-        var url = select ? select.value : "";
+        var url = selectedLibraryUrl();
         var ok = canDeleteImage(url);
+        var bound = (url && bindingsByUrl()[url]) || [];
+        if (ok && bound.length) {
+            // UI-only guard: an assigned image must be detached first, so the
+            // deletion dialog never silently drops a live drive binding.
+            btn.disabled = true;
+            btn.title = "Assigned to " + bound.map(function (d) {
+                return d.toUpperCase();
+            }).join(", ") + "; detach it from its drive before deleting";
+            return;
+        }
         btn.disabled = !ok;
         btn.title = ok
             ? "Erase " + url + " from browser storage"
@@ -666,6 +1132,7 @@
         Promise.all(work).then(function () {
             DataLoader.unmount(url);
             delete userImages[url];
+            delete catalog[url];
             if (typeof MountMap !== "undefined" && MountMap.removeByUrl) {
                 MountMap.removeByUrl(url);
                 if (MountMap.save) MountMap.save(window.localStorage);
@@ -680,39 +1147,30 @@
     // Populates the "Persistent disk changes" select in the Storage page
     // with images that have saved (or unsaved) guest writes, and keeps the
     // block-count label in sync.
+    // The Reset controls follow the Image Library selection, so there is no
+    // second image selector here to keep in sync. The counter still reports how
+    // many images carry saved (or pending) guest writes.
     function refreshPersistList() {
-        var select = document.getElementById("persist-select");
-        if (!select) return;
         var count = document.getElementById("persist-count");
-        if (typeof DiskStore === "undefined") {
-            select.innerHTML = "";
-            if (count) count.textContent = "";
-            return;
+        var urls = [];
+        if (typeof DiskStore !== "undefined" && typeof DiskStore.listDirty === "function") {
+            urls = DiskStore.listDirty() || [];
         }
-        var prev = select.value; // keep the operator's selection across refreshes
-        var urls = DiskStore.listDirty();
-        select.innerHTML = "";
-        if (!urls.length) {
-            var emptyOpt = document.createElement("option");
-            emptyOpt.value = "";
-            emptyOpt.textContent = "--no saved changes--";
-            select.appendChild(emptyOpt);
-        } else {
-            urls.forEach(function (url) {
-                var opt = document.createElement("option");
-                opt.value = url;
-                var n = DiskStore.dirtyBlockCount(url);
-                // This select is capped at 190px (see .persist-control), which
-                // is why the name has to be shortened rather than merely clipped.
-                opt.textContent = shortImageName(url) + " (" + n + " blocks)";
-                opt.title = url + " (" + n + " blocks)";
-                select.appendChild(opt);
-            });
+        if (count) {
+            count.textContent = urls.length
+                ? urls.length + " image(s) with changes" : "";
         }
-        select.disabled = urls.length === 0;
-        if (prev && urls.indexOf(prev) !== -1) select.value = prev;
-        if (count) count.textContent = urls.length + " image(s) with changes";
-        syncSelectTitle(select);
+        refreshResetButtons();
+    }
+
+    function refreshResetButtons() {
+        var btn = document.getElementById("persist-reset");
+        if (!btn) return;
+        var url = selectedLibraryUrl();
+        btn.disabled = !url;
+        btn.title = url
+            ? "Discard saved write-back blocks for " + url
+            : "Select an image in the library first";
     }
 
     // ------------------------------------------------------------------
@@ -768,41 +1226,69 @@
     // goes through window.exportDiskImage (base + guest writes).
     function refreshExportList() {
         var select = document.getElementById("downLoadSelect");
-        if (!select) return;
-        if (typeof window === "undefined" ||
-            typeof window.exportDiskImage !== "function") {
-            return; // legacy stack manages this select on its own
-        }
-        var prev = select.value;
+        var coreExport = typeof window !== "undefined" &&
+            typeof window.exportDiskImage === "function";
+        var urls = [];
         // Which images may be exported — see exportableUrls(): guest writes, or
         // an image the operator mounted themselves.
-        var mounted = (typeof DataLoader !== "undefined") ? diskImageUrls(DataLoader.list()) : [];
-        var changed = (typeof DiskStore !== "undefined" && typeof DiskStore.listDirty === "function")
-            ? diskImageUrls(DiskStore.listDirty()) : [];
-        var urls = exportableUrls(mounted, changed, userImages);
-        var bindings = bindingsByUrl();
-        select.innerHTML = "";
-        if (!urls.length) {
-            var emptyOpt = document.createElement("option");
-            emptyOpt.value = "";
-            emptyOpt.textContent = "--none--";
-            select.appendChild(emptyOpt);
-        } else {
-            urls.forEach(function (url) {
-                var opt = document.createElement("option");
-                opt.value = url;
-                // Detached images have no live base yet — exportLabel says so
-                // and the exporter fetches the base before assembling.
-                opt.textContent = exportLabel(url, bindings, mounted, NAME_LIMIT);
-                opt.title = exportLabel(url, bindings, mounted);
-                select.appendChild(opt);
-            });
+        if (coreExport) {
+            var mounted = (typeof DataLoader !== "undefined") ? diskImageUrls(DataLoader.list()) : [];
+            var changed = (typeof DiskStore !== "undefined" && typeof DiskStore.listDirty === "function")
+                ? diskImageUrls(DiskStore.listDirty()) : [];
+            // A library image the operator imported counts as a candidate even
+            // while it is not mounted; `mounted` still drives the label wording.
+            var candidates = mounted.concat(diskImageUrls(Object.keys(userImages)));
+            urls = exportableUrls(candidates, changed, userImages);
+
+            // The hidden compatibility list (legacy stack / unit tests) is
+            // still maintained; the visible Download button follows the library.
+            if (select) {
+                var prev = select.value;
+                var bindings = bindingsByUrl();
+                select.innerHTML = "";
+                if (!urls.length) {
+                    var emptyOpt = document.createElement("option");
+                    emptyOpt.value = "";
+                    emptyOpt.textContent = "--none--";
+                    select.appendChild(emptyOpt);
+                } else {
+                    urls.forEach(function (url) {
+                        var opt = document.createElement("option");
+                        opt.value = url;
+                        // Detached images have no live base yet — exportLabel
+                        // says so and the exporter fetches the base first.
+                        opt.textContent = exportLabel(url, bindings, mounted, NAME_LIMIT);
+                        opt.title = exportLabel(url, bindings, mounted);
+                        select.appendChild(opt);
+                    });
+                }
+                select.disabled = urls.length === 0;
+                if (prev && urls.indexOf(prev) !== -1) select.value = prev;
+                syncSelectTitle(select);
+            }
         }
-        select.disabled = urls.length === 0;
-        if (prev && urls.indexOf(prev) !== -1) select.value = prev;
-        var dlBtn = document.getElementById("download-btn");
-        if (dlBtn) dlBtn.disabled = urls.length === 0;
-        syncSelectTitle(select);
+        lastExportableUrls = urls;
+        refreshDownloadButton();
+    }
+
+    // Download follows the Image Library selection; the hidden compatibility
+    // list is kept pointing at the same image so both paths agree.
+    function refreshDownloadButton() {
+        var btn = document.getElementById("download-btn");
+        if (!btn) return;
+        var lib = document.getElementById("mounted-select");
+        var select = document.getElementById("downLoadSelect");
+        var url = lib ? (lib.value || "") : "";
+        if (!url && select) url = select.value || "";
+        if (select && url && lastExportableUrls.indexOf(url) !== -1) {
+            select.value = url;
+        }
+        var ok = !!(url && lastExportableUrls.indexOf(url) !== -1);
+        btn.disabled = !ok;
+        btn.title = !url
+            ? "Select an image in the library first"
+            : (ok ? "Download " + url + " (guest writes included)"
+                  : "This image has nothing to save");
     }
 
     // Save one image to the operator's machine through the core exporter. Used
@@ -813,7 +1299,12 @@
             typeof window.exportDiskImage !== "function") {
             return;
         }
-        Promise.resolve(window.exportDiskImage(url)).then(function (bytes) {
+        // An imported image may live in the library only (not mounted): mount
+        // its stored bytes first, so the exporter has a base to overlay the
+        // saved guest writes on. A bundled image resolves without a mount.
+        Promise.resolve(ensureMounted(url)).then(function () {
+            return window.exportDiskImage(url);
+        }).then(function (bytes) {
             if (!bytes || !bytes.length) {
                 // Base image unavailable (not mounted and not fetchable): reuse
                 // the project's modal that explains a failed image load.
@@ -836,10 +1327,14 @@
         });
     }
 
-    // Download the image selected in "Export image".
+    // Download the image selected in the Image Library.
     function exportSelectedImage() {
-        var select = document.getElementById("downLoadSelect");
-        downloadImage(select ? select.value : "");
+        var url = selectedLibraryUrl();
+        if (!url) {
+            var select = document.getElementById("downLoadSelect");
+            url = select ? select.value : "";
+        }
+        downloadImage(url);
     }
 
     // ------------------------------------------------------------------
@@ -910,17 +1405,18 @@
         var ptapZone = document.getElementById("drop-zone-ptap");
         var ptapInput = document.getElementById("drop-file-input-ptap");
 
-        // Re-mount images persisted from a previous session.
+        // Read the persisted image catalog and re-mount its images: an image
+        // is back in the machine on the next launch, exactly as before. The
+        // catalog itself is what lets the library list an image while it is
+        // not mounted (see ensureMounted / libraryUrls).
         dbGetAll().then(function (items) {
             items.forEach(function (item) {
+                catalog[item.key] = item.bytes;
                 DataLoader.mount(item.key, item.bytes);
                 userImages[item.key] = true;
                 // Register the provider for user images too: a MountMap
                 // override restored from storage may point a drive here.
-                if (typeof window !== "undefined" &&
-                    typeof window.__yapdpMountProvider === "function") {
-                    window.__yapdpMountProvider(item.key);
-                }
+                registerMountProvider(item.key);
             });
             refreshMountedList();
         }).catch(function () {
@@ -936,40 +1432,59 @@
                 refreshPersistList();
             });
         }
+        // Drop the LIVE drive caches after first flushing the guest's writes
+        // into the provider. Without this, the periodic flush (every 1s) puts
+        // the just-discarded blocks straight back — Reset would look inert
+        // while the guest keeps running. The same seam Reboot uses is safe:
+        // it flushes (persisting), then drops every cache so the next read
+        // comes from the pristine base again.
+        function dropLiveDiskCaches() {
+            return (typeof window !== "undefined" &&
+                typeof window.__yapdpFlushAndResetDisks === "function")
+                ? window.__yapdpFlushAndResetDisks()
+                : Promise.resolve();
+        }
         var persistReset = document.getElementById("persist-reset");
         if (persistReset) {
             persistReset.addEventListener("click", function () {
-                var sel = document.getElementById("persist-select");
-                if (sel && sel.value && typeof DiskStore !== "undefined") {
-                    DiskStore.clear(sel.value).then(function () {
-                        refreshPersistList();
-                        // The image may now have no saved blocks left: drop it
-                        // from "Export image" too if it is not mounted.
-                        refreshExportList();
-                    });
-                }
+                // Reset image follows the Image Library selection: there is no
+                // second image selector on the page.
+                var url = selectedLibraryUrl();
+                if (!url || typeof DiskStore === "undefined") return;
+                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                    return DiskStore.clear(url);
+                }).then(function () {
+                    refreshPersistList();
+                    // The image may have left the library (it is clean now and
+                    // not imported/loaded): rebuild the list and stats.
+                    refreshMountedList();
+                    refreshExportList();
+                });
             });
         }
         var persistResetAll = document.getElementById("persist-reset-all");
         if (persistResetAll) {
             persistResetAll.addEventListener("click", function () {
-                if (typeof DiskStore !== "undefined" && DiskStore.clearAll) {
-                    DiskStore.clearAll().then(function () {
-                        refreshPersistList();
-                        refreshExportList();
-                    });
-                }
+                if (typeof DiskStore === "undefined" || !DiskStore.clearAll) return;
+                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                    return DiskStore.clearAll();
+                }).then(function () {
+                    refreshPersistList();
+                    refreshMountedList();
+                    refreshExportList();
+                });
             });
         }
 
-        // Keep the "Persistent disk changes" list live while the Storage page is
-        // on screen: guest writes are drained to DiskStore asynchronously
-        // (browser-machine drains them on a timer), so the select must re-read
+        // Keep the saved-changes stats live while the Storage page is on
+        // screen: guest writes are drained to DiskStore asynchronously
+        // (browser-machine drains them on a timer), so the page must re-read
         // DiskStore periodically instead of only at startup.
         setInterval(function () {
             if (storagePageActive()) {
                 refreshPersistList();
                 refreshExportList();
+                refreshImageInfo();
             }
         }, 1500);
 
@@ -984,68 +1499,117 @@
         // The Paper Tapes tab has its own small zone restricted to .ptap.
         wireZone(ptapZone, ptapInput, isPtap);
 
-        // Unmount / Delete controls: Unmount takes the image out of the machine
-        // (the stored copy stays), Delete erases it from this browser after a
-        // confirmation. Only an image the operator imported can be deleted.
+        // Delete control: erases an image the operator imported from this
+        // browser after a confirmation. Only imported images can be deleted.
+        // (Unmount lives on the Drive Assignment rows, next to the drive it
+        // affects; the library no longer carries a separate Unmount button.)
         var mountedSelect = document.getElementById("mounted-select");
-        var mountedRemove = document.getElementById("mounted-remove");
         var mountedDelete = document.getElementById("mounted-delete");
-        if (mountedSelect && mountedRemove) {
+        if (mountedSelect) {
             mountedSelect.addEventListener("change", function () {
-                mountedRemove.disabled = !mountedSelect.value;
                 refreshDeleteButton();
-                refreshMountedCaption();
-                syncDriveSelectToList();
-                refreshAssignControls();
-            });
-            mountedRemove.addEventListener("click", function () {
-                removeMounted(mountedSelect.value);
+                refreshImageInfo();
+                refreshResetButtons();
+                refreshDownloadButton();
+                updateAssignStates();
             });
         }
         if (mountedSelect && mountedDelete) {
             mountedDelete.addEventListener("click", function () {
                 var url = mountedSelect.value;
-                if (canDeleteImage(url)) openDeleteDialog(url);
+                var bound = (url && bindingsByUrl()[url]) || [];
+                if (canDeleteImage(url) && !bound.length) openDeleteDialog(url);
             });
         }
 
         // A shortened entry must stay readable from the CLOSED control: every
         // Storage list mirrors the full label of its selection into its own
         // tooltip, on rebuild (the refresh functions) and on every change.
-        ["mounted-select", "downLoadSelect", "persist-select", "ptr"].forEach(function (id) {
+        ["mounted-select", "downLoadSelect", "ptr"].forEach(function (id) {
             var sel = document.getElementById(id);
             if (!sel) return;
             sel.addEventListener("change", function () { syncSelectTitle(sel); });
             syncSelectTitle(sel);
         });
 
-        // Binding control: one Bind button + the drive select. Picking a drive
-        // assigns the image to it; picking "— not bound —" detaches it. Doing it
-        // HERE — not at drop time — removes the "select the drive first"
-        // ordering trap: the image is always already mounted when the drive is
-        // chosen. A size mismatch disables Bind (see refreshAssignControls) and
-        // the operator must take the explicit "Assign anyway" path.
-        var assignDrive = document.getElementById("assign-drive");
-        var assignBtn = document.getElementById("assign-btn");
-        var assignAnywayBtn = document.getElementById("assign-anyway-btn");
-        if (assignDrive) assignDrive.addEventListener("change", refreshAssignControls);
-
-        function doApply() {
-            var url = mountedSelect ? mountedSelect.value : "";
-            if (!url || typeof MountMap === "undefined") return;
-            var drive = assignDrive ? assignDrive.value : "";
-            if (drive === "") {
-                if (!MountMap.removeByUrl) return;
-                MountMap.removeByUrl(url);
-            } else {
-                if (!MountMap.set) return;
-                MountMap.set(drive, url);
+        // Drive Assignment rows: selecting an image and a device only PREPARES
+        // the assignment; Mount applies it (a click handler per row keeps the
+        // slot index in the closure). A size mismatch disables Mount and the
+        // operator must take the explicit "Assign anyway" path.
+        buildAssignDeviceLists();
+        // Load the shipped-media inventory once (media/manifest.json, read by
+        // QuickBoot) so the row dropdowns gain their separate "Shipped" group.
+        // Until it resolves the rows simply show the Library group.
+        (function loadShippedMedia() {
+            function apply(list) {
+                if (!Array.isArray(list)) return;
+                shippedImages = list.filter(function (u) { return !isPtap(u); }).sort();
+                refreshMountedList();
             }
-            MountMap.save(window.localStorage);
-            refreshMountedList();
+            if (typeof window === "undefined") return;
+            if (Array.isArray(window.__yapdpShippedMedia)) {
+                apply(window.__yapdpShippedMedia);
+                return;
+            }
+            if (window.QuickBoot && typeof window.QuickBoot.manifest === "function") {
+                Promise.resolve(window.QuickBoot.manifest()).then(function (m) {
+                    apply(m && m.media);
+                }).catch(function () { /* no manifest: no Shipped group */ });
+            }
+        })();
+        for (var slot = 1; slot <= ASSIGN_SLOTS; slot++) {
+            (function (n) {
+                var row = assignRow(n);
+                if (row.image) row.image.addEventListener("change", updateAssignStates);
+                if (row.device) row.device.addEventListener("change", updateAssignStates);
+                if (row.toggle) {
+                    row.toggle.addEventListener("click", function () {
+                        var url = row.image ? row.image.value : "";
+                        if (!url) return;
+                        // The label IS the state: Unmount releases a drive the
+                        // row holds, Eject takes a loaded-but-unbound medium out
+                        // (the stored copy stays).
+                        if (row.toggle.textContent === "Unmount") {
+                            // Unmount releases the drive: drop the MountMap
+                            // binding (if any) and take the bytes out of the
+                            // machine. The image stays in the library.
+                            var boundHere = bindingsByUrl()[url] || [];
+                            if (boundHere.length &&
+                                typeof MountMap !== "undefined" &&
+                                typeof MountMap.removeByUrl === "function") {
+                                MountMap.removeByUrl(url);
+                                if (typeof MountMap.save === "function") {
+                                    MountMap.save(typeof window !== "undefined"
+                                        ? window.localStorage : null);
+                                }
+                            }
+                            removeMounted(url);
+                            // The drive is released: clear the row's device so
+                            // the slot is visibly free and Boot cannot fire at
+                            // a drive that no longer holds this image.
+                            if (row.device) row.device.value = "";
+                            updateAssignStates();
+                            return;
+                        }
+                        if (row.toggle.textContent === "Eject") {
+                            // No drive assigned: just take the loaded medium out
+                            // of the machine; there is no binding to drop.
+                            removeMounted(url);
+                            return;
+                        }
+                        applyAssignment(n, false);
+                    });
+                }
+                if (row.anyway) {
+                    row.anyway.addEventListener("click", function () {
+                        applyAssignment(n, true);
+                    });
+                }
+                if (row.boot) {
+                    row.boot.addEventListener("click", function () { bootAssignment(n); });
+                }
+            })(slot);
         }
-        if (assignBtn) assignBtn.addEventListener("click", doApply);
-        if (assignAnywayBtn) assignAnywayBtn.addEventListener("click", doApply);
 
         // The mounted-image list is built from DataLoader, but images can arrive
         // AFTER it was built: a restored state mounts the payload it carries
