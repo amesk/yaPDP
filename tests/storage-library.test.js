@@ -1,0 +1,951 @@
+#!/usr/bin/env node
+/**
+ * Storage page after the Image Library / Drive Assignments refactor.
+ *
+ * src/dragdrop.js is a page script with no exports, so it is loaded into a VM
+ * whose document is already "complete" (init() runs). Unlike the older storage
+ * tests, the REAL storage modules are loaded into the same sandbox —
+ *   src/dataloader.js, src/mountmap.js, src/drive-geometry.js, src/diskstore.js
+ * — because this suite pins how the refactored UI uses them:
+ *
+ *   1. an import lands in the LIBRARY only (DataLoader stays empty) — the
+ *      bytes enter the machine when a Drive Assignment row mounts the image;
+ *   2. the library is rebuilt from persisted storage, so the image is back
+ *      after a reload;
+ *   3. the three assignment rows offer every library image and keep the
+ *      operator's selection across rebuilds;
+ *   4. Mount writes MountMap AND persists it;
+ *   5. Unmount keeps the medium in the library and keeps the drive binding;
+ *      the image can be mounted again from the row;
+ *   6. Boot applies the row and calls window.boot({device});
+ *   7. the changed-block count is DiskStore.changedBlockCount (saved PLUS
+ *      not-yet-flushed blocks), which differs from dirtyBlockCount;
+ *   8. "Download" exports through window.exportDiskImage, with pending and
+ *      persisted guest writes visible in the label;
+ *   9. Reset image / Reset all call DiskStore.clear / clearAll;
+ *  10. Delete is withheld while the image is assigned, then erases the stored
+ *      copy and the binding;
+ *  11. after a restore (MountMap.applySnapshot + mounted payload) the list and
+ *      the rows show the binding — refreshMountedList is the seam snapshots.js
+ *      calls;
+ *  12. a size/geometry mismatch disables Mount and is only passable through
+ *      "Assign anyway";
+ *  13. the refactored markup carries the new IDs and none of the removed ones.
+ *
+ * Run with:  node tests/storage-library.test.js
+ * Exit code 0 = all checks passed, non-zero = failure.
+ */
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const SRC_DIR = path.join(__dirname, "..", "src");
+const HTML = path.join(__dirname, "..", "pdp11.html");
+
+// RK11 / RK05 geometry (mirrors DriveGeometry and src/devices/rk11.js).
+const RK05 = 406 * 12 * 512;
+
+// The static device list the page offers (an optgroup set in pdp11.html).
+const DEVICES = [
+    "rk0", "rk1", "rk2", "rk3", "rk4", "rk5", "rk6", "rk7",
+    "rl0", "rl1", "rl2", "rl3",
+    "rp0", "rp1", "rp2", "rp3", "rp4",
+    "ra0", "ra1", "ra2", "ra3",
+    "tm0", "tm1", "tm2"
+];
+
+const SELECT_IDS = [
+    "mounted-select", "downLoadSelect", "ptr",
+    "assign-image-1", "assign-image-2", "assign-image-3",
+    "assign-device-1", "assign-device-2", "assign-device-3"
+];
+
+// --- fake IndexedDB --------------------------------------------------------
+// `backends` maps a database name to a Map (key → value) and is shared between
+// pages, which is exactly what "after a reload" means here: a new sandbox with
+// the same stored data. Requests resolve on a microtask, the way the real API
+// does, so the page's promise chains run in their normal order.
+function makeIndexedDB(backends) {
+    function queue(fn) { Promise.resolve().then(fn); }
+
+    return {
+        open(name) {
+            if (!backends[name]) backends[name] = new Map();
+            const store = backends[name];
+            const db = {
+                objectStoreNames: { contains: () => true },
+                createObjectStore() {},
+                close() {},
+                transaction() {
+                    const tx = { oncomplete: null, onerror: null };
+                    // Operations mutate the backing map synchronously; the
+                    // transaction completes on a microtask, AFTER the caller
+                    // assigned tx.oncomplete (the real API's contract). A
+                    // transaction with no mutations must still complete —
+                    // DiskStore.clear() on an image with no saved blocks
+                    // awaits that completion.
+                    queue(() => queue(() => {
+                        if (typeof tx.oncomplete === "function") tx.oncomplete();
+                    }));
+                    const objectStore = {
+                        put(value, key) { store.set(key, value); return {}; },
+                        get(key) {
+                            const req = {};
+                            queue(() => {
+                                req.result = store.get(key);
+                                if (typeof req.onsuccess === "function") req.onsuccess();
+                            });
+                            return req;
+                        },
+                        delete(key) { store.delete(key); return {}; },
+                        clear() { store.clear(); return {}; },
+                        getAllKeys() {
+                            const req = {};
+                            queue(() => {
+                                req.result = Array.from(store.keys());
+                                if (typeof req.onsuccess === "function") req.onsuccess();
+                            });
+                            return req;
+                        }
+                    };
+                    tx.objectStore = () => objectStore;
+                    return tx;
+                }
+            };
+            const req = { result: db };
+            queue(() => {
+                if (typeof req.onupgradeneeded === "function") req.onupgradeneeded();
+                if (typeof req.onsuccess === "function") req.onsuccess();
+            });
+            return req;
+        }
+    };
+}
+
+function makeStorage() {
+    const map = new Map();
+    return {
+        getItem: (key) => (map.has(key) ? map.get(key) : null),
+        setItem: (key, value) => { map.set(key, String(value)); },
+        removeItem: (key) => { map.delete(key); }
+    };
+}
+
+// --- DOM stubs -------------------------------------------------------------
+function makeElement(tag) {
+    const listeners = {};
+    const classes = new Set();
+    const el = {
+        tagName: tag,
+        id: "", value: "", textContent: "", title: "", hidden: false,
+        disabled: false, className: "", href: "", download: "",
+        files: [], children: [], options: [], style: {}, dataset: {},
+        classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            toggle: (c) => (classes.has(c) ? classes.delete(c) : classes.add(c)),
+            contains: (c) => classes.has(c)
+        },
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        removeEventListener() {},
+        appendChild(child) {
+            el.children.push(child);
+            if (tag === "select") {
+                // A plain <option>, or an <optgroup> whose options the real DOM
+                // exposes through select.options — flatten the group's children.
+                if (child.tagName === "optgroup" && Array.isArray(child.children)) {
+                    child.children.forEach((o) => el.options.push(o));
+                } else {
+                    el.options.push(child);
+                }
+                if (el.options.length === 1) el.value = el.options[0].value; // the DOM does this
+            }
+            return child;
+        },
+        append(...nodes) { nodes.forEach((n) => el.appendChild(n)); },
+        // buildAssignDeviceLists() clones row 1's options into rows 2 and 3.
+        cloneNode(deep) {
+            const copy = makeElement(tag);
+            copy.value = el.value;
+            copy.textContent = el.textContent;
+            copy.title = el.title;
+            copy.className = el.className;
+            if (deep) el.children.forEach((c) => copy.appendChild(c.cloneNode(true)));
+            return copy;
+        },
+        removeChild(child) {
+            const i = el.children.indexOf(child);
+            if (i !== -1) el.children.splice(i, 1);
+            const j = el.options.indexOf(child);
+            if (j !== -1) {
+                el.options.splice(j, 1);
+                if (!el.options.length) el.value = "";
+            }
+            return child;
+        },
+        setAttribute(name, value) { el[name] = value; },
+        getAttribute(name) { return el[name] === undefined ? null : el[name]; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        focus() {}, blur() {}, remove() {},
+        click() { fire(el, "click"); },
+        getBoundingClientRect() { return { width: 0, height: 0, left: 0, top: 0 }; },
+        _listeners: listeners
+    };
+    Object.defineProperty(el, "innerHTML", {
+        get() { return ""; },
+        set(v) {
+            if (!v) {
+                el.children.length = 0;
+                el.options.length = 0;
+                if (tag === "select") el.value = "";
+            }
+        }
+    });
+    return el;
+}
+
+function fire(el, type, evt) {
+    (el._listeners[type] || []).forEach((fn) => fn(evt || { target: el }));
+}
+
+function settle(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms || 0));
+}
+
+/**
+ * makePage(opts) — one copy of the Storage page.
+ *
+ * opts.backends — IndexedDB backing maps (share across pages = reload)
+ * opts.storage  — localStorage stub (share across pages = persisted bindings)
+ *
+ * Returns the element map, the published seams, the real modules and the
+ * recorded calls (boot / exportDiskImage / mount provider / image errors).
+ */
+function makePage(opts) {
+    const options = opts || {};
+    const backends = options.backends || {};
+    const storage = options.storage || makeStorage();
+    const calls = { boot: [], exportDiskImage: [], provider: [], imageError: [], page: [] };
+    const els = {};
+    const documentListeners = {};
+
+    const document = {
+        readyState: "complete",          // init() runs
+        body: makeElement("div"),
+        documentElement: makeElement("div"),
+        createElement: (tag) => makeElement(tag),
+        getElementById(id) {
+            if (!els[id]) {
+                els[id] = makeElement(SELECT_IDS.indexOf(id) !== -1 ? "select" : "div");
+            }
+            return els[id];
+        },
+        addEventListener(type, fn) {
+            (documentListeners[type] = documentListeners[type] || []).push(fn);
+        },
+        removeEventListener() {},
+        querySelector() { return null; }
+    };
+    // The full-window drop overlay is gated on the Storage page being active.
+    document.getElementById("page-storage").classList.add("active");
+
+    // Row 1 carries the single source of the device list; init() clones it into
+    // rows 2 and 3 (buildAssignDeviceLists), exactly like the real page. The
+    // "— device —" entry comes first, as in pdp11.html (it means "detach").
+    const emptyDevice = makeElement("option");
+    emptyDevice.value = "";
+    emptyDevice.textContent = "\u2014 device \u2014";
+    document.getElementById("assign-device-1").appendChild(emptyDevice);
+    DEVICES.forEach((d) => {
+        const opt = makeElement("option");
+        opt.value = d;
+        opt.textContent = d;
+        document.getElementById("assign-device-1").appendChild(opt);
+    });
+
+    let sandbox = null;
+    const window = {
+        addEventListener() {},
+        removeEventListener() {},
+        localStorage: storage,
+        boot: (o) => { calls.boot.push(o); },
+        switchPage: (p) => { calls.page.push(p); },
+        QuickBoot: { consolePageFor: () => "console" },
+        exportDiskImage: (url) => {
+            calls.exportDiskImage.push({
+                url: url,
+                // Read the SANDBOX's DataLoader (the page's own), not a
+                // test-scope binding: the exporter needs mounted base bytes.
+                mountedAtCall: !!(sandbox && sandbox.DataLoader &&
+                    sandbox.DataLoader.has(url))
+            });
+            return Promise.resolve(new Uint8Array([1, 2, 3]));
+        },
+        reportImageLoadError: (url, reason) => { calls.imageError.push({ url, reason }); },
+        __yapdpMountProvider: (url) => { calls.provider.push(url); },
+        // Shipped inventory the row dropdowns merge (media/manifest.json stand-in
+        // for this unit test): a pristine bundled disk never imported by hand.
+        __yapdpShippedMedia: ["rk1.dsk"]
+    };
+    window.window = window;
+    window.document = document;
+
+    sandbox = {
+        window: window,
+        document: document,
+        console: console,
+        indexedDB: makeIndexedDB(backends),
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout,
+        setInterval: () => 0,            // must not keep the process alive
+        clearInterval: () => {},
+        Promise: Promise,
+        Uint8Array: Uint8Array,
+        Uint16Array: Uint16Array,
+        ArrayBuffer: ArrayBuffer,
+        Map: Map, Set: Set,
+        Object: Object, Array: Array, JSON: JSON,
+        String: String, Number: Number, Math: Math, Date: Date,
+        Error: Error, RegExp: RegExp, isFinite: isFinite, parseInt: parseInt,
+        Blob: function Blob(parts, config) { this.parts = parts; this.type = config && config.type; },
+        URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} }
+    };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+
+    // The real storage layer, in the page's own load order.
+    ["dataloader.js", "mountmap.js", "drive-geometry.js", "diskstore.js", "dragdrop.js"]
+        .forEach((file) => {
+            vm.runInContext(fs.readFileSync(path.join(SRC_DIR, file), "utf8"), sandbox,
+                { filename: "src/" + file });
+        });
+
+    const page = {
+        sandbox: sandbox,
+        api: sandbox.window.yapdpExportList,
+        calls: calls,
+        backends: backends,
+        storage: storage,
+        el: (id) => document.getElementById(id),
+        fire: fire,
+        documentListeners: documentListeners,
+        settle: () => settle(),
+        loader: () => sandbox.DataLoader,
+        mountMap: () => sandbox.MountMap,
+        diskStore: () => sandbox.DiskStore,
+        geometry: () => sandbox.DriveGeometry,
+        libraryUrls() {
+            // The empty "--mounted images--" placeholder is not an image.
+            return page.el("mounted-select").options
+                .map((o) => o.value).filter((v) => v !== "");
+        },
+        libraryLabels() {
+            return page.el("mounted-select").options.map((o) => String(o.textContent));
+        },
+        selectLibrary(url) {
+            const sel = page.el("mounted-select");
+            sel.value = url;
+            fire(sel, "change");
+        },
+        row(n) {
+            return {
+                image: page.el("assign-image-" + n),
+                device: page.el("assign-device-" + n),
+                toggle: page.el("assign-toggle-" + n),
+                boot: page.el("assign-boot-" + n),
+                anyway: page.el(n === 1 ? "assign-anyway-btn" : "assign-anyway-btn-" + n),
+                warning: page.el(n === 1 ? "assign-warning" : "assign-warning-" + n)
+            };
+        },
+        pick(n, url, drive) {
+            const row = page.row(n);
+            row.image.value = url;
+            fire(row.image, "change");
+            row.device.value = drive;
+            fire(row.device, "change");
+            return row;
+        },
+        importFiles(files) {
+            const input = page.el("drop-file-input");
+            input.files = files;
+            fire(input, "change");
+            input.value = "";
+        }
+    };
+    return page;
+}
+
+function importFile(name, size) {
+    const bytes = new Uint8Array(size);
+    bytes[0] = 0x42;
+    return {
+        name: name,
+        arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0))
+    };
+}
+
+async function settlePage(page, rounds) {
+    const n = rounds || 5;
+    for (let i = 0; i < n; i++) await page.settle();
+}
+
+// --- the suite -------------------------------------------------------------
+
+async function run() {
+    const backends = {};
+    const storage = makeStorage();
+
+    // =====================================================================
+    // 1. Import lands in the library, NOT in the machine
+    // =====================================================================
+    const page = makePage({ backends: backends, storage: storage });
+    await settlePage(page);
+
+    assert.strictEqual(page.libraryUrls().length, 0,
+        "a fresh page starts with an empty library");
+
+    page.importFiles([
+        importFile("mine.dsk", RK05),
+        importFile("rk5.dsk", RK05),
+        importFile("tape.ptap", 64)
+    ]);
+    await settlePage(page);
+
+    assert.deepStrictEqual(page.libraryUrls(), ["mine.dsk", "rk5.dsk"],
+        "an imported disk image is listed in the Image Library");
+    assert.deepStrictEqual(page.loader().list(), ["tape.ptap"],
+        "import must NOT auto-mount a disk image into DataLoader (the bytes " +
+        "enter the machine when a Drive Assignment row mounts it); a .ptap " +
+        "keeps the eager mount the PTR11 reader depends on");
+    assert.strictEqual(page.el("mounted-count").textContent, "2 images",
+        "the counter follows the library, not DataLoader");
+    assert.strictEqual(page.api.userImages["mine.dsk"], true,
+        "an imported image is marked as the operator's own file");
+    assert.ok(backends["yapdp-images"] && backends["yapdp-images"].has("mine.dsk"),
+        "the imported bytes are persisted to IndexedDB, which is what makes " +
+        "the image survive a reload");
+
+    page.selectLibrary("mine.dsk");
+    const info = String(page.el("image-info").textContent);
+    assert.ok(info.indexOf("mine.dsk") === 0,
+        "the library selection shows the image filename: " + info);
+    assert.ok(/imported/.test(info),
+        "and its provenance (an image that can be deleted says 'imported'): " + info);
+    assert.ok(/0 changed blocks/.test(info),
+        "and its changed-block count: " + info);
+    assert.strictEqual(page.el("image-info").hidden, false,
+        "the info line is visible while an image is selected");
+    console.log("PASS 1: an import is listed in the library without being mounted");
+
+    // =====================================================================
+    // 2. The three assignment rows follow the library
+    // =====================================================================
+    for (let n = 1; n <= 3; n++) {
+        const opts = page.el("assign-image-" + n).options.map((o) => o.value);
+        assert.strictEqual(opts[0], "",
+            "row " + n + " starts with the empty entry");
+        for (const u of page.libraryUrls()) {
+            assert.ok(opts.indexOf(u) !== -1,
+                "row " + n + " offers every library image (" + u + "): " +
+                JSON.stringify(opts));
+        }
+        assert.ok(opts.indexOf("rk1.dsk") !== -1,
+            "row " + n + " also offers the shipped image (Shipped group): " +
+            JSON.stringify(opts));
+        assert.ok(page.el("assign-device-" + n).options.length > 1,
+            "row " + n + " offers the emulated devices (rows 2/3 are cloned " +
+            "from row 1 — one source of truth)");
+    }
+
+    page.pick(2, "rk5.dsk", "rk5");
+    page.pick(3, "mine.dsk", "rk1");
+    page.api.refreshMountedList();          // a rebuild must keep selections
+    assert.strictEqual(page.row(2).image.value, "rk5.dsk",
+        "row 2 keeps the selected image across a library rebuild");
+    assert.strictEqual(page.row(2).device.value, "rk5",
+        "and its device");
+    assert.strictEqual(page.row(3).image.value, "mine.dsk",
+        "row 3 keeps the selected image too");
+    console.log("PASS 2: each of the three assignment slots can select a library image");
+
+    // =====================================================================
+    // 12. Geometry: a mismatch is refused unless "Assign anyway"
+    // =====================================================================
+    page.importFiles([importFile("big.dsk", 4096)]);
+    await settlePage(page);
+
+    let row = page.pick(3, "big.dsk", "rk0");
+    const reason = page.geometry().check("rk0", 4096);
+    assert.strictEqual(reason.ok, false,
+        "a 4 KB image cannot fit an RK05 (geometry check says so)");
+    assert.strictEqual(row.toggle.disabled, true,
+        "Mount is withheld when the image does not fit the controller");
+    assert.ok(String(row.warning.textContent).length > 0,
+        "and the row explains why: " + row.warning.textContent);
+    assert.strictEqual(row.anyway.hidden, false,
+        "'Assign anyway' is offered for a size mismatch");
+    assert.strictEqual(row.anyway.disabled, false,
+        "and is pressable");
+
+    fire(row.anyway, "click");
+    await settlePage(page);
+    assert.strictEqual(page.mountMap().get("rk0"), "big.dsk",
+        "'Assign anyway' applies the binding the geometry check refused");
+
+    // A persisted override must not be re-offered after a rebuild/reload: the
+    // row holds the binding, so it is not "Assign anyway" again, and the row
+    // stays actionable instead of being blocked by the geometry check again.
+    page.api.refreshMountedList();
+    assert.strictEqual(page.row(3).anyway.hidden, true,
+        "a persisted Assign-anyway binding is not re-offered after a rebuild");
+    assert.strictEqual(page.row(3).toggle.disabled, false,
+        "and its row is actionable, not re-blocked by the geometry check");
+
+    // Detach it again ("— device —" is the detach action).
+    page.pick(3, "big.dsk", "");
+    fire(page.row(3).toggle, "click");
+    await settlePage(page);
+    assert.strictEqual(page.mountMap().get("rk0"), undefined,
+        "detaching through the row drops the binding");
+
+    // A name that is not a drive's name (mine.dsk) is free to take any drive;
+    // rk5.dsk would additionally clash with the drive it is named after, which
+    // is covered on its own in section 16.
+    row = page.pick(3, "mine.dsk", "rk0");
+    assert.strictEqual(row.toggle.disabled, false,
+        "an image whose size matches the controller can be mounted");
+    assert.strictEqual(String(row.warning.textContent), "",
+        "no warning for a matching image");
+    assert.strictEqual(row.anyway.hidden, true,
+        "'Assign anyway' stays hidden when there is nothing to override");
+    console.log("PASS 12: incompatible drive geometry is refused, overridable by 'Assign anyway'");
+
+    // =====================================================================
+    // 4. Mount writes MountMap and persists it (slot 1: RK05 image → rk4)
+    // =====================================================================
+    // Boot must stay disabled until a real device is chosen: "— device —" is
+    // not a target the machine can boot from.
+    {
+        const empty = page.pick(1, "mine.dsk", "");
+        assert.strictEqual(empty.boot.disabled, true,
+            "Boot is disabled while the device is \u2014 device \u2014");
+    }
+    row = page.pick(1, "mine.dsk", "rk4");
+    assert.strictEqual(row.boot.disabled, false,
+        "Boot is enabled once a real device is chosen");
+    assert.strictEqual(row.toggle.disabled, false, "the row can be mounted");
+    assert.strictEqual(row.toggle.textContent, "Mount",
+        "an unbound image offers Mount");
+    fire(row.toggle, "click");
+    await settlePage(page);
+
+    assert.strictEqual(page.mountMap().get("rk4"), "mine.dsk",
+        "Mount writes the drive → image binding into MountMap");
+    const persisted = JSON.parse(storage.getItem("yapdp.mountmap.v1") || "{}");
+    assert.strictEqual(persisted.rk4, "mine.dsk",
+        "and MountMap.save() persists the table");
+    assert.strictEqual(page.loader().has("mine.dsk"), true,
+        "Mounting an imported image pulls its stored bytes into DataLoader " +
+        "(ensureMounted), although the import itself did not");
+    assert.ok(page.libraryLabels().some((l) => l.indexOf("mine.dsk") === 0 &&
+        l.indexOf("\u2192  RK4") !== -1),
+        "the library label shows the drive binding: " + JSON.stringify(page.libraryLabels()));
+    assert.strictEqual(page.row(1).image.disabled, true,
+        "a bound row locks its image selector until Unmount");
+    assert.strictEqual(page.row(1).device.disabled, true,
+        "a bound row locks its device selector until Unmount");
+    const boundOption = Array.from(page.row(2).image.options)
+        .find((o) => o.value === "mine.dsk");
+    assert.ok(boundOption && boundOption.disabled,
+        "an image bound in another row cannot be selected again");
+    console.log("PASS 4: assigning an image to a device writes and persists MountMap");
+
+    // =====================================================================
+    // 5. Unmount (from the Drive Assignment row) releases the drive, keeps
+    //    the medium, and re-mounts on demand
+    // =====================================================================
+    // The library no longer carries a standalone Unmount button: the row's
+    // toggle releases the drive (drops the MountMap binding) and takes the
+    // bytes out of the machine, while the image stays in the library.
+    row = page.pick(1, "mine.dsk", "rk4");
+    assert.strictEqual(row.toggle.textContent, "Unmount",
+        "an assigned and mounted image offers Unmount on its row");
+    fire(row.toggle, "click");
+    await settlePage(page);
+
+    assert.strictEqual(page.loader().has("mine.dsk"), false,
+        "Unmount takes the medium out of the machine");
+    assert.ok(page.libraryUrls().indexOf("mine.dsk") !== -1,
+        "but the image stays in the library, selectable and mountable again");
+    assert.strictEqual(page.mountMap().get("rk4"), undefined,
+        "Unmount releases the drive (the MountMap binding is gone)");
+    assert.strictEqual(page.api.userImages["mine.dsk"], true,
+        "the stored copy and its ownership mark survive Unmount");
+    assert.strictEqual(page.row(1).image.disabled, false,
+        "Unmount unlocks the row's selectors again");
+    assert.strictEqual(page.row(1).device.value, "",
+        "Unmount clears the row's device back to \u2014 device \u2014");
+    assert.strictEqual(page.row(1).boot.disabled, true,
+        "Boot is disabled while the released row shows \u2014 device \u2014");
+
+    // Re-mount from the row: the image is in the library, not in DataLoader.
+    row = page.pick(1, "mine.dsk", "rk4");
+    fire(row.toggle, "click");
+    await settlePage(page);
+    assert.strictEqual(page.loader().has("mine.dsk"), true,
+        "an unmounted image is re-mounted on demand from the stored catalog");
+    assert.strictEqual(page.mountMap().get("rk4"), "mine.dsk",
+        "Mount re-binds the drive after Unmount released it");
+    console.log("PASS 5: Unmount releases the drive, keeps the image and can be reused");
+
+    // =====================================================================
+    // 6. Boot from an assigned device calls boot({device})
+    // =====================================================================
+    row = page.pick(2, "rk5.dsk", "rk5");
+    assert.strictEqual(row.boot.disabled, false, "Boot is offered for a valid row");
+    assert.strictEqual(row.boot.title.indexOf("RK5") !== -1, true,
+        "the Boot tooltip names the device it will use");
+    fire(row.boot, "click");
+    await settlePage(page);
+
+    assert.strictEqual(page.calls.boot.length, 1,
+        "pressing Boot starts the machine exactly once");
+    assert.strictEqual(page.calls.boot[0].device, "rk5",
+        "Boot passes the selected device to window.boot (the new optional " +
+        "boot({device}) parameter)");
+    assert.strictEqual(Object.keys(page.calls.boot[0]).length, 1,
+        "and nothing else (the boot token is the only thing the page decides)");
+    assert.deepStrictEqual(page.calls.page, ["console"],
+        "Boot switches to the console page so the operator watches it boot");
+    assert.strictEqual(page.mountMap().get("rk5"), "rk5.dsk",
+        "and the row is applied before the machine restarts");
+    console.log("PASS 6: Boot applies the row and calls boot({device})");
+
+    // =====================================================================
+    // 7. Changed-block stats use changedBlockCount (saved + pending)
+    // =====================================================================
+    const DiskStore = page.diskStore();
+    const block = (n) => {
+        const words = new Uint16Array(8);
+        words[0] = n;                       // distinct payload per block
+        return words;
+    };
+    const controlBlock = { url: "rk5.dsk", cache: [block(1), block(2), block(3)] };
+    DiskStore.markDirty(controlBlock, 0);
+    DiskStore.markDirty(controlBlock, 1);
+
+    assert.strictEqual(DiskStore.dirtyBlockCount("rk5.dsk"), 0,
+        "nothing has been FLUSHED yet, so the saved-only count is still 0");
+    assert.strictEqual(DiskStore.changedBlockCount("rk5.dsk"), 2,
+        "but the Storage stat counts the blocks that CHANGED, including the " +
+        "ones still pending in memory — that is why it must not use " +
+        "dirtyBlockCount");
+    page.selectLibrary("rk5.dsk");
+    assert.ok(/2 changed blocks/.test(String(page.el("image-info").textContent)),
+        "the info line shows the changed-block count: " +
+        page.el("image-info").textContent);
+
+    await DiskStore.flush("rk5.dsk");
+    DiskStore.markDirty(controlBlock, 2);
+
+    assert.strictEqual(DiskStore.dirtyBlockCount("rk5.dsk"), 2,
+        "after the flush two blocks are persisted...");
+    assert.strictEqual(DiskStore.changedBlockCount("rk5.dsk"), 3,
+        "...and the union with the third (pending) block is 3");
+    page.selectLibrary("rk5.dsk");
+    assert.ok(/3 changed blocks/.test(String(page.el("image-info").textContent)),
+        "the stat reports the union, so it stays truthful between a write and " +
+        "the next flush: " + page.el("image-info").textContent);
+    console.log("PASS 7: changed-block stats use changedBlockCount, not dirtyBlockCount");
+
+    // =====================================================================
+    // 8. Export with pending AND persisted changes goes through
+    //    window.exportDiskImage
+    // =====================================================================
+    page.api.refreshExportList();
+    const exportOpts = page.el("downLoadSelect").options
+        .filter((o) => o.value === "rk5.dsk");
+    assert.strictEqual(exportOpts.length, 1,
+        "an image with changes is offered for export");
+    // The drive marker stays in the export label too (imageLabel), so the row
+    // says both WHAT it is bound to and WHY it can be saved.
+    assert.strictEqual(exportOpts[0].textContent,
+        "rk5.dsk  \u2192  RK5  (3 blocks changed)",
+        "the export label counts the same union (pending + persisted)");
+
+    page.selectLibrary("rk5.dsk");
+    assert.strictEqual(page.el("download-btn").disabled, false,
+        "Download is enabled for an image with something to save");
+    fire(page.el("download-btn"), "click");
+    await settlePage(page);
+
+    assert.strictEqual(page.calls.exportDiskImage.length, 1,
+        "Download exports exactly one image");
+    assert.strictEqual(page.calls.exportDiskImage[0].url, "rk5.dsk",
+        "through window.exportDiskImage with the library selection");
+    assert.strictEqual(page.calls.exportDiskImage[0].mountedAtCall, true,
+        "the base image is mounted before the export (an imported image may " +
+        "live in the library only)");
+    console.log("PASS 8: exporting an image with pending and persisted changes " +
+        "uses window.exportDiskImage");
+
+    // =====================================================================
+    // 9. Reset image / Reset all clear the saved changes
+    // =====================================================================
+    page.selectLibrary("rk5.dsk");
+    assert.strictEqual(page.el("persist-reset").disabled, false,
+        "Reset image is offered for the library selection");
+    fire(page.el("persist-reset"), "click");
+    await settlePage(page);
+
+    assert.strictEqual(DiskStore.changedBlockCount("rk5.dsk"), 0,
+        "Reset image discards every saved and pending block of that image");
+    assert.ok(/0 changed blocks/.test(String(page.el("image-info").textContent)),
+        "the info line follows the reset");
+
+    DiskStore.markDirty(controlBlock, 0);
+    assert.strictEqual(DiskStore.changedBlockCount("rk5.dsk"), 1,
+        "a new guest write is pending again");
+    fire(page.el("persist-reset-all"), "click");
+    await settlePage(page);
+
+    assert.strictEqual(DiskStore.changedBlockCount("rk5.dsk"), 0,
+        "Reset all discards the changes of every image (DiskStore.clearAll)");
+    assert.strictEqual(page.el("persist-count").textContent, "",
+        "and the counter clears");
+    console.log("PASS 9: Reset image and Reset all clear the write-back overlay");
+
+    // =====================================================================
+    // 14. An auto-loaded image with saved writes is selectable for Reset
+    // =====================================================================
+    // 2.11BSD can auto-load (and write to) a bundled image like rp2.dsk without
+    // the operator importing or mounting it. Its saved blocks must keep it in
+    // the library so Reset image / Download still reach it.
+    {
+        const auto = { url: "rp2.dsk", cache: [block(9)] };
+        DiskStore.markDirty(auto, 0);
+        await DiskStore.flush("rp2.dsk");
+        page.api.refreshMountedList();
+        assert.ok(page.libraryUrls().indexOf("rp2.dsk") !== -1,
+            "an image with saved guest writes is listed even when it was " +
+            "auto-loaded and never imported");
+        page.selectLibrary("rp2.dsk");
+        assert.strictEqual(page.el("persist-reset").disabled, false,
+            "Reset image is offered for the auto-loaded image");
+        fire(page.el("persist-reset"), "click");
+        await settlePage(page);
+        assert.strictEqual(DiskStore.changedBlockCount("rp2.dsk"), 0,
+            "Reset cleared the saved write-back blocks of the auto-loaded image");
+        assert.ok(page.libraryUrls().indexOf("rp2.dsk") === -1,
+            "the clean, unimported image leaves the library again");
+    }
+    console.log("PASS 14: an auto-loaded image with saved writes is reset " +
+        "from the library");
+
+    // =====================================================================
+    // 15. A pristine shipped image is offered in the row, library untouched
+    // =====================================================================
+    {
+        const img1 = page.row(1).image;
+        const shippedOpt = Array.from(img1.options).find((o) => o.value === "rk1.dsk");
+        assert.ok(shippedOpt,
+            "a shipped bundle image (rk1.dsk) is offered in the row's image list");
+        assert.ok(page.libraryUrls().indexOf("rk1.dsk") === -1,
+            "the Image Library is unchanged: rk1.dsk appears only in Shipped");
+        const picked = page.pick(1, "rk1.dsk", "rk1");
+        assert.strictEqual(picked.image.value, "rk1.dsk",
+            "the shipped image can be selected for an assignment");
+        // Leave no residue for the following sections.
+        page.row(1).image.value = "";
+        page.row(1).device.value = "";
+        page.api.refreshMountedList();
+    }
+    console.log("PASS 15: a pristine shipped image is assignable from the row");
+
+    // =====================================================================
+    // 10. Delete: withheld while assigned, then the explicit erase
+    // =====================================================================
+    page.selectLibrary("mine.dsk");
+    assert.strictEqual(page.el("mounted-delete").disabled, true,
+        "Delete is withheld while the image is assigned to a drive " +
+        "(detaching it is the operator's decision, not a silent side effect)");
+    assert.ok(/Assigned to RK4/.test(String(page.el("mounted-delete").title)),
+        "and the reason names the drive: " + page.el("mounted-delete").title);
+
+    page.pick(1, "mine.dsk", "");
+    fire(page.row(1).toggle, "click");
+    await settlePage(page);
+    assert.strictEqual(page.mountMap().get("rk4"), undefined,
+        "detaching from the row removes the binding");
+
+    page.selectLibrary("mine.dsk");
+    assert.strictEqual(page.el("mounted-delete").disabled, false,
+        "once detached, Delete is offered again");
+    fire(page.el("mounted-delete"), "click");
+    await settlePage(page);
+
+    const dialog = page.sandbox.document.body.children
+        .filter((c) => c.id === "imagedelete-overlay")[0];
+    assert.ok(dialog, "Delete opens a confirmation dialog");
+    assert.strictEqual(dialog.classList.contains("visible"), true,
+        "and the dialog is visible");
+    fire(dialog, "click", { target: { getAttribute: () => "delete" } });
+    await settlePage(page, 8);
+
+    assert.ok(page.libraryUrls().indexOf("mine.dsk") === -1,
+        "the deleted image leaves the library");
+    assert.strictEqual(page.api.userImages["mine.dsk"], undefined,
+        "its ownership mark is dropped");
+    assert.strictEqual(backends["yapdp-images"].has("mine.dsk"), false,
+        "its stored bytes are erased from IndexedDB");
+    assert.strictEqual(page.loader().has("mine.dsk"), false,
+        "and it is no longer mounted");
+
+    // A bundled/network image has no stored copy: Delete stays disabled.
+    page.loader().mount("rk1.dsk", new Uint8Array(1024), "network");
+    page.api.refreshMountedList();
+    page.selectLibrary("rk1.dsk");
+    assert.strictEqual(page.el("mounted-delete").disabled, true,
+        "a bundled image cannot be deleted (there is nothing of the " +
+        "operator's to erase)");
+    assert.ok(/Only an image you imported/.test(String(page.el("mounted-delete").title)),
+        "and the tooltip says why: " + page.el("mounted-delete").title);
+    console.log("PASS 10: Delete is gated while assigned and erases the stored copy");
+
+    // =====================================================================
+    // 2. Reload: the library is rebuilt from persisted storage
+    // =====================================================================
+    const reloaded = makePage({ backends: backends, storage: storage });
+    await settlePage(reloaded);
+
+    assert.ok(reloaded.libraryUrls().indexOf("rk5.dsk") !== -1,
+        "the imported image is back in the library after a reload");
+    assert.ok(reloaded.libraryUrls().indexOf("mine.dsk") === -1,
+        "a deleted image does not come back");
+    assert.strictEqual(reloaded.loader().has("rk5.dsk"), true,
+        "init() re-mounts the persisted catalog (docs/manual/storage.md: an " +
+        "image is back in the machine on the next launch)");
+    assert.ok(reloaded.libraryLabels().some((l) => l.indexOf("rk5.dsk") === 0 &&
+        l.indexOf("\u2192  RK5") !== -1),
+        "the drive binding persisted with MountMap and is shown again: " +
+        JSON.stringify(reloaded.libraryLabels()));
+    assert.strictEqual(reloaded.row(1).image.value, "rk5.dsk",
+        "and the assignment row is pre-filled from the restored table");
+    assert.strictEqual(reloaded.row(1).device.value, "rk5",
+        "with the drive it is bound to");
+    console.log("PASS 2: the library survives a page reload");
+
+    // =====================================================================
+    // 11. Restore: refreshMountedList is the seam snapshots.js calls
+    // =====================================================================
+    // A state carries its own mount table and its own image payload. The
+    // snapshot layer applies the table (state-mountmap.test.js pins the order
+    // relative to restoreDevices) and then asks Storage to rebuild the lists.
+    const restored = makePage({ backends: {}, storage: makeStorage() });
+    await settlePage(restored);
+    assert.strictEqual(typeof restored.api.refreshMountedList, "function",
+        "window.yapdpExportList.refreshMountedList is the post-restore seam");
+
+    restored.mountMap().applySnapshot({ rp1: "mine.dsk" });
+    restored.loader().mount("mine.dsk", new Uint8Array(RK05), "embedded");
+    restored.api.refreshMountedList();
+
+    assert.ok(restored.libraryUrls().indexOf("mine.dsk") !== -1,
+        "the image a state mounted is listed on Storage");
+    assert.ok(restored.libraryLabels().some((l) => l.indexOf("mine.dsk") === 0 &&
+        l.indexOf("\u2192  RP1") !== -1),
+        "with the binding the state carried: " + JSON.stringify(restored.libraryLabels()));
+    assert.strictEqual(restored.row(1).image.value, "mine.dsk",
+        "and the assignment row shows the restored drive → image pair");
+    assert.strictEqual(restored.row(1).device.value, "rp1",
+        "so the operator sees the machine the state describes");
+    console.log("PASS 11: after a restore, refreshMountedList rebuilds the " +
+        "library and the assignment rows");
+
+    // =====================================================================
+    // 16. A device-named image clashes with its home drive unless confirmed
+    // =====================================================================
+    // rk0.dsk / rk2.dsk are the media their drives read BY FILE NAME, even
+    // with an empty MountMap (MountMap.urlFor falls back to the historical
+    // template). Mounting such an image on another drive means one cartridge
+    // behind two devices — one shared cache and one shared write-back set. It
+    // must never happen silently, but an operator may still want it (a
+    // hand-made rk0.dsk used as a spare RK1 pack), so it is an "Assign anyway"
+    // decision, exactly like a geometry mismatch.
+    {
+        page.importFiles([importFile("rk2.dsk", RK05)]);
+        await settlePage(page);
+
+        const clash = page.pick(3, "rk2.dsk", "rk1");
+        assert.strictEqual(clash.toggle.disabled, true,
+            "rk2.dsk is not mounted on rk1 without a word: its file name makes " +
+            "it the medium RK2 reads, so RK0/RK2 would share the same bytes");
+        assert.ok(/RK2/.test(String(clash.warning.textContent)) &&
+            /RK1/.test(String(clash.warning.textContent)),
+            "the row names both drives in the warning: " + clash.warning.textContent);
+        assert.strictEqual(clash.anyway.hidden, false,
+            "'Assign anyway' is the explicit way to accept the shared medium");
+        assert.strictEqual(page.mountMap().get("rk1"), undefined,
+            "nothing is bound while the operator has not confirmed");
+
+        fire(clash.anyway, "click");
+        await settlePage(page);
+        assert.strictEqual(page.mountMap().get("rk1"), "rk2.dsk",
+            "'Assign anyway' applies the deliberate drive-name override");
+
+        // Detach the override first: one image cannot sit on two drives.
+        page.pick(3, "rk2.dsk", "");
+        fire(page.row(3).toggle, "click");
+        await settlePage(page);
+        assert.strictEqual(page.mountMap().get("rk1"), undefined,
+            "the override is released like any other binding");
+
+        const home = page.pick(1, "rk2.dsk", "rk2");
+        assert.strictEqual(home.toggle.disabled, false,
+            "the same image on the drive it is named after needs no override");
+        assert.strictEqual(home.anyway.hidden, true,
+            "and offers no warning there");
+    }
+    console.log("PASS 16: a device-named image is warned about on a foreign drive");
+
+    // =====================================================================
+    // 13. The refactored markup: new IDs present, removed IDs gone
+    // =====================================================================
+    const html = fs.readFileSync(HTML, "utf8");
+    for (const id of ["mounted-select", "mounted-delete",
+        "mounted-count", "download-btn", "persist-reset",
+        "persist-reset-all", "persist-count", "drop-zone", "drop-file-input",
+        "image-info"]) {
+        assert.ok(html.indexOf('id="' + id + '"') !== -1,
+            "pdp11.html must carry #" + id + " in the Image Library");
+    }
+    for (let n = 1; n <= 3; n++) {
+        for (const prefix of ["assign-image-", "assign-device-",
+            "assign-toggle-", "assign-boot-"]) {
+            assert.ok(html.indexOf('id="' + prefix + n + '"') !== -1,
+                "pdp11.html must carry #" + prefix + n);
+        }
+    }
+    assert.ok(/<div class="assign-row" data-slot="3">/.test(html),
+        "the Drive Assignments section holds three rows");
+    for (const removed of ["assign-drive", "assign-btn", "persist-select",
+        "mounted-remove"]) {
+        assert.ok(html.indexOf('id="' + removed + '"') === -1,
+            "#" + removed + " was removed by the refactor and must not come back");
+    }
+    assert.ok(/<select id="downLoadSelect" hidden aria-hidden="true">/.test(html),
+        "#downLoadSelect survives only as a hidden compatibility seam, never " +
+        "as a user-facing selector");
+    console.log("PASS 13: the Storage markup carries the new IDs and none of the removed ones");
+
+    console.log("storage-library: all checks passed");
+}
+
+run().catch((err) => {
+    console.error(err && err.stack ? err.stack : String(err));
+    process.exit(1);
+});

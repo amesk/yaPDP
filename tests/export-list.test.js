@@ -220,31 +220,31 @@ function run() {
         console.log("PASS: export list — a detached image keeps its saved writes");
     }
 
-    // ---- 4. the MOUNTED list explains an image with nothing to save -----
-    // The two lists sit on one page, and Mounted now names EVERY mounted image
-    // while Export deliberately omits pristine bundled media. Without a mark,
-    // an omission reads as a bug — so the Mounted entry itself says why.
+    // ---- 4. the MOUNTED list shows plain names; Export rule is unchanged --
+    // The Mounted entry no longer carries a "· nothing to export" suffix: that
+    // was an assertion about Download availability that depended on provenance
+    // and changed after Reset. The Export rule itself is unchanged — a pristine
+    // bundled image is not offered, the operator's own is.
     {
         const page = makePage({ mounted: ["rp1.dsk", "mine.dsk"], changed: [], blocks: {} });
         page.api.userImages["mine.dsk"] = true;
         page.api.refreshMountedList();
-        assert.deepStrictEqual(mountedLabels(page),
-            ["mine.dsk", "rp1.dsk  · nothing to export"],
-            "a mounted bundled image says why it has no Export entry, " +
-            "while the operator's own image needs no explanation");
+        assert.deepStrictEqual(mountedLabels(page), ["mine.dsk", "rp1.dsk"],
+            "the Mounted list shows plain image names — no provenance-dependent " +
+            "suffix; Download availability lives on the button");
         assert.deepStrictEqual(labels(page), ["mine.dsk  (no changes)"],
-            "the mark lives in the Mounted list only, never in Export");
+            "Export still omits the pristine bundled image and offers the operator's");
 
-        // A guest write makes the bundled image exportable — the mark goes.
+        // A guest write makes the bundled image exportable.
         page.state.changed.push("rp1.dsk");
         page.state.blocks["rp1.dsk"] = 1;
         page.api.refreshMountedList();
         assert.deepStrictEqual(mountedLabels(page), ["mine.dsk", "rp1.dsk"],
-            "an image with writes needs no explanation");
+            "a write does not change the Mounted label either");
         assert.deepStrictEqual(labels(page),
             ["mine.dsk  (no changes)", "rp1.dsk  (1 block changed)"],
             "and it appears in Export right away");
-        console.log("PASS: mounted list — 'nothing to export' marks what Export cannot save");
+        console.log("PASS: mounted list shows plain names; Export rule still omits pristine media");
     }
 
     console.log("export-list: all checks passed");

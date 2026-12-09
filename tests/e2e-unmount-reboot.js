@@ -20,9 +20,9 @@
  *      streams it again (fetch media/<url>.zst, mounted as "network").
  *   2. Both boot variants recover: the 'last medium' preset and a manual
  *      "BOOT RK1" at the interactive '@' prompt.
- *   3. An imported image that has no server copy reports the failure with the
- *      "Image load interrupted" dialog instead of dying silently, and the
- *      stored copy survives Unmount (it is back after a reload).
+ *   3. Unmount releases the drive: the medium leaves the machine and the drive
+ *      falls back to its bundled convention image on the next boot, while the
+ *      imported image's stored copy survives Unmount (it is back after a reload).
  *
  * Run with:  node tests/e2e-unmount-reboot.js
  * (needs puppeteer; starts the dev server itself if :1170 is not serving)
@@ -83,7 +83,10 @@ function machineState(page) {
         mounted: (typeof DataLoader !== "undefined") ? DataLoader.list() : [],
         sources: (typeof DataLoader !== "undefined")
             ? DataLoader.list().map((u) => u + ":" + DataLoader.sourceOf(u)) : [],
-        mountedOptions: (function () {
+        // #mounted-select is the Image Library now: every stored image plus
+        // whatever the machine holds. DataLoader.list() above is only the
+        // mounted set — the pair tells an import from a mount.
+        libraryOptions: (function () {
             const sel = document.getElementById("mounted-select");
             return sel ? Array.from(sel.options).map((o) => o.value) : [];
         })(),
@@ -150,21 +153,40 @@ async function reboot(page, bootDevice) {
 await sleep(1000);
 }
 
-// Bind the selected mounted image to a drive ("Assign to drive" on Storage).
+// Mount the image in the first Drive Assignment row: pick it, pick the device,
+// press Mount (the refactored row layout, not the old Bind button).
 async function bindDrive(page, url, drive) {
 return page.evaluate((u, d) => {
-    const sel = document.getElementById("mounted-select");
-    const driveSel = document.getElementById("assign-drive");
-    const btn = document.getElementById("assign-btn");
-    if (!sel || !driveSel || !btn) return "assign controls missing";
-    sel.value = u;
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    const imageSel = document.getElementById("assign-image-1");
+    const driveSel = document.getElementById("assign-device-1");
+    const toggle = document.getElementById("assign-toggle-1");
+    if (!imageSel || !driveSel || !toggle) return "assign controls missing";
+    imageSel.value = u;
+    imageSel.dispatchEvent(new Event("change", { bubbles: true }));
     driveSel.value = d;
     driveSel.dispatchEvent(new Event("change", { bubbles: true }));
-    if (btn.disabled) return "bind disabled";
-    btn.click();
+    if (toggle.disabled) return "mount disabled";
+    toggle.click();
     return "ok";
 }, url, drive);
+}
+
+// Detach the first row: pick the image, set "— device —", press the toggle
+// (with no drive it is the detach action).
+async function detachDrive(page, url) {
+return page.evaluate((u) => {
+    const imageSel = document.getElementById("assign-image-1");
+    const driveSel = document.getElementById("assign-device-1");
+    const toggle = document.getElementById("assign-toggle-1");
+    if (!imageSel || !driveSel || !toggle) return "assign controls missing";
+    imageSel.value = u;
+    imageSel.dispatchEvent(new Event("change", { bubbles: true }));
+    driveSel.value = "";
+    driveSel.dispatchEvent(new Event("change", { bubbles: true }));
+    if (toggle.disabled) return "detach disabled";
+    toggle.click();
+    return "ok";
+}, url);
 }
 
 async function unmount(page, url) {
@@ -174,11 +196,37 @@ async function unmount(page, url) {
         if (!Array.from(sel.options).some((o) => o.value === u)) {
             return "not listed: " + u;
         }
-        sel.value = u;
-        const btn = document.getElementById("mounted-remove");
-        if (!btn) return "no unmount button";
-        btn.click();
-        return "ok";
+        // The library no longer has a standalone Unmount button: releasing a
+        // medium is done from the Drive Assignment row. Resolve the drive from
+        // MountMap (a page global) and press the row's toggle while it offers
+        // "Unmount" (bound) or "Eject" (loaded but unbound).
+        let drive = "";
+        try {
+            const map = (window.MountMap &&
+                typeof window.MountMap.list === "function")
+                ? window.MountMap.list() : {};
+            Object.keys(map).forEach((d) => {
+                if (!drive && map[d] === u) drive = d;
+            });
+        } catch (e) { /* ignore */ }
+        for (let n = 1; n <= 3; n++) {
+            const image = document.getElementById("assign-image-" + n);
+            const device = document.getElementById("assign-device-" + n);
+            const toggle = document.getElementById("assign-toggle-" + n);
+            if (!image || !device || !toggle) continue;
+            image.value = u;
+            image.dispatchEvent(new Event("change", { bubbles: true }));
+            // Point the row at the bound drive, or at "— device —" when the
+            // image is mounted but unbound (the row then offers Eject).
+            device.value = drive;
+            device.dispatchEvent(new Event("change", { bubbles: true }));
+            const label = toggle.textContent;
+            if ((label === "Unmount" || label === "Eject") && !toggle.disabled) {
+                toggle.click();
+                return "ok";
+            }
+        }
+        return "no row offers Unmount";
     }, url);
 }
 
@@ -211,12 +259,12 @@ async function main() {
 
         // ---- 2. Unmount the medium ----------------------------------------
         await gotoStorage(page);
-        h.check("Unmount of the boot medium is offered",
+        h.check("Eject of the boot medium is offered",
             (await unmount(page, "rk1.dsk")) === "ok");
         await sleep(1200);
         st = await machineState(page);
         h.check("Unmount takes the medium out of the machine",
-            st.mounted.length === 0 && st.mountedOptions.indexOf("rk1.dsk") === -1,
+            st.mounted.length === 0 && st.libraryOptions.indexOf("rk1.dsk") === -1,
             JSON.stringify(st));
 
         // ---- 3. REBOOT with the "last medium" preset ----------------------
@@ -259,9 +307,14 @@ async function main() {
         const input = await page.$("#drop-file-input");
         if (!input) throw new Error("drop file input is missing on Storage");
         await input.uploadFile(tmpFile);
-        h.check("a dropped image appears in the mounted list",
-            await h.waitFor(async () =>
-                (await machineState(page)).mounted.indexOf(LOCAL_IMAGE) !== -1, 30000),
+        // Import puts the image in the LIBRARY, not in a drive: the bytes enter
+        // DataLoader only when a Drive Assignment row mounts it.
+        h.check("a dropped image appears in the library without being mounted",
+            await h.waitFor(async () => {
+                const s = await machineState(page);
+                return s.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
+                    s.mounted.indexOf(LOCAL_IMAGE) === -1;
+            }, 30000),
             JSON.stringify(await machineState(page)));
         const bound = await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE);
         await sleep(500);
@@ -277,8 +330,15 @@ async function main() {
         await reboot(page, "interactive@");
         await waitForOutput(page, mark, "@", 30000);
         await h.typeOnKeyboard(page, "BOOT " + LOCAL_DRIVE.toUpperCase());
-        h.check("booting an unmounted local image reports a missing image",
-            await h.waitFor(async () => (await machineState(page)).imageErrorShown, 30000),
+        // Unmount released the drive, so rk4 falls back to its bundled
+        // convention image. Booting RK4 streams media/rk4.dsk.zst again: the
+        // local image left the drive instead of being silently substituted.
+        h.check("after Unmount the drive falls back to its bundled image",
+            await h.waitFor(async () => {
+                const s = await machineState(page);
+                return s.mounted.indexOf("rk4.dsk") !== -1 &&
+                    s.sources.indexOf("rk4.dsk:network") !== -1;
+            }, 30000),
             "state: " + JSON.stringify(await machineState(page)));
 
         // ---- 6. the stored copy survived Unmount --------------------------
@@ -286,26 +346,47 @@ async function main() {
         await page.waitForFunction(() => typeof window.switchPage === "function",
             { timeout: 30000 });
         await h.installHooks(page);
-        h.check("the imported image is still stored after Unmount + reload",
+        h.check("the imported image is still in the library after Unmount + reload",
             await h.waitFor(async () =>
-                (await machineState(page)).mounted.indexOf(LOCAL_IMAGE) !== -1, 30000),
+                (await machineState(page)).libraryOptions.indexOf(LOCAL_IMAGE) !== -1, 30000),
             JSON.stringify(await machineState(page)));
 
         // ---- 7. Delete image — the explicit, confirmed erase ---------------
+        // Unmount released the drive in step 5, so after the reload the image is
+        // not assigned. Bind it again to prove an ASSIGNED image cannot be
+        // deleted (the dialog would drop a live binding), then Unmount — which
+        // also releases the drive — and erase it.
         await gotoStorage(page);
         h.check("the stored image can be selected",
             (await selectMounted(page, LOCAL_IMAGE)) === "ok");
+        h.check("the stored image re-binds to a drive",
+            (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
+        await sleep(500);
         st = await machineState(page);
-        h.check("Delete image is offered for an imported image",
+        h.check("Delete image is withheld while the image is assigned",
+            st.deleteEnabled === false && st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE,
+            JSON.stringify(st));
+        h.check("Unmount releases the drive",
+            (await unmount(page, LOCAL_IMAGE)) === "ok");
+        await sleep(1000);
+        if ((await machineState(page)).mountMap[LOCAL_DRIVE] !== undefined) {
+            throw new Error("Unmount left the binding in place");
+        }
+        await selectMounted(page, LOCAL_IMAGE);
+        st = await machineState(page);
+        h.check("Delete image is offered once Unmount released the drive",
             st.deleteEnabled === true, JSON.stringify(st));
         await page.evaluate(() => document.getElementById("mounted-delete").click());
         h.check("Delete asks for confirmation",
             await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
             JSON.stringify(await machineState(page)));
         await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
-        h.check("the deleted image leaves the mounted list",
-            await h.waitFor(async () =>
-                (await machineState(page)).mounted.indexOf(LOCAL_IMAGE) === -1, 15000),
+        h.check("the deleted image leaves the library",
+            await h.waitFor(async () => {
+                const s = await machineState(page);
+                return s.libraryOptions.indexOf(LOCAL_IMAGE) === -1 &&
+                    s.mounted.indexOf(LOCAL_IMAGE) === -1;
+            }, 15000),
             JSON.stringify(await machineState(page)));
         h.check("the deleted image loses its drive binding",
             (await machineState(page)).mountMap[LOCAL_DRIVE] === undefined,
@@ -321,7 +402,7 @@ async function main() {
         await sleep(1000);
         st = await machineState(page);
         h.check("a deleted image does not come back after a reload",
-            st.mountedOptions.indexOf(LOCAL_IMAGE) === -1, JSON.stringify(st));
+            st.libraryOptions.indexOf(LOCAL_IMAGE) === -1, JSON.stringify(st));
     } finally {
         await browser.close();
         if (server) server.kill();
