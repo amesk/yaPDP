@@ -145,6 +145,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shared write-back set; on the drive it is named after it mounts normally.
   (`src/dragdrop.js`, `tests/storage-library.test.js`, `docs/manual/`)
 
+- **The Storage page is three tabs: Images, Drive Assignments and Paper Tapes.**
+  The Image Library keeps its own tab, the three Drive Assignment rows get a
+  second one and the paper-tape bench a third, so importing an image, binding a
+  drive and loading a tape each read as their own task; **Images** is the tab the
+  page opens on. (`pdp11.html`, `css/pdp11.css`,
+  `tests/storage-label-width.test.js`)
+
+- **The Storage page restores the tab it was left on.** The active tab is kept
+  in sessionStorage, so a reload comes back to Drive Assignments or Paper Tapes
+  instead of resetting to Images. (`src/pdp11-app.js`)
+
+- **A file dropped anywhere on the Storage page is imported and brought into
+  view.** A drop outside the Images tab imports into the Image Library exactly
+  like one on the drop zone, and the page switches to Images so the new row is
+  visible. (`src/dragdrop.js`)
+
 ### Fixed
 
 - **An assignment made with "Assign anyway" is not asked again.** A binding the

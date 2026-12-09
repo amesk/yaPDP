@@ -194,7 +194,8 @@ const SHOTS_TTY = [
     // The VT11 page is captured separately with Lunar Lander running (see
     // captureVt11Lander), so the illustration shows a real landing scene.
     { page: "storage",      file: "storage.png",             wait: 1500 },
-    // The Storage page has two tabs; capture each so the manual can show both.
+    // The Storage page has three tabs; capture each so the manual can show all.
+    { page: "storage",      file: "storage-assign.png",      wait: 1500, prep: (p) => selectStorageTab(p, "assign") },
     { page: "storage",      file: "storage-tapes.png",       wait: 1500, prep: (p) => selectStorageTab(p, "tapes") },
     // Config page: one screenshot per tab, cropped to the page's own content
     // column (heading, tabs and the Apply bar — no sidebar, no empty

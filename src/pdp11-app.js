@@ -1863,6 +1863,12 @@ function initConfigTabs() {
     var tabs = container.querySelectorAll('.config-tab');
     if (!tabs.length) return;
 
+    // Only the Storage tab set keeps its selection across page switches and
+    // reloads; CONFIG always starts on its first tab. The choice is a
+    // per-tab convenience, not machine state.
+    var storageTabKey = (typeof container.closest === 'function' &&
+      container.closest('#page-storage')) ? 'yapdp.storage.tab' : null;
+
     function indexOf(tab) {
       for (var i = 0; i < tabs.length; i++) {
         if (tabs[i] === tab) return i;
@@ -1870,7 +1876,7 @@ function initConfigTabs() {
       return -1;
     }
 
-    function selectTab(tab) {
+    function selectTab(tab, silent) {
       for (var i = 0; i < tabs.length; i++) {
         var t = tabs[i];
         var active = (t === tab);
@@ -1880,7 +1886,13 @@ function initConfigTabs() {
         var panel = document.getElementById(t.getAttribute('aria-controls'));
         if (panel) panel.classList.toggle('active', active);
       }
-      if (tab) tab.focus();
+      if (tab && !silent) tab.focus();
+      if (storageTabKey && tab) {
+        try {
+          var key = tab.getAttribute('data-config-tab');
+          if (key) sessionStorage.setItem(storageTabKey, key);
+        } catch (e) { /* storage unavailable: the tab choice is cosmetic */ }
+      }
     }
 
     for (var j = 0; j < tabs.length; j++) {
@@ -1898,6 +1910,21 @@ function initConfigTabs() {
         if (next >= tabs.length) next = 0;
         selectTab(tabs[next]);
       });
+    }
+
+    // Restore the Storage tab the operator last used; an unknown or absent
+    // value keeps the markup default (the first tab, Images).
+    if (storageTabKey) {
+      var saved = null;
+      try { saved = sessionStorage.getItem(storageTabKey); } catch (e) { /* ignore */ }
+      var restored = null;
+      for (var r = 0; r < tabs.length; r++) {
+        if (tabs[r].getAttribute('data-config-tab') === saved) {
+          restored = tabs[r];
+          break;
+        }
+      }
+      selectTab(restored || tabs[0], true);
     }
   });
 }

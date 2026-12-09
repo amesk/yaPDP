@@ -68,7 +68,8 @@ var Maintenance = (() => {
         "yapdp.state-title",
         "yapdp.state-screenshot",
         "yapdp.pending-reboot",       // src/pdp11-panel.js
-        "yapdp.emulation-paused"      // src/emulation-control.js
+        "yapdp.emulation-paused",     // src/emulation-control.js
+        "yapdp.storage.tab"           // src/pdp11-app.js (Storage tab choice)
     ];
 
     // ------------------------------------------------------------------
