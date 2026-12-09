@@ -394,10 +394,10 @@ byte, and punching an empty byte (NUL — only the feed hole) gives the same
 quiet ratchet with no solenoid strike.
 
 The **Storage** page manages the storage media in two tabs: **Images** (the
-drag & drop disk/tape image drop zone, the mounted-images/Unmount list and
+drag & drop disk/tape image drop zone, the image-library list and
 the disk export) and **Paper Tapes** (the paper-tape reader file selector, a
 small `.ptap` drop zone and the punch-tape export). Images dropped there are
-mounted into DataLoader and persist in IndexedDB across sessions. A drive can be
+stored in IndexedDB and persist across sessions; they load when a drive reads them. A drive can be
 bound to any mounted image (a remapped drive, e.g. rk4 holding rk5.dsk); that
 binding survives saving, exporting and teleporting into the state from a link,
 and it is restored on a machine that never made the binding itself. Opening a
