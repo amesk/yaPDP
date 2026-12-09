@@ -157,9 +157,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of resetting to Images. (`src/pdp11-app.js`)
 
 - **A file dropped anywhere on the Storage page is imported and brought into
-  view.** A drop outside the Images tab imports into the Image Library exactly
-  like one on the drop zone, and the page switches to Images so the new row is
-  visible. (`src/dragdrop.js`)
+  view.** A disk or tape image (`.dsk`, `.tap`) dropped outside the Images tab
+  imports into the Image Library exactly like one on the drop zone, and the page
+  switches to Images so the new row is visible; a punched tape (`.ptap`)
+  dropped the same way imports into the reader list and the page opens Paper
+  Tapes, where the new tape is listed. (`src/dragdrop.js`, `pdp11.html`,
+  `docs/manual/`, `docs/FEATURES.md`, `tests/storage-library.test.js`)
 
 ### Fixed
 
