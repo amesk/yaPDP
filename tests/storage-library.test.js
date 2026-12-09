@@ -374,6 +374,14 @@ function makePage(opts) {
             input.files = files;
             fire(input, "change");
             input.value = "";
+        },
+        importTapeFiles(files) {
+            // The Paper Tapes zone has its own input, but it feeds the SAME
+            // processFiles() pipeline — the test pins that equivalence.
+            const input = page.el("drop-file-input-ptap");
+            input.files = files;
+            fire(input, "change");
+            input.value = "";
         }
     };
     return page;
@@ -911,6 +919,91 @@ async function run() {
             "and offers no warning there");
     }
     console.log("PASS 16: a device-named image is warned about on a foreign drive");
+
+    // =====================================================================
+    // 17. Both .ptap import zones are the same pipeline, and a tape reveals
+    //     the Paper Tapes tab (a disk still reveals Images)
+    // =====================================================================
+    {
+        // The same tape through #drop-file-input (Images tab) and through
+        // #drop-file-input-ptap (Paper Tapes tab): identical machine state,
+        // identical storage, identical reader list.
+        const tape = importFile("tape.ptap", 64);
+        const viaImages = makePage({ backends: {}, storage: makeStorage() });
+        const viaTapes = makePage({ backends: {}, storage: makeStorage() });
+        await settlePage(viaImages);
+        await settlePage(viaTapes);
+
+        // The page reveals the landing tab by clicking it; nothing in this
+        // sandbox wires the tab bar, so a listener counts the calls instead.
+        const tabClicks = { images: 0, tapes: 0 };
+        viaImages.el("storage-tab-images").addEventListener("click",
+            () => { tabClicks.images++; });
+        viaImages.el("storage-tab-tapes").addEventListener("click",
+            () => { tabClicks.tapes++; });
+
+        viaImages.importFiles([tape]);
+        viaTapes.importTapeFiles([tape]);
+        await settlePage(viaImages);
+        await settlePage(viaTapes);
+
+        assert.deepStrictEqual(viaImages.loader().list(), ["tape.ptap"],
+            "a .ptap dropped on the Images tab keeps the eager DataLoader " +
+            "mount the PTR11 reader depends on");
+        assert.deepStrictEqual(viaImages.loader().list(), viaTapes.loader().list(),
+            "the Paper Tapes zone and the Images zone import a .ptap the same " +
+            "way (one processFiles pipeline, no separate storage semantics)");
+
+        const storedImages = (p) => {
+            const map = p.backends["yapdp-images"] || new Map();
+            return Array.from(map.entries())
+                .map(([k, v]) => [k, Buffer.from(new Uint8Array(v)).toString("hex")]);
+        };
+        assert.deepStrictEqual(storedImages(viaImages), storedImages(viaTapes),
+            "both zones persist the same bytes under the same key in IndexedDB");
+        assert.deepStrictEqual(storedImages(viaImages).map(([k]) => k), ["tape.ptap"],
+            "the imported tape is stored once, under its canonical name");
+
+        const droppedPtrOptions = (p) => p.el("ptr").options
+            .filter((o) => o.getAttribute("data-drop") === "1")
+            .map((o) => o.value);
+        assert.deepStrictEqual(droppedPtrOptions(viaImages), ["tape.ptap"],
+            "the imported tape is offered in the reader file selector (#ptr) " +
+            "as a dynamic option");
+        assert.deepStrictEqual(droppedPtrOptions(viaImages), droppedPtrOptions(viaTapes),
+            "both zones offer the identical reader-list entry");
+
+        const inLibrary = (p) => p.el("mounted-select").options
+            .some((o) => o.value === "tape.ptap");
+        assert.strictEqual(inLibrary(viaImages), false,
+            "a .ptap is not listed in the Images library (isPtap filter)");
+        assert.strictEqual(inLibrary(viaTapes), false,
+            "the Paper Tapes zone does not change where a tape is stored");
+
+        // UX: a tape-only import lands on the Paper Tapes tab, not Images.
+        assert.strictEqual(tabClicks.tapes, 1,
+            "importing a .ptap reveals the Paper Tapes tab");
+        assert.strictEqual(tabClicks.images, 0,
+            "and does not throw the operator onto the empty Images tab");
+
+        // A disk-only batch still reveals the Images library.
+        viaImages.importFiles([importFile("disk.dsk", RK05)]);
+        await settlePage(viaImages);
+        assert.strictEqual(tabClicks.images, 1,
+            "a disk-only import still reveals the Images tab");
+        assert.strictEqual(tabClicks.tapes, 1,
+            "a disk-only import never switches to Paper Tapes");
+
+        // A mixed batch has at least one non-.ptap file: the library wins.
+        viaImages.importFiles([importFile("mix.dsk", RK05), importFile("mix.ptap", 32)]);
+        await settlePage(viaImages);
+        assert.strictEqual(tabClicks.images, 2,
+            "a mixed batch reveals the Images tab (a disk landed in the library)");
+        assert.strictEqual(tabClicks.tapes, 1,
+            "a mixed batch does not switch to Paper Tapes");
+    }
+    console.log("PASS 17: both .ptap zones import identically and a tape " +
+        "import reveals the Paper Tapes tab");
 
     // =====================================================================
     // 13. The refactored markup: new IDs present, removed IDs gone

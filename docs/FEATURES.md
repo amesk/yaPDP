@@ -400,8 +400,11 @@ drag & drop disk/tape image drop zone, the image-library list and the disk
 download/reset actions), **Drive Assignments** (three compact slots that mount
 an image into an emulated drive, unmount it or boot from it) and **Paper Tapes**
 (the paper-tape reader file selector, a
-small `.ptap` drop zone and the punch-tape export). Images dropped there are
-stored in IndexedDB and persist across sessions; they load when a drive reads them. A drive can be
+small `.ptap` drop zone and the punch-tape export). Images dropped anywhere on
+the page are stored in IndexedDB and persist across sessions; dropping either
+kind reveals the tab it landed on. Disk and tape images load when a drive reads
+them, while a dropped `.ptap` becomes available in the reader's file selector
+straight away. A drive can be
 bound to any mounted image (a remapped drive, e.g. rk4 holding rk5.dsk); that
 binding survives saving, exporting and teleporting into the state from a link,
 and it is restored on a machine that never made the binding itself. Opening a

@@ -308,14 +308,20 @@
         if (!list.length) return;
 
         var done = 0;
-        var imported = false;
+        // A disk/tape image lands in the Images library; a paper tape lands
+        // in the Paper Tapes reader list. They are tracked separately so the
+        // page can reveal the tab the imported file actually appeared on.
+        var imported = false;      // a .dsk/.tap image landed in the library
+        var importedTape = false;  // a .ptap landed in the reader list
 
         function finish() {
             if (done !== list.length) return;
             refreshMountedList();
-            // An import lands in the library, so show the library: the file
-            // may have been dropped while another Storage tab was open.
+            // Reveal the imported file on the tab it landed on: a dropped
+            // disk/tape image is in the Images library, a dropped paper tape
+            // is in the Paper Tapes reader list.
             if (imported) showImagesTab();
+            else if (importedTape) showTapesTab();
         }
 
         list.forEach(function (file) {
@@ -397,7 +403,8 @@
                     registerMountProvider(url);
                 }
                 userImages[url] = true;
-                imported = true;
+                if (isPtap(url)) importedTape = true;
+                else imported = true;
                 // A freshly dropped image replaces whatever was on disk:
                 // discard any previously saved write-back blocks so stale
                 // guest writes cannot overlay the new image.
@@ -1359,6 +1366,14 @@
     function showImagesTab() {
       if (!storagePageActive()) return;
       var tab = document.getElementById("storage-tab-images");
+      if (tab && typeof tab.click === "function") tab.click();
+    }
+
+    // A dropped .ptap lives in the Paper Tapes reader list, not in the Images
+    // library, so reveal that tab instead. Same no-op gating as showImagesTab.
+    function showTapesTab() {
+      if (!storagePageActive()) return;
+      var tab = document.getElementById("storage-tab-tapes");
       if (tab && typeof tab.click === "function") tab.click();
     }
 
