@@ -315,6 +315,10 @@ function makePage(opts) {
         URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} }
     };
     sandbox.globalThis = sandbox;
+    // Optional: the page's identity hasher. Real hosts provide
+    // src/imagefingerprint.js; a suite that wants to drive the ASYNC mount path
+    // (mountStoredImage) injects its own.
+    if (options.imageFingerprint) sandbox.ImageFingerprint = options.imageFingerprint;
     vm.createContext(sandbox);
 
     // The real storage layer, in the page's own load order.
@@ -387,9 +391,9 @@ function makePage(opts) {
     return page;
 }
 
-function importFile(name, size) {
+function importFile(name, size, firstByte) {
     const bytes = new Uint8Array(size);
-    bytes[0] = 0x42;
+    bytes[0] = firstByte === undefined ? 0x42 : firstByte;
     return {
         name: name,
         arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0))
@@ -1004,6 +1008,54 @@ async function run() {
     }
     console.log("PASS 17: both .ptap zones import identically and a tape " +
         "import reveals the Paper Tapes tab");
+
+    // =====================================================================
+    // 18. A re-import cannot lose to an older payload
+    // =====================================================================
+    // The identity is asynchronous now (platform SHA-256, see
+    // mountStoredImage), so two imports of one url could settle out of order
+    // and leave the OLDER bytes mounted — a race the synchronous mount this
+    // replaced could not lose. The page serialises mounts per url; this drives
+    // the digest by hand to prove the ordering.
+    const hashes = (function () {
+        const pending = [];
+        return {
+            pending,
+            asyncOfBytes() {
+                return new Promise((resolve) => { pending.push(resolve); });
+            },
+            next() {
+                const resolve = pending.shift();
+                if (resolve) resolve("f".repeat(64));
+                return !!resolve;
+            }
+        };
+    })();
+    const racePage = makePage({ imageFingerprint: hashes });
+    await settlePage(racePage);
+
+    // A .ptap is mounted eagerly, so both imports take the mount path.
+    racePage.importFiles([importFile("race.ptap", 8, 0x41)]);
+    await settlePage(racePage);
+    racePage.importFiles([importFile("race.ptap", 8, 0x42)]);
+    await settlePage(racePage);
+
+    assert.strictEqual(hashes.pending.length, 1,
+        "mounts of one url are serialised: only the first digest is in flight");
+    hashes.next();
+    await settlePage(racePage);
+    assert.strictEqual(hashes.pending.length, 1,
+        "the second import starts its digest only after the first mount landed");
+    hashes.next();
+    await settlePage(racePage);
+
+    const finalBytes = racePage.loader().get("race.ptap");
+    assert.ok(finalBytes, "the re-imported paper tape is mounted in DataLoader");
+    assert.strictEqual(finalBytes[0], 0x42,
+        "the NEWEST payload is served, not the one whose digest settled last");
+    assert.strictEqual(racePage.api.userImages["race.ptap"], true,
+        "and the import finished only after its mount (the library owns it)");
+    console.log("PASS 18: a re-import of the same file keeps the newest bytes");
 
     // =====================================================================
     // 13. The refactored markup: new IDs present, removed IDs gone
