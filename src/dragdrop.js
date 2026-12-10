@@ -43,6 +43,10 @@
     // same rule the hidden compatibility list uses.
     var lastExportableUrls = [];
 
+    // Per-url mount chain (see mountStoredImage): async identities can settle
+    // out of order, so the mounts of one url are applied in arrival order.
+    var mountQueue = {};
+
     // Resolves once the images persisted from a previous session are mounted.
     // Snapshot restore waits for it: judging a state before the user's own
     // images are back would compare it against the bundled image of the same
@@ -397,24 +401,31 @@
                 // reader, so they keep the eager mount (the Paper Tapes tab is
                 // unchanged). A re-import over an already mounted image also
                 // replaces the bytes that are being served.
+                var mountPromise = Promise.resolve();
                 if (isPtap(url) ||
                     (typeof DataLoader !== "undefined" && DataLoader.has(url))) {
                     // A re-import replaces the bytes being served; mount them
                     // through the platform hasher (see mountStoredImage) so a
                     // 100+ MB image does not hash on the main thread.
                     registerMountProvider(url);
-                    mountStoredImage(url, payload);
+                    mountPromise = mountStoredImage(url, payload);
                 }
-                userImages[url] = true;
-                if (isPtap(url)) importedTape = true;
-                else imported = true;
-                // A freshly dropped image replaces whatever was on disk:
-                // discard any previously saved write-back blocks so stale
-                // guest writes cannot overlay the new image.
-                if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                    DiskStore.clear(url);
-                }
-                if (++done === list.length) finish();
+                // The mount is asynchronous: the import is only finished once
+                // the bytes really replaced what DataLoader serves, so the
+                // library, the export list and the "Drop the saved writes" step
+                // below all observe the new payload — never a half-applied one.
+                mountPromise.then(function () {
+                    userImages[url] = true;
+                    if (isPtap(url)) importedTape = true;
+                    else imported = true;
+                    // A freshly dropped image replaces whatever was on disk:
+                    // discard any previously saved write-back blocks so stale
+                    // guest writes cannot overlay the new image.
+                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
+                        DiskStore.clear(url);
+                    }
+                    if (++done === list.length) finish();
+                });
             }).catch(function () {
                 if (++done === list.length) finish();
             });
@@ -491,13 +502,23 @@
             DataLoader.mount(url, bytes);
             return Promise.resolve();
         }
-        return Promise.resolve(F.asyncOfBytes(bytes)).then(function (fp) {
-            DataLoader.mount(url, bytes, "local", fp);
-        }, function () {
-            // A host that cannot hash still gets the image mounted; identity
-            // stays unknown and every comparison remains permissive.
-            DataLoader.mount(url, bytes);
+        // ONE mount per url at a time, in ARRIVAL order. Two imports of the same
+        // file settle their digests independently, so without this queue the
+        // older payload could land after the newer one and win — a race the
+        // synchronous mount this replaced could not lose. Serialising by url
+        // keeps the last import the final state, however the hashes settle.
+        var prev = mountQueue[url] || Promise.resolve();
+        var next = prev.then(function () {
+            return Promise.resolve(F.asyncOfBytes(bytes)).then(function (fp) {
+                DataLoader.mount(url, bytes, "local", fp);
+            }, function () {
+                // A host that cannot hash still gets the image mounted; identity
+                // stays unknown and every comparison remains permissive.
+                DataLoader.mount(url, bytes);
+            });
         });
+        mountQueue[url] = next.catch(function () { /* keep the chain alive */ });
+        return next;
     }
 
     // Make sure DataLoader holds the bytes of `url`. A fresh import lives in
