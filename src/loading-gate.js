@@ -137,6 +137,13 @@ var LoadingGate = (function () {
     // (not a guess) decide when the drawing is really there.
     function start(sources) {
         sources = sources || {};
+        // When the ceiling window actually began. The e2e CLS suite budgets the
+        // gate in two pieces — "the gate settles" (timed from here, bounded by
+        // CEILING_MS) and "the boot scripts arrived" (timed from module load) —
+        // because the second half is network-bound and varies far more than the
+        // first (measured on Slow 3G: 7.7-13.4 s of script arrival against a
+        // stable 8.3 s gate). Same kind of seam as __yapdpGateStartedAt below.
+        if (typeof window !== "undefined") window.__yapdpGateArmedAt = Date.now();
         expect("artwork", sources.artwork);
         expect("fonts", loadFonts());
         expect("media", loadManifest());

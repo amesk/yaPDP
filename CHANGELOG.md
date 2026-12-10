@@ -166,6 +166,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A launch with images kept in the Storage library is not frozen by their
+  digests.** An image persisted by an import is re-mounted with the platform
+  SHA-256 instead of a main-thread JavaScript digest, so a stored disk no longer
+  blocks the machine for seconds before the first console byte; the image
+  identity is unchanged (SHA-256 over the decompressed bytes), so overlays and
+  snapshot checks still agree on it. (`src/dragdrop.js`)
+
 - **An assignment made with "Assign anyway" is not asked again.** A binding the
   operator forced past the drive-geometry check is persisted in the mount table,
   so after a reload or reboot the row keeps it and stays actionable instead of
