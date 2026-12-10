@@ -399,8 +399,11 @@
                 // replaces the bytes that are being served.
                 if (isPtap(url) ||
                     (typeof DataLoader !== "undefined" && DataLoader.has(url))) {
-                    DataLoader.mount(url, payload);
+                    // A re-import replaces the bytes being served; mount them
+                    // through the platform hasher (see mountStoredImage) so a
+                    // 100+ MB image does not hash on the main thread.
                     registerMountProvider(url);
+                    mountStoredImage(url, payload);
                 }
                 userImages[url] = true;
                 if (isPtap(url)) importedTape = true;
@@ -473,6 +476,30 @@
         }
     }
 
+    // Mount stored bytes WITH their canonical identity computed by the
+    // PLATFORM hasher. DataLoader.mount() without a fingerprint falls back to
+    // the pure-JS SHA-256, which blocks the main thread for seconds on a real
+    // disk image (measured 567 ms per 40 MB here, ~4.2 s per 166 MiB RP04) —
+    // on every launch, for every image persisted in the Storage library. That
+    // stall starved the CPU loop, so the boot ROM's "@" appeared 10-15 s
+    // late. Same identity contract as browser-machine's mountWithIdentity():
+    // SHA-256 over the decompressed payload, so overlays and snapshot checks
+    // see one identity whichever path mounted the bytes.
+    function mountStoredImage(url, bytes) {
+        var F = (typeof ImageFingerprint !== "undefined") ? ImageFingerprint : null;
+        if (!F || typeof F.asyncOfBytes !== "function") {
+            DataLoader.mount(url, bytes);
+            return Promise.resolve();
+        }
+        return Promise.resolve(F.asyncOfBytes(bytes)).then(function (fp) {
+            DataLoader.mount(url, bytes, "local", fp);
+        }, function () {
+            // A host that cannot hash still gets the image mounted; identity
+            // stays unknown and every comparison remains permissive.
+            DataLoader.mount(url, bytes);
+        });
+    }
+
     // Make sure DataLoader holds the bytes of `url`. A fresh import lives in
     // the in-memory catalog; a persisted one may still need a read from
     // IndexedDB (the startup read can be in flight, or the import happened in
@@ -482,19 +509,22 @@
         if (!url || typeof DataLoader === "undefined") return Promise.resolve(false);
         if (DataLoader.has(url)) return Promise.resolve(true);
         if (catalog[url]) {
-            DataLoader.mount(url, catalog[url]);
             registerMountProvider(url);
-            return Promise.resolve(true);
+            return mountStoredImage(url, catalog[url]).then(function () {
+                return DataLoader.has(url);
+            });
         }
         return dbGetAll().then(function (items) {
+            var match = null;
             items.forEach(function (item) {
                 catalog[item.key] = item.bytes;
-                if (item.key === url && !DataLoader.has(url)) {
-                    DataLoader.mount(url, item.bytes);
-                    registerMountProvider(url);
-                }
+                if (item.key === url) match = item.bytes;
             });
-            return DataLoader.has(url);
+            if (!match) return DataLoader.has(url);
+            registerMountProvider(url);
+            return mountStoredImage(url, match).then(function () {
+                return DataLoader.has(url);
+            });
         }).catch(function () {
             return DataLoader.has(url);
         });
@@ -1437,15 +1467,24 @@
         // is back in the machine on the next launch, exactly as before. The
         // catalog itself is what lets the library list an image while it is
         // not mounted (see ensureMounted / libraryUrls).
+        //
+        // Mounted one at a time through mountStoredImage(): the identity must
+        // come from the platform hasher, because mount()'s synchronous JS
+        // SHA-256 blocked the main thread for seconds per stored disk and
+        // delayed the first console byte. Sequential rather than parallel
+        // keeps only one payload copy alive per digest.
         dbGetAll().then(function (items) {
-            items.forEach(function (item) {
-                catalog[item.key] = item.bytes;
-                DataLoader.mount(item.key, item.bytes);
-                userImages[item.key] = true;
-                // Register the provider for user images too: a MountMap
-                // override restored from storage may point a drive here.
-                registerMountProvider(item.key);
-            });
+            return items.reduce(function (chain, item) {
+                return chain.then(function () {
+                    catalog[item.key] = item.bytes;
+                    userImages[item.key] = true;
+                    // Register the provider for user images too: a MountMap
+                    // override restored from storage may point a drive here.
+                    registerMountProvider(item.key);
+                    return mountStoredImage(item.key, item.bytes);
+                });
+            }, Promise.resolve());
+        }).then(function () {
             refreshMountedList();
         }).catch(function () {
             // Storage unavailable: nothing to wait for, never block a restore.

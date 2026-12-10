@@ -54,14 +54,21 @@ const SLOW_3G = {
 const CLS_CWV_BUDGET = 0.1;
 const CLS_STRICT_BUDGET = 0.01;
 
-// The gate's own hard cap (src/loading-gate.js, CEILING_MS). The gauge below is
-// timed from the moment loading-gate.js itself came alive, which is BEFORE
-// LoadingGate.start() arms that cap: on Slow 3G the seven boot scripts in
-// between (pdp11-app.js alone is 209 KB) still have to arrive on their own —
-// ~295 KB at 50 KB/s plus 7 × 400 ms RTT is already ~8.7 s, and only then does
-// the 15 s ceiling start. A 25 s budget therefore left ~1 s of slack for the
-// worst case and flaked on a loaded CI runner (median 25264 ms vs 25000).
+// The gate's own hard cap (src/loading-gate.js, CEILING_MS). The window is
+// measured in TWO pieces, because they are bounded by different things:
+//
+//   - armed → done: what the gate itself controls (its slots + the ceiling).
+//     Stable — measured on Slow 3G at 8.3 s twice, and 15 s is the cap.
+//   - module load → done: the same plus the boot scripts that arrive between
+//     loading-gate.js and LoadingGate.start() (pdp11-app.js alone is 209 KB).
+//     Network-bound and noisy: 7.7 s on one run, 13.4 s on the next, 25.26 s
+//     median on a loaded CI runner. Budgeting the whole window tightly (the old
+//     25 s) therefore measured the network, not the gate, and flaked.
+//
+// The tight check lives on the gate half; the whole-window budget stays coarse
+// and only proves the page eventually gets there.
 const GATE_CEILING_MS = 15000;
+const GATE_ARMED_BUDGET_MS = GATE_CEILING_MS + 2000;
 const GATE_WINDOW_BUDGET_MS = 40000; // ceiling + boot-script arrival, ×1.5
 
 // A fresh console with a fresh power-on view: the artwork passes run for the
@@ -208,9 +215,15 @@ async function visit(browser, { throttled }) {
     await page.waitForFunction(() => window.__yapdpGateStartedAt > 0,
         { timeout: 180000 });
     const gateStartedAt = await page.evaluate(() => window.__yapdpGateStartedAt);
+    // The gate's own half of the window: armed when LoadingGate.start() set the
+    // ceiling. Absent when the gate never started — then the whole-window
+    // budget below is the only signal and the armed check reports it as NaN.
     await page.waitForFunction(
         () => window.LoadingGate && window.LoadingGate.isDone(), { timeout: 180000 });
-    const gateMs = Date.now() - gateStartedAt;
+    const gateArmedAt = await page.evaluate(() => window.__yapdpGateArmedAt || null);
+    const doneAt = Date.now();
+    const gateMs = doneAt - gateStartedAt;
+    const armedMs = gateArmedAt ? doneAt - gateArmedAt : NaN;
 
     const atLift = await page.evaluate(() => ({
         cls: window.__cls.value,
@@ -242,7 +255,7 @@ async function visit(browser, { throttled }) {
     const geometrySettled = await readConsoleGeometry(page);
 
     await page.close();
-    return { gateMs, loadMs, atLift, shiftOnShow, settled, geometryAtLift, geometrySettled };
+    return { gateMs, armedMs, loadMs, atLift, shiftOnShow, settled, geometryAtLift, geometrySettled };
 }
 
 function median(nums) {
@@ -267,6 +280,7 @@ async function main() {
         const clsAfterLift = coldResults.map((r) => r.atLift.atLift ?? r.atLift.cls);
         const clsTotal = coldResults.map((r) => r.settled.cls);
         const gateMs = coldResults.map((r) => r.gateMs);
+        const armedMs = coldResults.map((r) => r.armedMs);
         const gateReasons = coldResults.map((r) => r.atLift.reason);
 
         const medianAtLift = median(clsAfterLift);
@@ -279,12 +293,19 @@ async function main() {
         console.log("                 gate lifted at  = " +
             gateMs.map((v) => v + "ms").join(", ") + " (median " +
             median(gateMs) + "ms; by " + gateReasons.join(", ") + ")");
+        console.log("                 gate armed→lift = " +
+            armedMs.map((v) => v + "ms").join(", ") + " (median " +
+            median(armedMs) + "ms)");
 
-        // The gate has a 15 s ceiling by design, but the window timed here also
-        // contains the boot scripts that arrive between loading-gate.js and
-        // LoadingGate.start() — see GATE_WINDOW_BUDGET_MS. A gate that hangs is
-        // still caught: the ceiling bounds the settling half, the budget the
-        // whole window.
+        // Two pieces, two bounds (see GATE_ARMED_BUDGET_MS): the gate's own
+        // half must settle inside its ceiling, the whole window only has to
+        // show that the boot scripts arrived at all.
+        check("the gate settles inside its ceiling (armed → lift, " +
+            GATE_ARMED_BUDGET_MS + "ms)",
+            median(armedMs) < GATE_ARMED_BUDGET_MS,
+            "median armed→lift " + median(armedMs) + "ms (ceiling " +
+            GATE_CEILING_MS + "ms; lifted by " + gateReasons.join(", ") + ")");
+
         check("cold visits lift the gate inside the ceiling plus boot arrival (40s)",
             median(gateMs) < GATE_WINDOW_BUDGET_MS,
             "median gate window " + median(gateMs) + "ms (ceiling " +
