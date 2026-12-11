@@ -47,6 +47,16 @@ back to you.
 While the wizard types, input is locked; **Take control!** stops the autoload and
 returns the machine to you.{.shot-caption}
 
+If the drive a scenario boots already holds a different image assigned on the
+Storage page, the wizard asks before touching anything: **Cancel** leaves that
+assignment as it is, while **Replace and boot** mounts the scenario's image on
+the drive, remembers the new binding and carries on with the boot.
+
+![Replace the drive assignment?](assets/images/manual/dialog-quickboot-swap.png){.shot}
+
+The drive-conflict prompt: **Cancel** keeps the current assignment,
+**Replace and boot** mounts the scenario's image and continues.{.shot-caption}
+
 Disk and tape images run to several megabytes, so on a slow link the machine can
 sit silent for a while.
 

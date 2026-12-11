@@ -462,6 +462,32 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
             </div>
           </div>
 
+          <p className="text-sm leading-relaxed text-[#c8b890]">
+            {lang === 'en'
+              ? 'If the drive a scenario boots already holds a different image assigned on the Storage page, the wizard asks before touching anything: Cancel leaves that assignment as it is, while Replace and boot mounts the scenario\u2019s image on the drive, remembers the new binding and carries on with the boot.'
+              : 'Если привод, с которого загружается сценарий, уже занят другим образом, назначенным на странице Storage, мастер сначала спрашивает: Cancel оставляет эту привязку как есть, а Replace and boot монтирует образ сценария на этот привод, запоминает новую привязку и продолжает загрузку.'}
+          </p>
+
+          <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2 sm:p-3 shadow-md">
+            <img
+              src="assets/images/manual/dialog-quickboot-swap.png"
+              alt="Replace the drive assignment?"
+              className="w-full h-auto rounded cursor-pointer hover:opacity-95"
+              loading="lazy"
+              onClick={() =>
+                openImage(
+                  'assets/images/manual/dialog-quickboot-swap.png',
+                  lang === 'en' ? 'Replace the drive assignment?' : 'Заменить привязку привода?'
+                )
+              }
+            />
+            <p className="mt-2 text-center text-xs text-[#8a7650] italic">
+              {lang === 'en'
+                ? 'The drive-conflict prompt: Cancel keeps the current assignment, Replace and boot mounts the scenario\u2019s image and continues.'
+                : 'Диалог конфликта привода: Cancel сохраняет текущую привязку, Replace and boot монтирует образ сценария и продолжает загрузку.'}
+            </p>
+          </div>
+
           <div className="rounded border-l-4 border-[#c8a860] bg-[#13110d] p-3 text-xs text-[#d4c4a0] leading-relaxed">
             <span className="text-[#e8d080] font-bold">
               {lang === 'en' ? 'Prompt-aware wizard: ' : 'Умный мастер ввода: '}
@@ -1174,6 +1200,18 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
                 : 'Скачивает сохранённый образ диска — вместе с записями гостевой ОС — и указывает его состояние: «no changes», «N blocks changed» или «not mounted, N blocks changed». В списке только образы, у которых есть что сохранить из вашего: тот, куда писала гостевая ОС, или тот, что вы смонтировали сами. Чистый вшитый образ в списке отсутствует — вместо этого список Mounted images помечает его «· nothing to export».'}
             </p>
           </div>
+        </div>
+
+        <div className="rounded border border-[#3a3528] bg-[#13110d] p-3 text-xs">
+          <HardDrive className="w-4 h-4 text-[#c8a860] mb-1.5" />
+          <strong className="text-[#f0e6c8] block mb-1">
+            {lang === 'en' ? 'Drive Assignments and the QuickBoot prompt' : 'Drive Assignments и запрос QuickBoot'}
+          </strong>
+          <p className="text-[#c8b890]">
+            {lang === 'en'
+              ? 'The Drive Assignments tab binds an image to a drive and remembers it between sessions: Mount binds and loads it, Unmount releases the drive, Eject takes out an image loaded without a binding. A QuickBoot scenario that needs a drive already assigned to another image does not silently replace it — a \u201cReplace the drive assignment?\u201d prompt offers Cancel (the assignment stays as it is) or Replace and boot (the scenario\u2019s image is mounted on that drive and the new binding is kept).'
+              : 'Вкладка Drive Assignments привязывает образ к приводу и запоминает привязку между сеансами: Mount привязывает и загружает образ, Unmount освобождает привод, Eject вынимает образ, загруженный без привязки. QuickBoot-сценарий, которому нужен привод, уже занятый другим образом, не подменяет его молча: диалог «Replace the drive assignment?» предлагает Cancel (привязка остаётся как есть) или Replace and boot (образ сценария монтируется на этот привод, новая привязка сохраняется).'}
+          </p>
         </div>
 
         <div className="overflow-x-auto rounded-lg border border-[#4a453a] bg-[#12100d]">

@@ -500,6 +500,11 @@ async function captureDialogs(browser, wants) {
         await page.evaluateOnNewDocument((seed) => {
             try {
                 localStorage.setItem("yapdp.config.v1", JSON.stringify(seed.cfg));
+                // Seed the drive-assignment table when a scenario needs a drive
+                // that is already bound to another image (the swap prompt).
+                if (seed.mountmap) {
+                    localStorage.setItem("yapdp.mountmap.v1", JSON.stringify(seed.mountmap));
+                }
                 if (seed.onboarding) {
                     localStorage.setItem("yapdp.onboarding.v1", "done");
                 } else {
@@ -510,7 +515,7 @@ async function captureDialogs(browser, wants) {
                     localStorage.removeItem("yapdp.onboarding.v1");
                 }
             } catch (err) { /* ignore storage errors */ }
-        }, { cfg, onboarding: !(opts && opts.firstRun) });
+        }, { cfg, onboarding: !(opts && opts.firstRun), mountmap: opts && opts.mountmap });
         await page.goto(`${BASE}/pdp11.html`, { waitUntil: "load", timeout: 60000 });
         await page.waitForFunction(() => typeof window.switchPage === "function",
             { timeout: 30000 });
@@ -571,6 +576,49 @@ async function captureDialogs(browser, wants) {
                 "active tab is " + JSON.stringify(activeTab) + ", expected Scenario");
         }
         await snap(page, "dialog-quickboot.png", 500);
+    }
+
+    // 2b. QuickBoot drive-conflict prompt: the scenario's drive is already
+    // assigned to another image on the Storage page, so the wizard asks before
+    // replacing that assignment. The seeded mountmap is the conflict itself.
+    if (wants("dialog-quickboot-swap")) {
+        const page = await open(CFG_TTY, { mountmap: { rk0: "other-guest.dsk" } });
+        // A drive override that is neither in the build manifest nor mounted
+        // makes filterAvailable() hide the scenario entirely, so register the
+        // seeded image as mounted (empty bytes: the prompt appears before any
+        // block is read).
+        await page.evaluate(() => {
+            if (typeof DataLoader !== "undefined" && DataLoader &&
+                typeof DataLoader.mount === "function" &&
+                !DataLoader.has("other-guest.dsk")) {
+                DataLoader.mount("other-guest.dsk", new Uint8Array(0), "local");
+            }
+        });
+        await page.evaluate(() => {
+            const btn = document.getElementById("quick-boot-btn");
+            if (btn) btn.click();
+        });
+        await sleep(300);
+        await page.evaluate(() => {
+            const tab = document.querySelector(".quickboot-tab[data-tab='boot']");
+            if (tab) tab.click();
+        });
+        await page.waitForFunction(
+            () => !!document.querySelector('.quickboot-option[data-quickboot-device="rk0"]'),
+            { timeout: 5000 });
+        await page.evaluate(() => {
+            const opt = document.querySelector('.quickboot-option[data-quickboot-device="rk0"]');
+            if (opt) opt.click();
+        });
+        // The prompt must be the real one: no overlay is a failure, not a
+        // picture of an unchanged page.
+        await page.waitForFunction(() => {
+            const overlay = document.getElementById("quickboot-swap-confirm");
+            const title = overlay && overlay.querySelector(".modal-title");
+            return !!overlay && overlay.classList.contains("visible") && !!title &&
+                title.textContent.indexOf("Replace the drive assignment?") !== -1;
+        }, { timeout: 5000 });
+        await snap(page, "dialog-quickboot-swap.png", 400);
     }
 
     // 3. "Autoloading in progress" balloon while the wizard types the boot.
@@ -939,6 +987,7 @@ async function captureVt11Lander(browser) {
             await captureButtons(browser, wants);
         }
         if (wants("dialog-onboarding") || wants("dialog-quickboot") ||
+            wants("dialog-quickboot-swap") ||
             wants("dialog-autoload") || wants("dialog-halt-toast") ||
             wants("dialog-imgerror") ||
             wants("dialog-snapshot-incompatible") ||
