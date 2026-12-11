@@ -10,6 +10,7 @@ into four tabs, with the **Apply** and **Restore defaults** actions in a bar bel
 ### Equipment
 
 - **Console terminal** — the [operator console](#console) (tty0): a Model 33 ASR teletype, a DECscope VT52 or a DEC VT100.
+- **15IE-00-013 charset** — KOI-7 N2 without shift codes for the Soviet 15IE-00-013 video console: a single register, 0x60-0x7E printing uppercase Cyrillic, 0x24 the currency sign ¤, 0x5E the logical NOT ¬ and 0x7F DEL, and no SO/SI travelling in either direction. Off by default (the historical SO/SI pair); the field dims unless the console is a 15IE-00-013.
 - **User terminals** — the two [user terminals (TTY 1 / TTY 2)](#user-terminals), each `None | VT52 | VT100` and each with its own sidebar page; the number of terminals is read off the two selects, and TT2 can only be filled once TT1 is.
 - **Line printer (LP11)** — install the animated LP11 line printer on its own [Printer page](#printer).
 - **VT11 graphics display** — install the DEC VT11 vector-graphics terminal on its own [Display page](#vt11).
@@ -65,6 +66,7 @@ into four tabs, with the **Apply** and **Restore defaults** actions in a bar bel
 | Option                     | Tab          | Values                                  | Applies                     |
 | -------------------------- | ------------ | --------------------------------------- | --------------------------- |
 | Console terminal           | Equipment    | Teletype / VT52 / VT100                 | On Apply (machine restarts) |
+| 15IE-00-013 character set  | Equipment    | Off / On                                | Immediately                 |
 | User terminals (TTY 1)     | Equipment    | None / VT52 / VT100                     | On Apply (machine restarts) |
 | User terminals (TTY 2)     | Equipment    | None / VT52 / VT100                     | On Apply (machine restarts) |
 | Line printer (LP11)        | Equipment    | Off / On                                | On Apply (machine restarts) |
@@ -94,8 +96,9 @@ The emulator warns before leaving Config with uncommitted changes.{.shot-caption
 
 **Structural changes** (console type, terminals, printer, VT11 display) are committed with
 **Apply**, which restarts the machine so the emulated hardware matches the configuration. Print
-widths, teletype speed, the Upper Case Only and Force PDP Output Uppercase flags, key click, reverse
-video, CRT effects, VT52 text mode, machine hum and the photo backdrop apply immediately.
+widths, teletype speed, the 15IE character set, the Upper Case Only and Force PDP Output Uppercase
+flags, key click, reverse video, CRT effects, VT52 text mode, machine hum and the photo backdrop
+apply immediately.
 **Restore defaults** fills the form with
 factory values (committed by **Apply**); the four live BEHAVIOUR options — **Reboot
 confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset

@@ -65,6 +65,10 @@
  *   - crtEffects:    pure-CSS CRT simulation on VT52 terminals: brightness
  *                    flicker, scanline shimmer and a vertical-hold roll band.
  *                    Applied immediately, no reboot needed.
+ *   - ie15N2:        the 15IE-00-013 character set: false = the historical
+ *                    SO/SI register pair, true = KOI-7 N2 (one register, no
+ *                    shift codes, 0x60-0x7E in uppercase Cyrillic) as the
+ *                    Soviet software expected. Applied immediately.
  *   - vt52TextMode:  render VT52 terminals as a plain <textarea> instead of the
  *                    canvas CRT. Loses SGR attributes (bold/underline/blink/
  *                    reverse) but enables native text selection and Windows
@@ -114,6 +118,7 @@ var Config = (function () {
         // p4 (see the dialect's powerOnState).
         vt100Phosphor: "p4",
         vt52ReverseVideo: false, // boolean (VT52 reverse video — black text on white)
+        ie15N2: false,           // boolean (15IE: KOI-7 N2 — no SO/SI shift codes)
         vt52TextMode: false,     // boolean (VT52 plain <textarea> instead of canvas)
         // Zoomed VT52 tube, PER TERMINAL: [console TT0, TTY1, TTY2]. In zoom mode
         // the cabinet is hidden and the tube grows to the largest 4:3 box the
@@ -242,6 +247,9 @@ var Config = (function () {
                 ? o.vt100Phosphor
                 : DEFAULTS.vt100Phosphor,
             vt52ReverseVideo: Boolean(o.vt52ReverseVideo),
+            // 15IE-00-013 character set: absent/garbage falls back to the
+            // historical SO/SI register pair, so old configs keep working.
+            ie15N2: Boolean(o.ie15N2),
             // Absent key falls back to the default (keeps the authentic canvas
             // CRT for old configs saved before the option existed).
             vt52TextMode: typeof o.vt52TextMode === "undefined"

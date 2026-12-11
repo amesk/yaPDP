@@ -227,3 +227,47 @@ Replacing it means punching the current module (`node tools/headless-term.js`
 builds it from `macro-asm/boot.mac` through RT-11SJ and DEC MACRO inside the
 emulator, as `tools/rebuild-bootcode.js` does for `src/bootcode.js`) and
 copying the punch export over the file.
+
+---
+
+## KOI-7 N2 on the 15IE: Cyrillic typed at the RAFOS+ prompt shows as Latin capitals
+
+**Status:** intended behaviour of the guest, not an emulator bug. Recorded so
+the symptom is not investigated again.
+
+**Symptom.** CONFIG → Equipment → *15IE-00-013 character set* (`ie15N2`) on, a
+15IE-00-013 console and RAFOS+ booted from `goodies/rafos.dsk`: after the
+cabinet RUS key (the LAT lamp goes out), typing `ddd` prints `DDD`, and no SO/SI
+is sent — i.e. the N2 mode itself is on and the local layout did move.
+
+**What was measured.**
+
+- The host path is correct: the real `installVT52Keyboard()` on the real
+  terminal sends 0x44 for `d` in LAT and exactly 0x64 in RUS, and the cabinet
+  RUS key sends nothing (no SO/SI). `putChar(0x64)` then draws U+0414 and
+  `putChar(0x44)` draws `D`.
+- The guest is what changes the byte: RAFOS+ (2.1/4.00) folds every console
+  input byte 0x61-0x7A to 0x41-0x5A. Sending 0x64 0x64 0x64 to the DL11 echoes
+  `44 44 44`; 0x66 echoes `46`; 0x60, 0x7B and 0x7E pass through unchanged.
+  Measured with `tools/headless-machine.js` against the shipped image.
+- The fold is in the system console input, not in the monitor command parser:
+  the editor (`RUN KED` from the monitor prompt) folds 0x64 the same way.
+- There is nothing to configure: this build's `.SET TT` switch table
+  (`KMOVLY.MAC`, `SETTTY`) offers only QUIET, HOLD, CONSOL, TAB, SCOPE, FORM,
+  CRLF, PAGE, WIDTH, PRINT and PUNCH — no case/lower-case switch; `.SET TT LC`
+  and `.SET TT NOLC` change nothing.
+
+**Why it is authentic.** The N2 keyboard sends Cyrillic in 0x60-0x7E, the very
+row the guest treats as ASCII lower case, so a real 15IE in N2 would echo the
+same Latin capitals. The historical SO/SI mode only *appears* to type Cyrillic
+because it carries the letters in 0x40-0x5F, which this guest does not fold —
+but RAFOS+ never sends SO/SI, which is exactly why the N2 switch exists for its
+output.
+
+**Workaround.** None in the terminal. Programs that read the console keyboard
+register directly (the Elektronika games) receive the N2 bytes unchanged; a
+guest-side change (a monitor/driver built without the fold) is out of scope here.
+
+**Regression:** [`tests/ie15-n2-host.test.js`](../tests/ie15-n2-host.test.js)
+pins the host contract — LAT `d` → 0x44, RUS `d` → 0x64, no SO/SI, and the
+SO/SI mode unchanged.

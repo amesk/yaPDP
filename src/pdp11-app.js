@@ -1248,7 +1248,10 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     fontSize: 20,
     fontFamily: fontStack,
     cols: 80,
-    rows: 24
+    rows: 24,
+    // The 15IE's KOI-7 N2 switch (see Config.ie15N2). Other dialects ignore
+    // the option: their constructors only read the keys they know.
+    n2Mode: !!(cfg && cfg.ie15N2)
   });
 
   // Intercept the native paste in the textarea (which would otherwise edit the
@@ -1784,6 +1787,19 @@ function applyVT52ReverseVideo(enabled) {
   }
 }
 
+// KOI-7 N2 for the 15IE-00-013: one character register with no SO/SI shift
+// codes. A configuration switch, not guest state, so it is pushed into every
+// live 15IE and takes effect without a reboot. The flag is the dialect's own —
+// the DECscope and the VT100 never declare it, so they are skipped.
+function applyIE15N2Mode(enabled) {
+  for (var u = 0; u <= 2; u++) {
+    var t = (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
+        ? window.yapdpCore.terminals.get(u) : null;
+    if (!t || typeof t.n2 !== 'boolean') continue;   // not a 15IE-00-013
+    t.n2 = !!enabled;
+  }
+}
+
 // Build the text-mode key handler for a VT52 terminal: the terminal's built-in
 // handler routes typing to the emulator, but Ctrl+V always falls through to the
 // native paste (routed by the textarea paste listener) and Ctrl+C copies when a
@@ -2137,6 +2153,7 @@ function initConfigForm() {
   var vt52RevEl = document.getElementById('config-vt52ReverseVideo');
   var crtEl = document.getElementById('config-crtEffects');
   var textModeEl = document.getElementById('config-vt52TextMode');
+  var ie15N2El = document.getElementById('config-ie15N2');
   var humEl = document.getElementById('config-hum');
   var pbEl = document.getElementById('config-photoBackdrop');
   var confirmRebootEl = document.getElementById('config-confirmReboot');
@@ -2195,6 +2212,7 @@ function initConfigForm() {
   if (vt52RevEl) vt52RevEl.checked = cfg.vt52ReverseVideo;
   if (crtEl) crtEl.checked = cfg.crtEffects;
   if (textModeEl) textModeEl.checked = cfg.vt52TextMode;
+  if (ie15N2El) ie15N2El.checked = cfg.ie15N2;
   if (humEl) humEl.checked = cfg.hum;
   if (pbEl) pbEl.checked = cfg.photoBackdrop;
   if (confirmRebootEl) confirmRebootEl.checked = cfg.confirmReboot;
@@ -2244,6 +2262,7 @@ function initConfigForm() {
           ? Config.get().vt100Phosphor
           : cfg.vt100Phosphor,
       vt52TextMode: (textModeEl) ? textModeEl.checked : cfg.vt52TextMode,
+      ie15N2: (ie15N2El) ? ie15N2El.checked : cfg.ie15N2,
       hum: (humEl) ? humEl.checked : cfg.hum,
       photoBackdrop: (pbEl) ? pbEl.checked : cfg.photoBackdrop,
       // confirmReboot is a live setting that can also be toggled from the
@@ -2330,6 +2349,7 @@ function initConfigForm() {
       window.lp11G60Printer.setMaxCols(f.printerWidth);
     }
     applyVT52ReverseVideo(f.vt52ReverseVideo);
+    applyIE15N2Mode(f.ie15N2);
     applyTerminalPhosphor(f.vt100Phosphor);
     applyVT52TextMode(f.vt52TextMode);
     applyCRTEffects(f.crtEffects);
@@ -2422,6 +2442,11 @@ function initConfigForm() {
     }
     var rvField = document.getElementById('config-field-vt52ReverseVideo');
     if (rvField) setFieldDisabled(rvField, !anyVt52);
+
+    // KOI-7 N2 belongs to the 15IE-00-013's character generator alone, so the
+    // switch dims unless the console is that terminal.
+    var n2Field = document.getElementById('config-field-ie15N2');
+    if (n2Field) setFieldDisabled(n2Field, radioValue() !== 'ie15');
   }
 
   // Apply: persist the whole form in one Config.set() call, then reload only
@@ -2579,6 +2604,15 @@ function initConfigForm() {
       updateDirtyUI();
     });
   }
+  // The 15IE character set applies immediately (no reload): push the KOI-7 N2
+  // flag into the live terminals.
+  if (ie15N2El) {
+    ie15N2El.addEventListener('change', function () {
+      if (typeof Config !== 'undefined') Config.set({ ie15N2: this.checked });
+      applyIE15N2Mode(this.checked);
+      updateDirtyUI();
+    });
+  }
   // CRT effects apply immediately (no reload): toggling the body class that
   // drives the pure-CSS flicker/roll overlays (see css/pdp11.css).
   if (crtEl) {
@@ -2679,6 +2713,7 @@ function initConfigForm() {
       if (vt52RevEl) vt52RevEl.checked = d.vt52ReverseVideo;
       if (crtEl) crtEl.checked = d.crtEffects;
       if (textModeEl) textModeEl.checked = d.vt52TextMode;
+      if (ie15N2El) ie15N2El.checked = d.ie15N2;
       if (humEl) humEl.checked = d.hum;
       if (pbEl) pbEl.checked = d.photoBackdrop;
       if (confirmRebootEl) confirmRebootEl.checked = d.confirmReboot;
@@ -4413,6 +4448,10 @@ if (typeof LoadingGate !== 'undefined') {
 
 // Apply the configured VT52 reverse-video mode to the live terminals.
 applyVT52ReverseVideo(__appCfg && __appCfg.vt52ReverseVideo);
+
+// Push the configured 15IE character set (KOI-7 N2 or the SO/SI register pair)
+// into the live terminals; idempotent with initVT52Page's option.
+applyIE15N2Mode(__appCfg && __appCfg.ie15N2);
 
 // Light the VT100 tubes with the configured phosphor (the VT52 ignores it and
 // stays p4 — see applyTerminalPhosphor).
