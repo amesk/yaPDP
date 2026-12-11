@@ -399,7 +399,8 @@ the machine is on, and the PDP-11 machine-room photo backdrop behind the pages.
 The LP11 line printer defaults to the authentic 132-column width.
 The form is split into four tabs — **Equipment** (console terminal, user
 terminals, LP11 printer, VT11 display, print widths, teletype speed, the
-Upper Case Only keyboard flag and the Force PDP Output Uppercase teletype flag),
+per-channel DL11 line speeds, the Upper Case Only keyboard flag and the Force
+PDP Output Uppercase teletype flag),
 **Look & sound** (the VT100 phosphor and key click, the DECscope reverse video,
 CRT effects, machine hum, photo
 backdrop), **Behaviour** (reboot confirmation, the Help Me! sticker, machine
@@ -410,8 +411,9 @@ belong to a terminal which is not installed are dimmed, so an
 unavailable option never looks like an active one.
 Structural changes (console type, terminals, printer, VT11 display) are
 committed with the **Apply** button, which restarts the machine so the emulated
-hardware matches the configuration; print widths, the teletype speed, the Upper
-Case Only and Force PDP Output Uppercase flags, the key click, the reverse
+hardware matches the configuration; print widths, the teletype speed, the
+per-channel DL11 line speeds, the Upper Case Only and Force PDP Output Uppercase
+flags, the key click, the reverse
 video, the CRT effects, the VT52 text
 mode, the machine hum and the photo backdrop apply immediately. A **Restore defaults** button fills the
 form with factory values (committed by **Apply**).
