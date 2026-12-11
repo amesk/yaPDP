@@ -13,8 +13,11 @@
  *   2. a scenario whose hardware profile differs from the current config
  *      reloads the page and then RESUMES (the pending key), leaving the machine
  *      configured as the guest OS needs — for RT-11 that is a VT100 console;
- *   3. exactly ONE boot sequence is typed into the console, counted across the
- *      reload — the regression the strip in (1) exists to prevent.
+ *   3. exactly ONE boot is started, counted across the reload — the regression
+ *      the strip in (1) exists to prevent. A paper-tape scenario types its
+ *      "BOOT ..." command at the '@' prompt, a disk scenario starts through the
+ *      ROM's PRESET device instead and types nothing, so both counters are
+ *      kept and each case asserts the one its scenario uses.
  *
  * Plus the negative cases: an unknown key must leave the machine alone (no
  * boot, and the error dialog explaining why), a key full of markup must arrive
@@ -122,6 +125,37 @@ function readTyped(page) {
   return page.evaluate(() => parseInt(sessionStorage.getItem("yapdp.e2e.typed") || "0", 10));
 }
 
+// Count every machine (re)start, across page reloads: a disk scenario boots
+// through the ROM's preset device — boot({device}) from quickboot.js launch() —
+// and types nothing, so the console counter above cannot see it. boot() is a
+// plain global function, so it cannot be trapped from an attribute; the wrapper
+// is installed on DOMContentLoaded instead. This script runs before the page's
+// own, so this listener is dispatched first — ahead of QuickBoot's init(), and
+// long before the deferred resume that actually calls boot().
+function installBootCounter(page) {
+  return page.evaluateOnNewDocument(() => {
+    const wrap = () => {
+      if (typeof window.boot !== "function" || window.boot.__e2eCounted) return;
+      const real = window.boot;
+      const wrapped = function () {
+        try {
+          const n = parseInt(sessionStorage.getItem("yapdp.e2e.boots") || "0", 10);
+          sessionStorage.setItem("yapdp.e2e.boots", String(n + 1));
+        } catch (e) { /* sessionStorage unavailable: the check below fails loudly */ }
+        return real.apply(this, arguments);
+      };
+      wrapped.__e2eCounted = true;
+      window.boot = wrapped;
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wrap);
+    else wrap();
+  });
+}
+
+function readBoots(page) {
+  return page.evaluate(() => parseInt(sessionStorage.getItem("yapdp.e2e.boots") || "0", 10));
+}
+
 // Page state, retried: a profile change reloads the page, so an evaluate can
 // land while the context is being torn down. The retry only rides over that
 // window — a real failure still surfaces once the deadline passes.
@@ -169,6 +203,7 @@ async function seededPage(browser, errors) {
     localStorage.setItem("yapdp.onboarding.v1", "done");
     localStorage.removeItem("yapdp.quickboot.pending");
     sessionStorage.removeItem("yapdp.e2e.typed");
+    sessionStorage.removeItem("yapdp.e2e.boots");
   });
   return page;
 }
@@ -210,10 +245,13 @@ async function seededPage(browser, errors) {
     // RT-11 v4.0 wants a VT100 console; the seeded machine has a teletype, so
     // launch() persists the profile and reloads, and the pending key resumes
     // the boot afterwards. The parameter must NOT survive that reload, and the
-    // boot must be typed exactly once — not once per page load.
+    // boot must start exactly once — not once per page load. A disk scenario
+    // starts through the ROM's preset device, so it types nothing: the boot
+    // itself is counted, and the guest's banner proves it happened.
     {
       const page = await seededPage(browser, errors);
       await installTypedCounter(page);
+      await installBootCounter(page);
       await page.goto(BASE + "?boot=rk1", { waitUntil: "domcontentloaded", timeout: 60000 });
 
       const applied = await poll(page, () => {
@@ -230,8 +268,9 @@ async function seededPage(browser, errors) {
       const resumed = await poll(page,
         () => !!document.getElementById("quick-boot-balloon"), 30000);
       check("?boot=rk1: the boot was resumed after the reload", resumed);
-      await poll(page,
-        () => parseInt(sessionStorage.getItem("yapdp.e2e.typed") || "0", 10) >= 1, 15000);
+      const booted = await poll(page,
+        () => typeof StepEngine !== "undefined" && StepEngine.outputContains("RT-11"), 30000);
+      check("?boot=rk1: the guest came up after the resume", booted);
 
       const state = await settledSnapshot(page);
       check("?boot=rk1: the deep link did not survive the reload",
@@ -240,8 +279,12 @@ async function seededPage(browser, errors) {
         state.pending === null, String(state.pending));
       check("?boot=rk1: the boot was resumed, not opened in the wizard",
         state.balloon === true && state.wizard === false);
-      check("?boot=rk1: exactly one boot sequence typed across the reload",
-        (await readTyped(page)) === 1, String(await readTyped(page)));
+      const boots = await readBoots(page);
+      check("?boot=rk1: exactly one boot started across the reload",
+        boots === 1, String(boots));
+      const typedSteps = await readTyped(page);
+      check("?boot=rk1: the preset path typed no boot command at the '@' prompt",
+        typedSteps === 0, String(typedSteps));
       await page.close();
     }
 
