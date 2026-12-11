@@ -33,9 +33,13 @@ const http = require("http");
 const { spawn } = require("child_process");
 
 const BASE = "http://localhost:1170/pdp11.html";
-// A scenario with a multi-step typed boot (RT-11: boot command, then a wait
-// for the monitor prompt) so the toast lives long enough to be driven here.
-const SCENARIO = "?boot=rk1";
+// A scenario whose autoload actually TYPES something: the disk is booted by
+// the Boot ROM's preset path (no "BOOT ..." command), but the Unix V5 steps
+// ("unix", then "root" while waiting for "login:") keep the toast and the
+// input gate up for seconds. Scenarios with an EMPTY steps list (rk1, rk3,
+// rp2, ...) now finish the autoload in the same tick, so there is no toast
+// left to drive — this test must pick one with steps.
+const SCENARIO = "?boot=rk0";
 
 const ROOT = path.resolve(__dirname, "..");
 
