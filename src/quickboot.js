@@ -20,6 +20,11 @@
  *   4. Type each follow-up step (kernel name, Ctrl-D, login/password) with a
  *      delay that respects the configured teletype speed.
  *
+ * Before the boot, the scenario's own image is bound to the drive it boots
+ * (MountMap), because the Boot ROM presets the DRIVE and its controller reads
+ * whatever image the Storage page assigned there. When that assignment names a
+ * different image, the operator is asked first and may cancel.
+ *
  * Prompt-aware steps: a step with `waitFor` (e.g. "login:") is not sent on a
  * timer — the wizard watches the console output and types only once the
  * prompt appears (with a generous timeout fallback), so slow boots with lots
@@ -1311,12 +1316,181 @@ var QuickBoot = (function () {
 
     // --- Console output capture -----------------------------------------
 
+    // The image a disk/tape scenario boots from: an explicit url (the console
+    // variants reuse their device's image) or the <dev>.dsk / <dev>.tap
+    // convention of osboot.js — the same rule filterAvailable() uses.
+    function scenarioImageUrl(scenario) {
+        if (scenario.url) return scenario.url;
+        return (typeof OSBoot !== "undefined" && OSBoot.urlFor)
+            ? OSBoot.urlFor(scenario.device) : null;
+    }
+
+    // Put the scenario's OWN image into the drive it boots. The controllers
+    // resolve a drive's image through MountMap, so a binding made on the
+    // Storage page (e.g. rk0 → another guest) would be what the Boot ROM
+    // loads; the wizard promises the scenario's guest, not whatever happens to
+    // be assigned to that drive. The binding is persisted like a Drive
+    // Assignment and the drive's cached control blocks are dropped, so the
+    // boot, the replayed 'last' medium and the Storage rows all agree on the
+    // medium. Paper tapes are untouched: they are selected through the #ptr
+    // select, not mounted.
+    function mountScenarioMedium(scenario) {
+        if (!scenario || scenario.paperTape) return;
+        var url = scenarioImageUrl(scenario);
+        if (!url) return;
+        var drive = scenario.bootDev || scenario.device;
+        if (typeof MountMap !== "undefined" && MountMap && MountMap.set) {
+            MountMap.set(drive, url);
+            if (MountMap.save && typeof window !== "undefined" &&
+                window.localStorage) {
+                MountMap.save(window.localStorage);
+            }
+        }
+        if (typeof window === "undefined") return;
+        // A user or bundled image needs its lazy provider registered.
+        if (typeof window.__yapdpMountProvider === "function") {
+            window.__yapdpMountProvider(url);
+        }
+        // A drive used earlier in this session cached the url it resolved
+        // then: drop that block, or the old medium keeps being served.
+        if (typeof window.__yapdpForgetDriveMounts === "function") {
+            window.__yapdpForgetDriveMounts(drive);
+        }
+        // Keep the Storage rows honest — the row now shows this medium.
+        if (window.yapdpExportList &&
+            typeof window.yapdpExportList.refreshMountedList === "function") {
+            window.yapdpExportList.refreshMountedList();
+        }
+    }
+
+    // --- Drive replacement confirmation ----------------------------------
+    // The drive the scenario boots may be assigned to a DIFFERENT image on the
+    // Storage page. The wizard is about to replace that assignment (the ROM
+    // presets the drive, and its controller reads whatever MountMap holds), so
+    // the operator is told first and may back out. A cancelled prompt leaves
+    // the table, the machine and the stored settings exactly as they were.
+    var swapOverlay = null;
+    // Accept handler of the prompt on screen (null when none is open).
+    var swapAccept = null;
+
+    function hideSwapPrompt() {
+        swapAccept = null;
+        if (swapOverlay) swapOverlay.classList.remove("visible");
+    }
+
+    // The assignment the scenario would replace, or null when there is
+    // nothing to ask about (no MountMap, no override, same image, paper tape —
+    // those are selected through the #ptr reader, not mounted).
+    function assignmentConflict(scenario) {
+        if (!scenario || scenario.paperTape) return null;
+        var url = scenarioImageUrl(scenario);
+        if (!url) return null;
+        if (typeof MountMap === "undefined" || !MountMap ||
+            typeof MountMap.get !== "function") return null;
+        var drive = scenario.bootDev || scenario.device;
+        var assigned = MountMap.get(drive);
+        if (!assigned || assigned === url) return null;
+        return { drive: drive, url: url, assigned: assigned };
+    }
+
+    // Show the confirmation. Returns true when the decision was handed to the
+    // operator (launch() must stop here and let the handler resume it), false
+    // when the caller may proceed immediately — a headless caller has nobody
+    // to ask.
+    function confirmSwap(scenario, conflict, proceed) {
+        if (typeof document === "undefined") return false;
+        if (!swapOverlay) {
+            swapOverlay = document.createElement("div");
+            swapOverlay.id = "quickboot-swap-confirm";
+            swapOverlay.className = "modal-overlay";
+            swapOverlay.addEventListener("click", function (e) {
+                var action = e.target.getAttribute &&
+                    e.target.getAttribute("data-swap-action");
+                if (action === "swap") {
+                    var accept = swapAccept;
+                    hideSwapPrompt();
+                    if (typeof accept === "function") accept();
+                } else if (action === "cancel" || e.target === swapOverlay ||
+                        (e.target.closest && e.target.closest(".modal-close"))) {
+                    hideSwapPrompt();
+                }
+            });
+            document.body.appendChild(swapOverlay);
+        }
+
+        swapAccept = function () {
+            // The swap must be IN PLACE before the boot: launch() re-checks
+            // the table, so a missing swap would ask again and loop.
+            mountScenarioMedium(scenario);
+            if (typeof proceed === "function") proceed();
+        };
+
+        var box = document.createElement("div");
+        box.className = "modal-box";
+
+        var title = document.createElement("span");
+        title.className = "modal-title";
+        title.textContent = "Replace the drive assignment?";
+        box.appendChild(title);
+
+        var intro = document.createElement("p");
+        intro.className = "modal-intro";
+        intro.appendChild(document.createTextNode("Drive "));
+        intro.appendChild(codeFor(conflict.drive));
+        intro.appendChild(document.createTextNode(" is assigned to "));
+        intro.appendChild(codeFor(conflict.assigned));
+        intro.appendChild(document.createTextNode(" on the Storage page. Booting "));
+        intro.appendChild(document.createTextNode(scenario.label || scenario.device));
+        intro.appendChild(document.createTextNode(" loads "));
+        intro.appendChild(codeFor(conflict.url));
+        intro.appendChild(document.createTextNode(
+            " from that drive, so the assignment will be replaced."));
+        box.appendChild(intro);
+
+        var cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "modal-close";
+        cancelBtn.setAttribute("data-swap-action", "cancel");
+        cancelBtn.textContent = "Cancel";
+        box.appendChild(cancelBtn);
+
+        var swapBtn = document.createElement("button");
+        swapBtn.type = "button";
+        swapBtn.className = "modal-close";
+        swapBtn.setAttribute("data-swap-action", "swap");
+        swapBtn.textContent = "Replace and boot";
+        box.appendChild(swapBtn);
+
+        swapOverlay.innerHTML = "";
+        swapOverlay.appendChild(box);
+        swapOverlay.classList.add("visible");
+        return true;
+    }
+
+    // A <code> element carrying caller-supplied text as DATA, never markup.
+    function codeFor(text) {
+        var code = document.createElement("code");
+        code.textContent = String(text);
+        return code;
+    }
+
     // Type the boot sequence for a scenario. `force` skips the hardware
     // profile check — used when resuming a pending boot after a reload.
     function launch(device, force) {
         var scenario = (typeof OSBoot !== "undefined" && OSBoot.scenarioFor)
             ? OSBoot.scenarioFor(device) : null;
         if (!scenario) return;
+
+        // Storage may hold a DIFFERENT image in the drive this scenario boots.
+        // Ask before anything is touched: the answer decides whether the
+        // assignment is replaced, and a cancelled prompt must leave the
+        // machine (and the 'last' medium) untouched.
+        var conflict = assignmentConflict(scenario);
+        if (conflict && confirmSwap(scenario, conflict, function () {
+                launch(device, force);
+            })) {
+            return;
+        }
 
         // Remember this medium: the CONFIG 'last' boot device replays exactly
         // this scenario on the next power-on. Recorded before the possible
@@ -1358,6 +1532,10 @@ var QuickBoot = (function () {
         }
 
         hide();
+
+        // The scenario's own medium goes into its drive BEFORE the reboot, or
+        // the ROM would load whatever the Storage page assigned there.
+        mountScenarioMedium(scenario);
 
         // Select the paper tape (if any) and rewind it so the boot loader
         // reads it from the start.

@@ -537,6 +537,26 @@
     }
     window.__yapdpMountProvider = ensureProvider;
 
+    // forgetDriveMounts(drive) — drop the cached control blocks of the
+    // controller serving this drive, so the next I/O re-resolves the image url
+    // from MountMap. A control block caches the url resolved when it was
+    // created and never refreshes it, so a MountMap change made AFTER the
+    // drive was used (a Drive Assignment, a quick-boot scenario of its own)
+    // would otherwise keep serving the previous medium. restore(null) is
+    // exactly "forget the mounts, keep the device state" in every disk
+    // controller (see the L2 persistence section of each device module).
+    function forgetDriveMounts(drive) {
+        var key = String(drive || "").toLowerCase();
+        if (!/^(rk|rp|rl|tm|ra)[0-7]?$/.test(key)) return;
+        var family = key.slice(0, 2);
+        Object.keys(machine.devices).forEach(function (id) {
+            var dev = machine.devices[id];
+            if (!dev || String(dev.id || "").toLowerCase().slice(0, 2) !== family) return;
+            if (typeof dev.restore === "function") dev.restore(null);
+        });
+    }
+    window.__yapdpForgetDriveMounts = forgetDriveMounts;
+
     // Mount every well-known drive up front; the lazy provider resolves the
     // bytes from DataLoader whenever the guest actually reads them. Any url
     // referenced by a MountMap override is mounted too, so a remapped drive

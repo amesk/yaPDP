@@ -398,6 +398,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `restore()` now keep and apply the `cyrillic` flag.
   (`src/dialect/ie15.js`, `tests/ie15.test.js`)
 
+- **A quick-boot scenario boots from its own image, not from whatever the Storage
+  page left in that drive.** When the drive a scenario boots is assigned to a
+  different disk or tape, the wizard asks **Replace the drive assignment?** with
+  **Cancel** and **Replace and boot**: confirming binds the scenario's image to
+  the drive before the boot, so the guest that comes up is the one the wizard
+  promised, and cancelling leaves the assignment and the machine untouched.
+  (`src/quickboot.js`, `src/browser-machine.js`, `tests/quickboot-console.test.js`,
+  `tests/e2e-quickboot-drive-swap.js`)
+
 ### Removed
 
 - **The legacy emulation stack is gone; the core machine layer is the only one

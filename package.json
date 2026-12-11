@@ -72,6 +72,7 @@
     "e2e:maintenance": "wireit",
     "e2e:firstrun-deeplink": "wireit",
     "e2e:quickboot-take-control": "wireit",
+    "e2e:quickboot-drive-swap": "wireit",
     "e2e:diskstore": "wireit",
     "validate": "wireit",
     "term": "node tools/headless-term.js",
@@ -501,6 +502,12 @@
     },
     "e2e:quickboot-take-control": {
       "command": "node tools/validate.js e2e:quickboot-take-control",
+      "dependencies": [
+        "test"
+      ]
+    },
+    "e2e:quickboot-drive-swap": {
+      "command": "node tools/validate.js e2e:quickboot-drive-swap",
       "dependencies": [
         "test"
       ]
