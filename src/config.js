@@ -26,6 +26,10 @@
  *   - teletypeSpeed: console teletype echo speed, 'authentic' (real Model 33 ASR,
  *                    110 baud = 10 chars/sec) or 'fast' (accelerated dev pace,
  *                    ~33 chars/sec). Applied live, no reboot needed.
+ *   - serialBaud:    per-channel DL11 line speed in baud, ordered
+ *                    [console TT0, TT1, TT2]. A scalar in a stored config
+ *                    means "the same rate on every line" and is normalised to
+ *                    three entries. Applied live, no reboot needed.
  *   - upperCaseOnly: force the physical keyboard to send letters in upper case
  *                    (0x41-0x5A), matching the Upper-Case-Only Model 33 ASR.
  *                    Off by default so lower-case passes through (e.g. 2.11 BSD,
@@ -101,6 +105,11 @@ var Config = (function () {
         // (TT1, TT2). An array like vt52Zoom, so each terminal remembers its own
         // type between runs; entries beyond userTerminals are simply unused.
         userTerminalTypes: ["vt52", "vt52"],
+        // Per-channel emulated DL11 line speed, in baud, ordered
+        // [console TT0, TT1, TT2]. A scalar in a stored config means "the same
+        // rate on every line" and is normalised to three entries -- see
+        // plans/dl11-serial-speed.md.
+        serialBaud: [9600, 9600, 9600],
         printer: false,          // boolean
         vt11: false,             // boolean (VT11 graphics display)
         printWidth: 72,          // 72 | 80 (console teletype, Model 33 ASR)
@@ -186,6 +195,30 @@ var Config = (function () {
     // (~100 ms/char, 10 chars/sec); 'fast' is the accelerated dev pace (~30 ms).
     var TELETYPE_SPEEDS = Object.freeze(["authentic", "fast"]);
 
+    // DL11 line rates the emulator can pace honestly (10 bits per character).
+    var SERIAL_BAUDS = Object.freeze([110, 150, 300, 600, 1200, 2400, 4800, 9600, 19200]);
+
+    /**
+     * Normalize the per-channel line-speed list into exactly three legal rates.
+     * A scalar (a hand-written config, a pre-array state,
+     * Config.set({serialBaud: 110})) means the same rate on every line; a
+     * garbage or short array keeps the 9600 default in the affected slot, so a
+     * bad entry never silently retunes a running guest to something the pacing
+     * cannot honour.
+     */
+    function normalizeSerialBauds(value) {
+        var out = [DEFAULTS.serialBaud[0], DEFAULTS.serialBaud[1], DEFAULTS.serialBaud[2]];
+        if (!Array.isArray(value)) {
+            var single = isOneOf(Number(value), SERIAL_BAUDS) ? Number(value) : null;
+            if (single === null) return out;
+            return [single, single, single];
+        }
+        for (var i = 0; i < out.length; i++) {
+            out[i] = isOneOf(Number(value[i]), SERIAL_BAUDS) ? Number(value[i]) : out[i];
+        }
+        return out;
+    }
+
     function getStorage() {
         try {
             return window.localStorage;
@@ -234,6 +267,10 @@ var Config = (function () {
             printerWidth: normalizePrintWidth(o.printerWidth, DEFAULTS.printerWidth),
             // Absent/garbage falls back to 'authentic' (the real Model 33 ASR speed).
             teletypeSpeed: o.teletypeSpeed === "fast" ? "fast" : DEFAULTS.teletypeSpeed,
+            // Per-channel DL11 line speed. Absent/garbage falls back to 9600 on
+            // every line — every guest image and every saved state written
+            // before the option existed expects the 9600-baud line.
+            serialBaud: normalizeSerialBauds(o.serialBaud),
             upperCaseOnly: Boolean(o.upperCaseOnly),
             // Absent key falls back to TRUE (authentic Model 33 ASR: the print
             // mechanism only has upper-case type), so configs saved before the
@@ -346,6 +383,7 @@ var Config = (function () {
         PRINT_WIDTHS: PRINT_WIDTHS,
         PRINT_WIDTHS_TTY: PRINT_WIDTHS_TTY,
         TELETYPE_SPEEDS: TELETYPE_SPEEDS,
+        SERIAL_BAUDS: SERIAL_BAUDS,
         BOOT_DEVICES: BOOT_DEVICES,
         getStorage: getStorage,
         validate: validate,

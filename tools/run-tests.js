@@ -90,6 +90,7 @@ const ORDER = [
     "dl11-recv.test.js",
     "dl11-feed-stall.test.js",
     "dl11-tx-timing.test.js",
+    "dl11-baud.test.js",
     "interrupt-cycle.test.js",
     "interrupt-frames.test.js",
     "vt11.test.js",

@@ -80,6 +80,9 @@ function run() {
             printWidth: 72,
             printerWidth: 132,
             teletypeSpeed: "authentic",
+            // Per-channel DL11 line speed: console, TT1, TT2, all 9600 by
+            // default (what every bootable image expects).
+            serialBaud: [9600, 9600, 9600],
             upperCaseOnly: false,
             forceUpperCaseOut: true,
             keyClick: false,
@@ -146,6 +149,30 @@ function run() {
         assert.strictEqual(C.validate({ teletypeSpeed: "authentic" }).teletypeSpeed, "authentic");
         assert.strictEqual(C.validate({ teletypeSpeed: "garbage" }).teletypeSpeed, "authentic");
         assert.deepStrictEqual(plain(C.TELETYPE_SPEEDS), ["authentic", "fast"], "teletype speed list");
+
+        // serialBaud: per-channel DL11 line speed, ordered
+        // [console TT0, TT1, TT2]. Absent/garbage -> 9600 on every line.
+        assert.deepStrictEqual(plain(C.validate({}).serialBaud), [9600, 9600, 9600],
+            "serial speed default is 9600 everywhere");
+        assert.deepStrictEqual(plain(C.validate({ serialBaud: [110, 9600, 300] }).serialBaud),
+            [110, 9600, 300], "a per-channel array survives validation");
+        // A scalar means "the same rate on every line" (old configs, tooling).
+        assert.deepStrictEqual(plain(C.validate({ serialBaud: 110 }).serialBaud),
+            [110, 110, 110], "scalar serialBaud fills every channel");
+        // Every offered rate is accepted in every slot.
+        const rates = plain(C.SERIAL_BAUDS);
+        assert.deepStrictEqual(rates, [110, 150, 300, 600, 1200, 2400, 4800, 9600, 19200],
+            "offered DL11 rate list");
+        for (const baud of rates) {
+            assert.deepStrictEqual(plain(C.validate({ serialBaud: [baud, baud, baud] }).serialBaud),
+                [baud, baud, baud], `rate ${baud} accepted on every channel`);
+        }
+        // Garbage in a slot falls back to 9600 in THAT slot only.
+        assert.deepStrictEqual(plain(C.validate({ serialBaud: [7777, "fast", 300] }).serialBaud),
+            [9600, 9600, 300], "garbage slots keep the 9600 default");
+        // A short array keeps the defaults in the missing slots.
+        assert.deepStrictEqual(plain(C.validate({ serialBaud: [110] }).serialBaud),
+            [110, 9600, 9600], "short array keeps defaults in the missing slots");
 
         // booleans coerced.
         assert.strictEqual(C.validate({ printer: 1 }).printer, true);
@@ -267,6 +294,7 @@ function run() {
             printWidth: 80,
             printerWidth: 80,
             teletypeSpeed: "fast",
+            serialBaud: [110, 9600, 300],
             upperCaseOnly: true,
             forceUpperCaseOut: true,
             keyClick: true,

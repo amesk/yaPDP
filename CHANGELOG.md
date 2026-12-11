@@ -139,6 +139,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/config.js`, `src/pdp11-app.js`, `pdp11.html`, `tests/ie15-n2.test.js`,
   `tests/config.test.js`, `docs/manual/config.md`, `docs/FEATURES.md`)
 
+- **Each DL11 line can run at its own speed.** The Equipment page sets the
+  console, TTY1 and TTY2 clocks independently — 110, 150, 300, 600, 1200, 2400,
+  4800, 9600 (default) or 19200 baud — and a new rate takes effect on the running
+  line without a reboot: the character time in both directions and any
+  transmission or feed already in flight follow it. The rate is kept in the state
+  and the snapshot, and a state written without it restores at 9600.
+  (`src/devices/dl11.js`, `src/config.js`, `pdp11.html`, `tests/dl11-baud.test.js`,
+  `tests/config.test.js`, `docs/STATE-FORMAT.md`, `docs/manual/user-terminals.md`,
+  `docs/FEATURES.md`)
+
 ### Changed
 
 - **The DL11 transmitter has a holding register.** A character written while the

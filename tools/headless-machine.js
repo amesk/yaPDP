@@ -273,6 +273,8 @@ async function bootHeadless(opts = {}) {
   const consoleDev = new ConsoleDL11(machine, "console", {
     unit: 0,
     vector: 0o60,
+    // Single console unit: a scalar line rate, default handled by the device.
+    baud: opts.baud,
     regions: [{ address: 0o17777560, count: 4 }],
     onOutput: (ch) => {
       out += String.fromCharCode(ch & 0x7f);

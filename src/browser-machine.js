@@ -159,6 +159,9 @@
         var dev = new core.ConsoleDL11(machine, unit === 0 ? "console" : "tty" + unit, {
             unit: unit,
             vector: vector,
+            // Per-channel DL11 line rate: cfg.serialBaud is
+            // [console, tty1, tty2] and the unit index is the slot.
+            baud: cfg && cfg.serialBaud ? cfg.serialBaud[unit] : undefined,
             regions: [{ address: address, count: 4 }],
             onOutput: function (ch) { consoleOutput(unit, cfg, ch); },
             onDrained: function () {
@@ -186,6 +189,12 @@
         var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
         if (dev) dev.receive(bytes);
     }
+    // Installed DL11 units in console/tty1/tty2 order; a missing terminal is
+    // skipped so the index still names the unit (TT2 cannot exist without TT1).
+    function serialUnits() {
+        var out = [consoleDev, machine.findDevice("tty1"), machine.findDevice("tty2")];
+        return out.filter(function (d) { return !!d; });
+    }
     window.__yapdpBridge = {
         dlReceiveQueue: bridgeReceive,
         dlConsoleBreak: function () { consoleDev.breakSignal(); },
@@ -194,6 +203,28 @@
             outputHook = fn;
             return prev; // chain: caller can re-install the old hook
         },
+        // Per-channel line speed bridge (contract of dlReceiveQueue).
+        setSerialBauds: function (list) {
+            if (!Array.isArray(list)) return false;
+            var units = serialUnits();
+            var ok = true;
+            for (var i = 0; i < units.length; i++) {
+                if (list[i] === undefined) continue;
+                ok = units[i].setBaud(list[i]) && ok;
+            }
+            return ok;
+        },
+        getSerialBauds: function () {
+            return serialUnits().map(function (d) { return d.getBaud(); });
+        },
+        setUnitBaud: function (unit, baud) {
+            var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
+            return dev ? dev.setBaud(baud) : false;
+        },
+    };
+    // Convenience for tooling that drives one rate everywhere.
+    window.__yapdpBridge.setSerialBaud = function (baud) {
+        return window.__yapdpBridge.setSerialBauds([baud, baud, baud]);
     };
     if (bridgeEnabled) {
         window.dlReceiveQueue = bridgeReceive;
