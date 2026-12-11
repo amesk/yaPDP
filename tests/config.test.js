@@ -84,6 +84,8 @@ function run() {
             forceUpperCaseOut: true,
             keyClick: false,
             vt52ReverseVideo: false,
+            // The 15IE-00-013 character set: false = the historical SO/SI pair.
+            ie15N2: false,
             vt52TextMode: false,
             vt52Zoom: [false, false, false],
             crtEffects: true,
@@ -270,6 +272,7 @@ function run() {
             keyClick: true,
             vt100Phosphor: "p1",
             vt52ReverseVideo: true,
+            ie15N2: true,
             vt52TextMode: true,
             vt52Zoom: [true, false, true],
             crtEffects: false,

@@ -216,6 +216,13 @@ The cabinet's own RUS/LAT keys are clickable; in zoom mode, where the cabinet
 is hidden, a floating RUS/LAT pair appears in the corner of the tube so the
 layout stays selectable and visible.
 
+One CONFIG → Equipment switch belongs to this terminal alone: **15IE-00-013
+charset** (`KOI-7 N2`, off by default) loads the single-register KOI-7 N2
+table — no SO/SI in either direction, 0x60-0x7E drawing uppercase Cyrillic,
+0x24 as `¤`, 0x5E as `¬` and 0x7F as DEL — the shape Soviet software written
+against N2 (RAFOS, the Elektronika games) expects. The field dims unless the
+console is a 15IE. See [`docs/manual/config.md`](manual/config.md).
+
 ## Startup gate
 
 Opening the emulator on a slow link used to assemble the machine on screen: the

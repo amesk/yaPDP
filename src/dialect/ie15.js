@@ -75,6 +75,38 @@
         })();
 
         /**
+         * KOI-7 N2 ("N2") DISPLAY table — the single-register variant.
+         *
+         * Soviet software (RAFOS, the Electronics games) expected a terminal
+         * whose generator needs no shift codes at all: 0x60-0x7E draw the
+         * uppercase Cyrillic letters, 0x40-0x5F stay Latin, 0x24 is the
+         * currency sign (¤) and 0x5E is the logical NOT (¬). 0x7F is DEL —
+         * the filled cell (KOI7_MAP[0x7F]) belongs to the SO/SI mode only.
+         *
+         * Built from KOI7_ROW so both modes share one letter order.
+         */
+        static KOI7_N2_MAP = (() => {
+            const map = Object.create(null);
+            // 0x60-0x7E: the 31 letters the generator can draw (no hard sign
+            // cell in N2 — 0x7F is DEL there).
+            for (let i = 0; i < 31; i++) map[0x60 + i] = Terminal.KOI7_ROW.charCodeAt(i);
+            map[0x24] = 0x00A4; // ¤
+            map[0x5E] = 0x00AC; // ¬
+            return Object.freeze(map);
+        })();
+
+        /**
+         * KOI-7 N2 mode — a CONFIGURATION switch, not guest state.
+         *
+         * false (default): the historical 15IE behaves exactly as before —
+         * the guest selects the register with SO/SI. true: one register, the
+         * N2 table above, SO/SI ignored and no SO/SI ever sent to the guest.
+         * The host sets it on every (re)initialise and can flip it live, so
+         * it stays out of the snapshot.
+         */
+        n2 = false;
+
+        /**
          * Auto RUS/LAT follow: the local layout selects itself from the class
          * of the character being typed (Cyrillic -> RUS, Latin -> LAT). It is a
          * runtime flag, never persisted, and touches kbdCyrillic only.
@@ -114,12 +146,19 @@
          * operation: the lamps and kbdCyrillic can never disagree, and a
          * repeated click cannot send a second SO/SI. The DISPLAY register
          * (cyrillic) is deliberately untouched — only the guest switches it.
+         *
+         * In N2 the switch and the lamps move exactly the same way, because
+         * there the switch selects the alphabet the keys encode (see
+         * encodeN2Keys) — but no SO/SI may be reported: the mode has one
+         * register and the guest must never receive a shift code.
          */
         setKeyboardLayout(on) {
             on = !!on;
             if (on === this.kbdCyrillic) return null;
             this.kbdCyrillic = on;
             if (this.rigEl) applyKbdState(this.rigEl, on);
+            // N2 reports nothing to the guest: one register, no shift codes.
+            if (this.n2) return null;
             return on ? SO : SI;
         }
 
@@ -133,6 +172,7 @@
          * travel as one array, so the guest's echo prints in the new register.
          */
         encodeLocalKeys(key) {
+            if (this.n2) return this.encodeN2Keys(key);
             if (!this.autoRusLat) {
                 const b = this.encodeKeyboardKey(key);
                 return (b === null) ? null : [b];
@@ -161,6 +201,39 @@
         cyrillic = false;
 
         /**
+         * encodeN2Keys(key) — the wire bytes for one typed character in N2.
+         *
+         * N2 carries no shift codes and no lower case: a Cyrillic letter
+         * travels as 0x60+i (the code the generator always draws), a Latin
+         * a-z key sends the capital printed on it (0x41-0x5A), and everything
+         * else takes the host's plain ASCII path (null). Cyrillic outside
+         * KOI-7 has no code at all and is swallowed ([]), as in SO/SI mode.
+         *
+         * The LOCAL RUS/LAT switch selects the alphabet, because N2 software
+         * (RAFOS, the Electronics games) never sends SO/SI and the terminal
+         * alone decides which half of the table the keys address: with RUS on,
+         * a letter key encodes the KOI-7 letter printed at its position on the
+         * physical keyboard (0x46 goes out as 0x66, the CYRILLIC EF); with
+         * LAT the printed capital goes out unchanged.
+         */
+        encodeN2Keys(key) {
+            if (typeof key !== 'string' || key.length !== 1) return null;
+            const code = key.charCodeAt(0);
+            const upper = (code >= 0x61 && code <= 0x7A) ? code - 0x20 : code;
+            // RUS: the Latin letter position carries its KOI-7 letter; +0x20
+            // because the key table speaks the 0x40 half, N2 takes 0x60.
+            if (this.kbdCyrillic && upper >= 0x41 && upper <= 0x5A) {
+                return [upper + 0x20];
+            }
+            if (code >= 0x61 && code <= 0x7A) return [code - 0x20]; // a-z -> A-Z
+            const byte = Terminal.KOI7_KEY_BYTES[code];
+            // +0x20: the key table speaks the 0x40 half, N2 takes 0x60.
+            if (byte !== undefined) return [byte + 0x20];
+            if (code >= 0x400 && code <= 0x4FF) return [];
+            return null;
+        }
+
+        /**
          * LOCAL keyboard layout selected by the cabinet's RUS/LAT keys:
          * false = LAT, true = RUS. Independent of `cyrillic` above — the
          * screen register is switched ONLY by the guest with SO/SI, while
@@ -182,6 +255,14 @@
          */
         putChar(ch) {
             ch &= 0x7F; // 7-bit clean, as the base class does
+            if (this.n2) {
+                // N2 has a single register: SO/SI are not shift controls and
+                // must move nothing (nor reach the base class's G0/G1 switch).
+                if (this.parser.buffer.length === 0 && (ch === SO || ch === SI)) return;
+                // 0x7F is DEL in N2, never the RUS fill cell: the base class
+                // drops it as a non-printable, which is what a DEL does.
+                return super.putChar(ch);
+            }
             if (this.parser.buffer.length === 0) {
                 if (ch === SO) { this.cyrillic = true;  return; }
                 if (ch === SI) { this.cyrillic = false; return; }
@@ -218,6 +299,9 @@
          * mode the guest may have asked for, the character stays as sent.
          */
         graphicsChar(ch) {
+            // N2 draws its own fixed table whatever register the guest asked
+            // for: the letters live in 0x60-0x7E and 0x40-0x5F stays Latin.
+            if (this.n2) return Terminal.KOI7_N2_MAP[ch] || ch;
             if (this.cyrillic) return Terminal.KOI7_MAP[ch] || ch;
             return ch;
         }
@@ -234,6 +318,11 @@
          * only RUS recodes, exactly as the physical switch behaves.
          */
         encodeKeyboardKey(key) {
+            // N2 encodes one byte per character and never prefixes SO/SI.
+            if (this.n2) {
+                const seq = this.encodeN2Keys(key);
+                return (seq && seq.length === 1) ? seq[0] : null;
+            }
             if (!this.autoRusLat && !this.kbdCyrillic) return null;
             if (typeof key !== 'string' || key.length !== 1) return null;
             const byte = Terminal.KOI7_KEY_BYTES[key.charCodeAt(0)];
@@ -442,7 +531,12 @@
         // from any input path (canvas, text mode, mobile bridge). The element is
         // a host object, never part of the snapshot.
         var term = VT.get(unit);
-        if (term) term.rigEl = rigEl;
+        if (term) {
+            term.rigEl = rigEl;
+            // KOI-7 N2 is a configuration switch, not guest state: the host
+            // passes it on every (re)initialise and may flip it live.
+            term.n2 = !!(options && options.n2Mode);
+        }
         installShiftKeys(rigEl, unit);
     }
 

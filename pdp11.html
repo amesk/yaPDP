@@ -1274,6 +1274,22 @@
               </div>
             </div>
 
+            <!-- KOI-7 N2 ("N2") is the 15IE-00-013's single-register character
+                 set the Soviet software (RAFOS, the Electronics games) expected:
+                 0x60-0x7E print uppercase Cyrillic and the SO/SI shift codes are
+                 not needed. Dimmed unless the console is a 15IE (see
+                 updateEquipmentVisibility). The label is Russian, written with
+                 character references so the ASCII-only source guard passes. -->
+            <div class="config-field" id="config-field-ie15N2">
+              <span class="config-label">15IE-00-013 charset</span>
+              <div class="config-control">
+                <label><input type="checkbox" id="config-ie15N2">KOI-7 N2</label>
+                <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                  0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
+                  historical SO/SI pair). Applied immediately.</span>
+              </div>
+            </div>
+
             <!-- The teletype-only fields are disabled and dimmed by
                  updateEquipmentVisibility when the console terminal is a VT52
                  (see .config-field.config-disabled). -->

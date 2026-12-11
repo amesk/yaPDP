@@ -129,6 +129,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`?KMON-F-newernaq komanda`); the Cyrillic text appears once the guest selects
   the KOI-7 register with SO (0x0E). (`goodies/rafos.dsk`, `goodies/rafos.md`)
 
+- **The 15IE tube can run KOI-7 N2 with no shift codes.** CONFIG → Equipment
+  gains a **15IE-00-013 character set** switch (`ie15N2`, off by default) that
+  hands the terminal the single-register table the Soviet software (RAFOS, the
+  Elektronika games) expected: 0x60-0x7E draw uppercase Cyrillic, 0x40-0x5F
+  stay Latin, 0x24 prints `¤`, 0x5E prints `¬` and 0x7F is DEL. SO/SI neither
+  move the register nor travel in either direction, and the switch dims unless
+  the console is a 15IE. Applied immediately. (`src/dialect/ie15.js`,
+  `src/config.js`, `src/pdp11-app.js`, `pdp11.html`, `tests/ie15-n2.test.js`,
+  `tests/config.test.js`, `docs/manual/config.md`, `docs/FEATURES.md`)
+
 ### Changed
 
 - **The DL11 transmitter has a holding register.** A character written while the
