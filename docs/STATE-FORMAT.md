@@ -55,6 +55,14 @@ address/data rockers stay derived from the CPU block. A state that has no
 `panel` block is restored powered on unless its `profile.powerOn` says
 otherwise (`StateFormat.panelPowerOn()`).
 
+Serial line speed uses the same additive rule: the optional
+`profile.serialBaud` array (`[console, tty1, tty2]`) and the `baud` field inside
+each DL11 device block (`devices["17777560"]`, `["17776500"]`,
+`["17776510"]`) are optional keys inside two open bags, so no `schemaVersion`
+bump is required. A state written before they existed restores every line at
+9600, and the device state wins for the lifetime of the restore while Config
+wins on the next construction.
+
 ## Three versions
 
 The versions answer different questions and must not be conflated:
@@ -250,24 +258,24 @@ The rest is standard base64 with lines wrapped at 76 characters (MIME style).
 ### Auto-detection
 
 When importing, the system auto-detects the format:
-- Bytes starting with zstd magic (`0x28 0xB5 0x2F 0xFD`), gzip magic (`0x1F 0x8B`),
+* Bytes starting with zstd magic (`0x28 0xB5 0x2F 0xFD`), gzip magic (`0x1F 0x8B`),
   or the container magic (`YAPDPSTA`) are treated as binary `.state` containers.
-- Text starting with `yapdp-text-envelope-v1` is treated as a text envelope
+* Text starting with `yapdp-text-envelope-v1` is treated as a text envelope
   and decoded to binary before import.
 
 ### UI integration
 
-- **Import** split-button: file picker (binary `.state.zst` or `.txt` envelope),
+* **Import** split-button: file picker (binary `.state.zst` or `.txt` envelope),
   clipboard import, URL import. All inputs are auto-detected.
-- **Export** split-button: download `.state.zst`, save as text file (`.txt`),
+* **Export** split-button: download `.state.zst`, save as text file (`.txt`),
   copy text envelope to clipboard.
-- **Share** dialog: create a shareable state with metadata, then choose output:
+* **Share** dialog: create a shareable state with metadata, then choose output:
   download `.state.zst`, copy text envelope, save text file, create a
   GitHub Gist (opens a helper dialog with instructions and link generator), or
   hand the state to the system share sheet (**Share via platform…**).
   **Make state self-contained** embeds the disk images too, so the file no
   longer depends on the media registry or on the images this build ships.
-- **Share via platform** offers the state as a file first, on every platform:
+* **Share via platform** offers the state as a file first, on every platform:
   the `.state.zst` (`application/octet-stream`), then the `.state.txt` envelope
   (`text/plain`). The payload carries the file ALONE — some sheets reject a
   payload that mixes files with a text body. When the sheet refuses it, the

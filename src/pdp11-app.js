@@ -2143,6 +2143,19 @@ function initConfigForm() {
   function derivedCount() {
     return selectedTypes().filter(function (v) { return v !== 'none'; }).length;
   }
+  // Per-channel DL11 line speed selects, in console / TT1 / TT2 order. An absent
+  // control (markup that predates the option) reads as the 9600 default.
+  var baudEls = [
+    document.getElementById('config-serialBaud0'),
+    document.getElementById('config-serialBaud1'),
+    document.getElementById('config-serialBaud2')
+  ];
+  function serialValues() {
+    return baudEls.map(function (el) {
+      var v = el ? Number(el.value) : 0;
+      return (v > 0) ? v : 9600;          // an absent control means the default rate
+    });
+  }
   var printerEl = document.getElementById('config-printer');
   var vt11El = document.getElementById('config-vt11');
   var pwEl = document.getElementById('config-printWidth');
@@ -2202,6 +2215,13 @@ function initConfigForm() {
     if (el) el.value = shown[i];
   });
   updateTerminalOrder();
+  // Per-channel line speed; Config.validate() always yields three entries, and
+  // a config saved before the option existed reads [9600, 9600, 9600].
+  var storedBauds = (cfg.serialBaud && cfg.serialBaud.length)
+      ? cfg.serialBaud : [9600, 9600, 9600];
+  baudEls.forEach(function (el, i) {
+    if (el) el.value = String(storedBauds[i]);
+  });
   if (printerEl) printerEl.checked = cfg.printer;
   if (vt11El) vt11El.checked = cfg.vt11;
   if (pwEl) pwEl.value = String(cfg.printWidth);
@@ -2249,6 +2269,9 @@ function initConfigForm() {
       printWidth: (pwEl) ? Number(pwEl.value) : cfg.printWidth,
       printerWidth: (pwrEl) ? Number(pwrEl.value) : cfg.printerWidth,
       teletypeSpeed: teletypeSpeed,
+      // Per-channel DL11 line speed (console, TT1, TT2). Live: read here so the
+      // dirty check compares it like every other form field.
+      serialBaud: serialValues(),
       keyClick: (kcEl) ? kcEl.checked : cfg.keyClick,
       upperCaseOnly: (upperCaseEl) ? upperCaseEl.checked : cfg.upperCaseOnly,
       forceUpperCaseOut: (pdpUpperEl) ? pdpUpperEl.checked : cfg.forceUpperCaseOut,
@@ -2327,6 +2350,7 @@ function initConfigForm() {
       form.printWidth !== current.printWidth ||
       form.printerWidth !== current.printerWidth ||
       form.teletypeSpeed !== current.teletypeSpeed ||
+      !sameTypes(form.serialBaud, current.serialBaud) ||
       form.keyClick !== current.keyClick ||
       form.upperCaseOnly !== current.upperCaseOnly ||
       form.forceUpperCaseOut !== current.forceUpperCaseOut ||
@@ -2355,6 +2379,11 @@ function initConfigForm() {
     applyCRTEffects(f.crtEffects);
     applyPhotoBackdrop(f.photoBackdrop);
     applyPanelSticker(f.panelSticker);
+    // Per-channel DL11 line rate; harmless when the machine bridge is absent
+    // (headless / a page whose machine layer never loaded).
+    if (window.__yapdpBridge && window.__yapdpBridge.setSerialBauds) {
+      window.__yapdpBridge.setSerialBauds(f.serialBaud);
+    }
   }
 
   function updateDirtyUI() {
@@ -2395,6 +2424,14 @@ function initConfigForm() {
     }
     var pwField = document.getElementById('config-field-printerWidth');
     if (pwField) setFieldDisabled(pwField, !(printerEl && printerEl.checked));
+
+    // A line-speed select for an absent user terminal is meaningless: dim it
+    // with the terminal (the stored value survives, like the type selects).
+    // The console field is deliberately NOT in this rule: tty0 always exists.
+    var sb1Field = document.getElementById('config-field-serialBaud1');
+    if (sb1Field) setFieldDisabled(sb1Field, derivedCount() < 1);
+    var sb2Field = document.getElementById('config-field-serialBaud2');
+    if (sb2Field) setFieldDisabled(sb2Field, derivedCount() < 2);
 
     // The phosphor option belongs to the VT100 alone: the VT52 shipped only in
     // P4 and its dialect pins it. Dim the radios unless the console — or one of
@@ -2558,6 +2595,21 @@ function initConfigForm() {
       updateDirtyUI();
     });
   }
+
+  // Per-channel DL11 line speed applies live: each select persists the whole
+  // array and pushes it to the running devices (setBaud is idempotent, so
+  // repeated changes are cheap).
+  baudEls.forEach(function (el) {
+    if (!el) return;
+    el.addEventListener('change', function () {
+      var values = serialValues();
+      if (typeof Config !== 'undefined') Config.set({ serialBaud: values });
+      if (window.__yapdpBridge && window.__yapdpBridge.setSerialBauds) {
+        window.__yapdpBridge.setSerialBauds(values);
+      }
+      updateDirtyUI();
+    });
+  });
 
   // Live changes apply without reloading.
   if (pwEl) {

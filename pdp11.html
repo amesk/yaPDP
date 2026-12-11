@@ -1318,6 +1318,69 @@
               </div>
             </div>
 
+            <!-- Per-channel DL11 line speed: the wire-wrap rate of each emulated
+                 serial line card. The console field is always active; the TT1/TT2
+                 fields dim with the terminals they belong to (the same rule the
+                 type selects follow, see updateEquipmentVisibility). -->
+            <div class="config-field" id="config-field-serialBaud0">
+              <span class="config-label">Console line speed</span>
+              <div class="config-control">
+                <select id="config-serialBaud0">
+                  <option value="110">110 baud</option>
+                  <option value="150">150 baud</option>
+                  <option value="300">300 baud</option>
+                  <option value="600">600 baud</option>
+                  <option value="1200">1200 baud</option>
+                  <option value="2400">2400 baud</option>
+                  <option value="4800">4800 baud</option>
+                  <option value="9600" selected>9600 baud</option>
+                  <option value="19200">19200 baud</option>
+                </select>
+                <span class="config-hint">The DL11 line rate of the console (10 bits per
+                  character). 9600 is what the bootable images expect. Independent of the
+                  teletype echo speed above: raising it makes the guest send faster, not the
+                  paper print faster. Applied immediately.</span>
+              </div>
+            </div>
+
+            <div class="config-field" id="config-field-serialBaud1">
+              <span class="config-label">TT1 line speed</span>
+              <div class="config-control">
+                <select id="config-serialBaud1">
+                  <option value="110">110 baud</option>
+                  <option value="150">150 baud</option>
+                  <option value="300">300 baud</option>
+                  <option value="600">600 baud</option>
+                  <option value="1200">1200 baud</option>
+                  <option value="2400">2400 baud</option>
+                  <option value="4800">4800 baud</option>
+                  <option value="9600" selected>9600 baud</option>
+                  <option value="19200">19200 baud</option>
+                </select>
+                <span class="config-hint">The DL11 line rate of TTY 1 (10 bits per character).
+                  Active while that user terminal is installed. Applied immediately.</span>
+              </div>
+            </div>
+
+            <div class="config-field" id="config-field-serialBaud2">
+              <span class="config-label">TT2 line speed</span>
+              <div class="config-control">
+                <select id="config-serialBaud2">
+                  <option value="110">110 baud</option>
+                  <option value="150">150 baud</option>
+                  <option value="300">300 baud</option>
+                  <option value="600">600 baud</option>
+                  <option value="1200">1200 baud</option>
+                  <option value="2400">2400 baud</option>
+                  <option value="4800">4800 baud</option>
+                  <option value="9600" selected>9600 baud</option>
+                  <option value="19200">19200 baud</option>
+                </select>
+                <span class="config-hint">The DL11 line rate of TTY 2 (10 bits per character).
+                  Active while that user terminal is installed. Applied immediately.</span>
+              </div>
+            </div>
+
             <!-- Teletype-only field: disabled and dimmed when the console
                  terminal is a VT52 (see .config-field.config-disabled). -->
             <div class="config-field" id="config-field-upperCaseOnly">

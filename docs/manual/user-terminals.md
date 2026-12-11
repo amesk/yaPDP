@@ -8,6 +8,13 @@ terminal you picked — the DECscope's slanted monoblock (an off-white moulded-p
 grille, a recessed screen in a deep bezel and a plain side panel with a raised ridge) or the VT100's own
 enclosure. Input comes from the physical keyboard, as on the original machines.
 
+Each serial line — the console, TTY 1 and TTY 2 — has its **own DL11 line
+speed** on the CONFIG page, from 110 to 19200 baud (9600 by default, what the
+bootable images expect). The line speed is independent of the console teletype
+echo speed: raising it makes the guest send and receive faster, not the paper
+print faster. A rate change applies immediately, even while a character is on
+the line.
+
 ![A user VT52 terminal](assets/images/manual/terminal-vt52.png){.shot}
 
 A user VT52 terminal (TTY 1) running an interactive session.{.shot-caption}

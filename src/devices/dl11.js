@@ -48,15 +48,23 @@
     const DL_XCSR_IE = 0x40;    // Transmit interrupt enable
 
     // --- Line speed ---
-    // The emulated DL11 runs at 9600 baud with 10 bits per character
-    // (1 start + 8 data + 1 stop): one character occupies 10 / 9600 s
-    // ≈ 1.04 ms of line time (DL_BAUD / DL_CHAR_TIME_MS).
-    const DL_BAUD = 9600;
-    const DL_CHAR_TIME_MS = (10 / DL_BAUD) * 1000;
+    // One character is 10 bit times (1 start + 8 data + 1 stop). The rate is a
+    // wire-wrap property of the emulated line card, per instance: reset() must
+    // NOT touch it, it comes from the config (or the restored device state).
+    const DL_BITS_PER_CHAR = 10;
+    const DL_BAUD_DEFAULT = 9600;
+    // DEC wire-wrap rates plus 19200, the highest rate the host pacing can honour
+    // (see plans/dl11-serial-speed.md). 38400+ is refused, never silently clamped.
+    const DL_BAUD_RATES = Object.freeze([110, 150, 300, 600, 1200, 2400, 4800, 9600, 19200]);
 
-    // Time between input characters (important for paste): the receiver
-    // cannot accept a byte faster than the line can deliver one.
-    const DL_INPUT_DELAY = DL_CHAR_TIME_MS;
+    function dlCharTimeMs(baud) { return (DL_BITS_PER_CHAR * 1000) / baud; }
+
+    // Accept only an integer from DL_BAUD_RATES: a numeric string or any other
+    // value is refused, so a mistyped option cannot retune a running line.
+    function normalizeBaud(value) {
+        if (typeof value !== "number" || !Number.isInteger(value)) return null;
+        return DL_BAUD_RATES.indexOf(value) !== -1 ? value : null;
+    }
 
     /**
      * insertData — merge a byte/word write into an existing word
@@ -89,6 +97,13 @@
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
             this._outputHook = null;
+
+            // Line speed: config.baud wins, anything else falls back to 9600 so an
+            // old config, an old headless caller or a zeroed option object behaves
+            // as today. The wiring rate belongs to the device, not to Config.
+            this.baud = normalizeBaud(config.baud) || DL_BAUD_DEFAULT;
+            this.charTimeMs = dlCharTimeMs(this.baud);
+            this.inputDelayMs = this.charTimeMs;
 
             // Pacing timers: the input feed's inter-character delay and the
             // transmitter's character time. Handles are kept so reset() can
@@ -139,6 +154,67 @@
                         this._resumeTimers();
                     },
                 });
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Line speed (a per-instance device property, survives reset())
+        // ------------------------------------------------------------------
+
+        /** getBaud() — the emulated line rate of this unit, in baud. */
+        getBaud() { return this.baud; }
+
+        /** getCharTimeMs() — one 10-bit character on this line, in ms. */
+        getCharTimeMs() { return this.charTimeMs; }
+
+        /**
+         * setBaud(baud) — retune THIS line. Applied live: deadlines already
+         * standing (input feed, transmitter) keep the FRACTION of their time
+         * they have left and are re-armed against the new character time.
+         * Returns false for a rate outside DL_BAUD_RATES; the current rate is
+         * never replaced by garbage, and an unchanged rate is a true no-op (no
+         * timer churn on repeated applyLive calls).
+         */
+        setBaud(baud) {
+            const next = normalizeBaud(baud);
+            if (next === null) return false;
+            if (next === this.baud) return true;
+            const oldChar = this.charTimeMs;
+            this.baud = next;
+            this.charTimeMs = dlCharTimeMs(next);
+            this.inputDelayMs = this.charTimeMs;
+            this._rescaleLineTimers(oldChar);
+            return true;
+        }
+
+        /**
+         * _rescaleLineTimers(oldCharMs) — a character already on the line keeps
+         * the fraction of its time it has left: remaining_ms scales with the
+         * character time. Both timers are cancelled first (a queue deadline or a
+         * host timer may mature in that window), then re-armed through the
+         * normal _armInput / _armTransmit paths, which are no-ops while
+         * EmulationControl has the host paused and while nothing is in flight.
+         * _finishPump/_finishTransmit are idempotent, so a deadline that beats
+         * the cancel cannot finish twice.
+         */
+        _rescaleLineTimers(oldCharMs) {
+            const ratio = this.charTimeMs / oldCharMs;
+            if (this.receiverBusy && this._timerFn) {
+                const rxLeft = (this._timer !== null || this._inputDeadlineId !== null)
+                    ? Math.max(0, this._timerDue - this._now())
+                    : Math.max(0, this._timerLeft);
+                this._cancelInputTimer();
+                this._timerLeft = rxLeft * ratio;
+                if (!this.emulationPaused) this._armInput(this._timerLeft);
+                else this._timerDue = this._now() + this._timerLeft;
+            }
+            if (this.xmitPending) {
+                const txLeft = (this._xmitTimer !== null || this._xmitDeadlineId !== null)
+                    ? Math.max(0, this._xmitDue - this._now())
+                    : Math.max(0, this._xmitLeft);
+                this._cancelTransmitTimer();
+                this._xmitLeft = txLeft * ratio;
+                this._armTransmit(); // already honours emulationPaused and xmitPending
             }
         }
 
@@ -353,9 +429,9 @@
             // a feed in flight and pause can freeze it; a local variable was
             // lost the moment reset() cleared typeAhead.
             this._timerFn = () => this._finishPump();
-            this._timerLeft = DL_INPUT_DELAY;
-            if (!this.emulationPaused) this._armInput(DL_INPUT_DELAY);
-            else this._timerDue = this._now() + DL_INPUT_DELAY;
+            this._timerLeft = this.inputDelayMs;
+            if (!this.emulationPaused) this._armInput(this.inputDelayMs);
+            else this._timerDue = this._now() + this.inputDelayMs;
         }
 
         /**
@@ -414,12 +490,12 @@
         }
 
         // ------------------------------------------------------------------
-        // Transmitter pacing (9600 baud, 10 bit times per character)
+        // Transmitter pacing (this line's rate, 10 bit times per character)
         // ------------------------------------------------------------------
         _startTransmit() {
             this.xcsr &= ~DL_XCSR_DONE;
             this.xmitPending = true;
-            this._xmitLeft = DL_CHAR_TIME_MS;
+            this._xmitLeft = this.charTimeMs;
             this._cancelTransmitTimer();
             this._armTransmit();
         }
@@ -648,11 +724,17 @@
                 typeAhead: this.typeAhead.slice(),
                 receiverBusy: this.receiverBusy,
                 pasteCR: this.pasteCR,
+                baud: this.baud,
             };
         }
 
         restore(state) {
             if (!state) return;
+            // The line speed comes back BEFORE the timers are re-armed below, so
+            // a restored mid-character transmission is re-armed at the restored
+            // rate. A state written before the field existed keeps the rate the
+            // device was constructed with (config, 9600 by default).
+            if (typeof state.baud === "number") this.setBaud(state.baud);
             if (typeof state.rcsr === "number") this.rcsr = state.rcsr;
             if (typeof state.rbuf === "number") this.rbuf = state.rbuf;
             if (typeof state.xcsr === "number") this.xcsr = state.xcsr;
@@ -671,7 +753,7 @@
             this._cancelTransmitTimer();
             if (!(this.xcsr & DL_XCSR_DONE)) {
                 this.xmitPending = true;
-                this._xmitLeft = DL_CHAR_TIME_MS;
+                this._xmitLeft = this.charTimeMs;
                 this._armTransmit();
             } else {
                 this.xmitPending = false;
@@ -683,9 +765,9 @@
             if (this.receiverBusy && this.typeAhead.length > 0) {
                 this._cancelInputTimer();
                 this._timerFn = () => this._finishPump();
-                this._timerLeft = DL_INPUT_DELAY;
-                if (!this.emulationPaused) this._armInput(DL_INPUT_DELAY);
-                else this._timerDue = this._now() + DL_INPUT_DELAY;
+                this._timerLeft = this.inputDelayMs;
+                if (!this.emulationPaused) this._armInput(this.inputDelayMs);
+                else this._timerDue = this._now() + this.inputDelayMs;
             } else if (this.receiverBusy) {
                 this.receiverBusy = false;
                 this._cancelInputTimer();
@@ -705,7 +787,10 @@
         }
     }
 
-    const api = { ConsoleDL11 };
+    // One rate list shared by tests and the browser.
+    ConsoleDL11.BAUD_RATES = DL_BAUD_RATES;
+
+    const api = { ConsoleDL11, BAUD_RATES: DL_BAUD_RATES, dlCharTimeMs };
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     if (typeof window !== "undefined") {
         window.yapdpCore = window.yapdpCore || {};
