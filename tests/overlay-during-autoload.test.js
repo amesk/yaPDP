@@ -126,7 +126,7 @@ function testArrivedByDeepLink() {
 }
 
 function testYieldToOperator() {
-    const sb = loadQuickBoot("?boot=rk1");
+    const sb = loadQuickBoot("?boot=rk0");
     const Q = sb.QuickBoot;
 
     // A ?boot= launch starts the autoload by itself, so by the time the hint

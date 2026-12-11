@@ -434,7 +434,9 @@ function run() {
         vm.runInContext(fs.readFileSync(STEPENGINE_PATH, "utf8"), sandbox);
         vm.runInContext(fs.readFileSync(QUICKBOOT_PATH, "utf8"), sandbox);
 
-        // A real launch schedules the first step timer (the boot command).
+        // A real launch schedules the first step timer: rk0's first step is
+        // the kernel name ("unix") — the boot command is no longer typed, the
+        // ROM boots the disk from its preset cell.
         sandbox.QuickBoot.launch("rk0", true);
         assert.ok(pendingTimers.length >= 1,
             "launch should schedule the first step timer");
