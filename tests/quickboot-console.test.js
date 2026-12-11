@@ -200,6 +200,20 @@ function testLaunchWiring() {
   assert.ok(/scenario\.paperTape/.test(launch),
     "launch() must keep the paper tapes on the interactive loader:\n" + launch);
 
+  // The scenario's medium has to be in the drive BEFORE boot() presets the
+  // device: otherwise the ROM loads whatever the Storage page assigned there.
+  const mountAt = launch.indexOf("mountScenarioMedium(");
+  assert.ok(mountAt !== -1 && mountAt < bootAt,
+    "launch() must bind the scenario image before boot():\n" + launch);
+
+  // ...but only after asking, when the drive holds another image: the prompt
+  // is what keeps the operator in control of their Drive Assignments.
+  const conflictAt = launch.indexOf("assignmentConflict(");
+  assert.ok(conflictAt !== -1 && conflictAt < mountAt,
+    "launch() must check the drive assignment before mounting:\n" + launch);
+  assert.ok(/confirmSwap\s*\(/.test(launch),
+    "and ask the operator before replacing an assignment:\n" + launch);
+
   console.log("quickboot-console-wiring: OK (launch() prepares the console)");
 }
 
@@ -214,9 +228,22 @@ function testLaunchWiring() {
 // Driven the same way as tests/osboot.test.js: the real modules in a VM
 // sandbox, the machine's globals are recording stand-ins and the step timers
 // are captured instead of run, so nothing waits on a real clock.
-function launchSandbox(device) {
+function launchSandbox(device, options) {
   const scenario = OSBOOT.scenarioFor(device);
   assert.ok(scenario, "no scenario named " + device);
+  const opts = options || {};
+  // The drive table the scenario is expected to overwrite, a recording
+  // MountMap stand-in and the seams launch() calls on the window.
+  const bindings = new Map(Object.entries(opts.bindings || {}));
+  const saves = [];
+  const providers = [];
+  const forgotten = [];
+  let refreshes = 0;
+  const storage = {
+    getItem: function () { return null; },
+    setItem: function () {},
+    removeItem: function () {}
+  };
   const cfg = {
     consoleType: scenario.hardware.console,
     printer: scenario.hardware.printer === null ? true : scenario.hardware.printer,
@@ -231,10 +258,26 @@ function launchSandbox(device) {
   const timers = [];
   const sandbox = {
     console: console,
+    MountMap: {
+      get: function (key) { return bindings.get(String(key).toLowerCase()); },
+      set: function (key, url) { bindings.set(String(key).toLowerCase(), String(url)); },
+      list: function () {
+        const out = {};
+        bindings.forEach(function (url, key) { out[key] = url; });
+        return out;
+      },
+      save: function (s) { saves.push({ storage: s, table: this.list() }); }
+    },
     window: {
       ttyMode: "line",
       ttyReaderMode: "stop",
+      localStorage: storage,
       applyMachinePower: function () {},
+      __yapdpMountProvider: function (url) { providers.push(url); },
+      __yapdpForgetDriveMounts: function (drive) { forgotten.push(drive); },
+      yapdpExportList: {
+        refreshMountedList: function () { refreshes += 1; }
+      },
       // StepEngine.sendBytes() reaches the console through this hook.
       dlReceiveQueue: function (unit, bytes) {
         sent.push(Array.prototype.map.call(bytes, function (b) {
@@ -263,6 +306,12 @@ function launchSandbox(device) {
     sent: sent,
     boots: boots,
     timers: timers,
+    bindings: bindings,
+    saves: saves,
+    providers: providers,
+    forgotten: forgotten,
+    storage: storage,
+    refreshes: function () { return refreshes; },
     // Run the first `count` captured step timers (the drains a live page
     // would do); prompt polls are left where they are.
     runTimers: function (count) {
@@ -331,6 +380,125 @@ function testLaunchBootPath() {
   console.log("quickboot-boot-path: OK (preset boot for disks, '@' for paper tapes)");
 }
 
+// --- The drive assignment the wizard has to replace --------------------
+// Regression (Drive Assignments vs the wizard): rk0 assigned to another guest
+// used to be what a Unix V5 quick boot loaded — the ROM presets the DRIVE and
+// the controller resolves the drive's image through MountMap, so the
+// assignment won over the scenario. launch() must bind the scenario's own
+// image, and it must ASK first when that would replace an assignment.
+function loadAssignmentConflict() {
+  const src = fs.readFileSync(QB_SOURCE_PATH, "utf8");
+  const urlFn = extractBlock(src, "function scenarioImageUrl", "");
+  const fn = extractBlock(src, "function assignmentConflict", "");
+  const sandbox = {
+    MountMap: null,
+    OSBoot: OSBOOT,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(urlFn + "\n" + fn +
+    "\n; this.assignmentConflict = assignmentConflict;", sandbox);
+  return function (scenario, table) {
+    sandbox.MountMap = {
+      get: function (key) {
+        const k = String(key).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(table, k) ? table[k] : undefined;
+      }
+    };
+    return sandbox.assignmentConflict(scenario);
+  };
+}
+
+function testAssignmentConflict() {
+  const conflictOf = loadAssignmentConflict();
+
+  // Another image on the scenario's drive: that is exactly the bug's setup.
+  let c = conflictOf(OSBOOT.scenarioFor("rk0"), { rk0: "rafos.dsk" });
+  assert.ok(c, "an assignment on rk0 must be reported as a conflict");
+  assert.strictEqual(c.drive, "rk0", "the conflict names the drive");
+  assert.strictEqual(c.assigned, "rafos.dsk", "and the assigned image");
+  assert.strictEqual(c.url, "rk0.dsk", "and the scenario's own image");
+
+  // The scenario's own image (or no assignment at all) needs no prompt.
+  assert.strictEqual(conflictOf(OSBOOT.scenarioFor("rk0"), { rk0: "rk0.dsk" }),
+    null, "an assignment of the scenario's image is not a conflict");
+  assert.strictEqual(conflictOf(OSBOOT.scenarioFor("rk0"), {}),
+    null, "an unassigned drive is not a conflict");
+  assert.strictEqual(conflictOf(OSBOOT.scenarioFor("rk1"), { rk0: "rafos.dsk" }),
+    null, "another drive's assignment is not a conflict");
+
+  // A console variant targets the DRIVE of its underlying image.
+  c = conflictOf(OSBOOT.scenarioFor("rk1tty"), { rk1: "other.dsk" });
+  assert.ok(c, "rk1tty must check the drive it boots (bootDev)");
+  assert.strictEqual(c.drive, "rk1", "which is rk1, not the variant key");
+  assert.strictEqual(c.url, "rk1.dsk", "and its image is rk1.dsk");
+
+  // Paper tapes boot from the #ptr reader: no drive, nothing to ask.
+  assert.strictEqual(conflictOf(OSBOOT.scenarioFor("basic"), { rk0: "rafos.dsk" }),
+    null, "a paper tape must never ask about a drive assignment");
+
+  console.log("quickboot-swap-conflict: OK (the wizard detects a replaced drive)");
+}
+
+// With nobody to ask (no DOM, as in a headless caller) launch() proceeds and
+// the scenario's image wins; the prompt is a UI gate, not a data gate.
+function testScenarioMediumBinding() {
+  // A drive bound to ANOTHER guest is re-bound to the scenario's image.
+  {
+    const rec = launchSandbox("rk0", { bindings: { rk0: "rafos.dsk" } });
+    rec.quickboot.launch("rk0", true);
+    assert.strictEqual(rec.bindings.get("rk0"), "rk0.dsk",
+      "launch() must point rk0 at the scenario's image");
+    assert.strictEqual(rec.saves.length, 1,
+      "the binding must be persisted like a Drive Assignment");
+    assert.strictEqual(rec.saves[0].table.rk0, "rk0.dsk",
+      "and the persisted table must hold the scenario's image");
+    assert.strictEqual(rec.saves[0].storage, rec.storage,
+      "the table is saved on the page's localStorage");
+    assertList(rec.providers, ["rk0.dsk"],
+      "the scenario's image provider must be registered");
+    assertList(rec.forgotten, ["rk0"],
+      "the drive's cached control blocks must be dropped");
+    assert.ok(rec.refreshes() > 0,
+      "the Storage rows must be refreshed to show the new medium");
+    assert.strictEqual(rec.boots.length, 1, "and the machine reboots once");
+    assert.strictEqual(rec.boots[0].device, "rk0",
+      "the preset boot still names the drive");
+  }
+
+  // A console variant binds the DRIVE of the underlying image.
+  {
+    const rec = launchSandbox("rk1tty");
+    rec.quickboot.launch("rk1tty", true);
+    assert.strictEqual(rec.bindings.get("rk1"), "rk1.dsk",
+      "rk1tty must bind rk1 to its own rk1.dsk image");
+    assert.strictEqual(rec.boots[0].device, "rk1",
+      "while booting the underlying drive");
+  }
+
+  // A rollin tape keeps its .tap convention.
+  {
+    const rec = launchSandbox("tm0");
+    rec.quickboot.launch("tm0", true);
+    assert.strictEqual(rec.bindings.get("tm0"), "tm0.tap",
+      "a tape scenario must bind the .tap image");
+  }
+
+  // Paper tapes are selected through #ptr — the drive table is not touched.
+  {
+    const rec = launchSandbox("basic", { bindings: { rk0: "rafos.dsk" } });
+    rec.quickboot.launch("basic", true);
+    assert.strictEqual(rec.bindings.get("rk0"), "rafos.dsk",
+      "a paper-tape boot must leave the drive bindings alone");
+    assertList(rec.providers, [], "and must not register a disk provider");
+    assertList(rec.forgotten, [], "and must not drop any drive's mounts");
+    assert.strictEqual(rec.saves.length, 0, "and must not persist a table");
+  }
+
+  console.log("quickboot-medium-binding: OK (the scenario's image wins)");
+}
+
 testConsoleWorkingState();
 testLaunchWiring();
 testLaunchBootPath();
+testAssignmentConflict();
+testScenarioMediumBinding();
