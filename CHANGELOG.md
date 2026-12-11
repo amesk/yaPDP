@@ -186,6 +186,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/quickboot.js`, `pdp11.html`, `src/onboarding.js`, `docs/FEATURES.md`,
   `docs/manual/`, `tests/osboot.test.js`, `tests/e2e-quickboot-scenario.js`)
 
+- **A magic-wand boot starts the guest on the device it names.** Choosing a disk
+  or tape scenario boots that device through the ROM's own autoload, so the guest
+  comes up at once instead of after a typed boot command and the pause that
+  followed it; paper tapes and every later step of a scenario — waits, logins,
+  Ctrl-D — run as before.
+
 - **The Storage page is an Image Library over three Drive Assignments.** The
   Images tab opens with the library — upload, image selection, delete,
   changed-block statistics, download, reset image, reset all — and continues

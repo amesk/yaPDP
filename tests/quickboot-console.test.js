@@ -24,6 +24,16 @@ const assert = require("assert");
 
 const SOURCE_PATH = path.join(__dirname, "..", "src", "step-engine.js");
 const QB_SOURCE_PATH = path.join(__dirname, "..", "src", "quickboot.js");
+const OSBOOT_PATH = path.join(__dirname, "..", "src", "osboot.js");
+
+// The real scenario data, loaded once for the launch() boot-path test below:
+// profiles and steps are pure data, so no machine is needed to read them.
+const OSBOOT = (function () {
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(OSBOOT_PATH, "utf8"), sandbox);
+  return sandbox.OSBoot;
+})();
 
 // ------------------------------------------------------------------
 // Minimal brace-balancing extractor for a single top-level function.
@@ -183,8 +193,144 @@ function testLaunchWiring() {
   assert.ok(runAt !== -1 && prepareAt < runAt,
     "the console must be prepared before the boot steps are typed");
 
+  // ...and a disk guest boots through the Boot ROM's PRESET path: the ROM
+  // loads the medium itself, so there is no "@" prompt and no boot command.
+  assert.ok(/boot\s*\(\s*\{\s*device\s*:/.test(launch),
+    "launch() must boot a disk scenario with boot({device}):\n" + launch);
+  assert.ok(/scenario\.paperTape/.test(launch),
+    "launch() must keep the paper tapes on the interactive loader:\n" + launch);
+
   console.log("quickboot-console-wiring: OK (launch() prepares the console)");
+}
+
+// --- The boot path launch() takes -------------------------------------
+// A disk or rollin-tape guest is booted by the Boot ROM's preset path:
+// boot({device}) makes the ROM load that medium with no '@' prompt, so the
+// first input the wizard types belongs to the GUEST (the kernel name, a
+// login), never a "BOOT RK0" command handed to the interactive loader.
+// Paper tapes are the exception — the ROM cannot boot PR by itself — and keep
+// the interactive loader plus scenario.boot, exactly as before.
+//
+// Driven the same way as tests/osboot.test.js: the real modules in a VM
+// sandbox, the machine's globals are recording stand-ins and the step timers
+// are captured instead of run, so nothing waits on a real clock.
+function launchSandbox(device) {
+  const scenario = OSBOOT.scenarioFor(device);
+  assert.ok(scenario, "no scenario named " + device);
+  const cfg = {
+    consoleType: scenario.hardware.console,
+    printer: scenario.hardware.printer === null ? true : scenario.hardware.printer,
+    vt11: !!scenario.hardware.vt11,
+    userTerminals: scenario.hardware.userTerminals || 0,
+    userTerminalTypes: (scenario.hardware.userTerminalTypes || []).slice(),
+    // A fast teletype keeps the expected delay small and readable.
+    teletypeSpeed: "fast",
+  };
+  const sent = [];
+  const boots = [];
+  const timers = [];
+  const sandbox = {
+    console: console,
+    window: {
+      ttyMode: "line",
+      ttyReaderMode: "stop",
+      applyMachinePower: function () {},
+      // StepEngine.sendBytes() reaches the console through this hook.
+      dlReceiveQueue: function (unit, bytes) {
+        sent.push(Array.prototype.map.call(bytes, function (b) {
+          return String.fromCharCode(b);
+        }).join(""));
+      }
+    },
+    setTimeout: function (fn, ms) {
+      timers.push({ fn: fn, ms: ms });
+      return timers.length;
+    },
+    clearTimeout: function () {},
+    Date: Date,
+    // The machine already matches the scenario, so launch() never reloads.
+    Config: { get: function () { return cfg; }, set: function () {} },
+    LastBoot: { remember: function () {} },
+    boot: function (opts) { boots.push(opts || {}); },
+    switchPage: function () {}
+  };
+  vm.createContext(sandbox);
+  for (const file of [OSBOOT_PATH, SOURCE_PATH, QB_SOURCE_PATH]) {
+    vm.runInContext(fs.readFileSync(file, "utf8"), sandbox);
+  }
+  return {
+    quickboot: sandbox.QuickBoot,
+    sent: sent,
+    boots: boots,
+    timers: timers,
+    // Run the first `count` captured step timers (the drains a live page
+    // would do); prompt polls are left where they are.
+    runTimers: function (count) {
+      for (let n = 0; n < count && timers.length; n++) timers.shift().fn();
+    }
+  };
+}
+
+function testLaunchBootPath() {
+  // A disk guest that HAS follow-up steps: only those are typed.
+  {
+    const rec = launchSandbox("rk0");
+    rec.quickboot.launch("rk0", true);
+    assert.strictEqual(rec.boots.length, 1, "launch() must reboot the machine once");
+    assert.strictEqual(rec.boots[0].device, "rk0",
+      "a disk guest must boot through boot({device})");
+    assert.strictEqual(rec.boots[0].interactive, undefined,
+      "a disk guest must NOT force the interactive '@' loader");
+    rec.runTimers(1);
+    assertList(rec.sent, ["unix\r"],
+      "the first input typed for rk0 must be the kernel name, not a boot command");
+  }
+
+  // A disk guest with no follow-up steps: nothing is typed at all.
+  {
+    const rec = launchSandbox("rk1");
+    rec.quickboot.launch("rk1", true);
+    assert.strictEqual(rec.boots[0].device, "rk1", "rk1 boots through its preset");
+    rec.runTimers(2);
+    assertList(rec.sent, [],
+      "a scenario without steps must type nothing into the console");
+    assert.strictEqual(rec.timers.length, 0, "and schedule no step timer");
+  }
+
+  // A console variant boots its underlying DRIVE, not its own scenario key.
+  {
+    const rec = launchSandbox("rk1tty");
+    rec.quickboot.launch("rk1tty", true);
+    assert.strictEqual(rec.boots[0].device, "rk1",
+      "a console variant must preset the drive it boots (bootDev)");
+  }
+
+  // Paper tapes keep the interactive loader and the typed BOOT PR.
+  {
+    const rec = launchSandbox("basic");
+    rec.quickboot.launch("basic", true);
+    assert.strictEqual(rec.boots[0].interactive, true,
+      "a paper tape must still use the interactive '@' loader");
+    assert.strictEqual(rec.boots[0].device, undefined,
+      "and must not preset a ROM device");
+    rec.runTimers(1);
+    assertList(rec.sent, ["BOOT PR\r"],
+      "a paper tape must keep typing its boot command at '@'");
+  }
+
+  // Invariant: no disk/tape scenario may wait for the interactive loader —
+  // its steps start on the guest's own output now.
+  for (const s of OSBOOT.BOOT_SCENARIOS) {
+    if (s.paperTape) continue;
+    for (const step of s.steps || []) {
+      assert.ok(step.waitFor !== "@",
+        s.device + " must not wait for the interactive '@' prompt");
+    }
+  }
+
+  console.log("quickboot-boot-path: OK (preset boot for disks, '@' for paper tapes)");
 }
 
 testConsoleWorkingState();
 testLaunchWiring();
+testLaunchBootPath();

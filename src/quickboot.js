@@ -13,10 +13,12 @@
  *      load time, so a layout change needs a reload (same as CONFIG Apply).
  *      After the reload the wizard resumes the boot automatically.
  *   2. Switch to the operator console page (teletype or VT52 console).
- *   3. Reboot the machine (boot()) so the loader prints the @ prompt.
- *   4. Type `boot <dev>`, then each follow-up step (kernel name, Ctrl-D,
- *      login/password) with a delay that respects the configured teletype
- *      speed.
+ *   3. Reboot the machine onto the scenario's medium through the Boot ROM's
+ *      preset path — boot({device}) — so the ROM loads it with no '@' prompt.
+ *      Paper tapes are the exception: they still get the interactive '@'
+ *      loader and the `BOOT PR` command typed at it.
+ *   4. Type each follow-up step (kernel name, Ctrl-D, login/password) with a
+ *      delay that respects the configured teletype speed.
  *
  * Prompt-aware steps: a step with `waitFor` (e.g. "login:") is not sent on a
  * timer — the wizard watches the console output and types only once the
@@ -1397,17 +1399,29 @@ var QuickBoot = (function () {
             window.applyMachinePower(true, true);
         }
 
-        // Reboot the machine so the boot loader reaches the @ prompt. The
-        // wizard types the boot command itself, so it forces the interactive
-        // loader — the CONFIG 'last' preset must not fire here.
-        if (typeof boot === "function") boot({ interactive: true });
+        // Reboot the machine onto the scenario's medium. A disk or rollin-tape
+        // scenario takes the Boot ROM's PRESET path: boot({device}) writes the
+        // device name into the ROM's boot cell (src/pdp11.js), so the ROM loads
+        // that medium by itself — no '@' prompt, and no "BOOT ..." command to
+        // type. The device key goes through bootDev first for a console variant
+        // (rk1tty/rk1vt52 boot the rk1 image); `device` names a variant, not a
+        // drive, and boot() would ignore it.
+        //
+        // Paper tapes keep the interactive loader: the ROM cannot boot PR on
+        // its own here, so the wizard asks for '@' and types scenario.boot.
+        var steps = [];
+        if (scenario.paperTape) {
+            if (typeof boot === "function") boot({ interactive: true });
+            steps.push({ send: scenario.boot });
+        } else if (typeof boot === "function") {
+            boot({ device: scenario.bootDev || scenario.device });
+        }
 
         // Forget any old console output so waitFor cannot match stale text.
         StepEngine.clearOutput();
 
         var base = stepDelayMs(cfg && cfg.teletypeSpeed);
-        var steps = [{ send: scenario.boot }];
-        var seq = scenario.steps || []; // paper tapes have no follow-up steps
+        var seq = scenario.steps || []; // the scenario's follow-up inputs
         for (var i = 0; i < seq.length; i++) {
             steps.push(seq[i]);
         }
