@@ -201,7 +201,7 @@ const SHOTS_TTY = [
     // column (heading, tabs and the Apply bar — no sidebar, no empty
     // backdrop gutters). The Equipment form is the tallest, so the viewport
     // is raised for every tab and the crop keeps only what is needed.
-    { page: "config",       file: "config-equipment.png",    wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "equipment") },
+    { page: "config",       file: "config-equipment.png",    wait: 1500, height: 1560, clip: true, prep: (p) => selectConfigTab(p, "equipment") },
     { page: "config",       file: "config-visual.png",       wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "visual") },
     { page: "config",       file: "config-behaviour.png",    wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "behaviour") },
     { page: "config",       file: "config-development.png",  wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "development") },

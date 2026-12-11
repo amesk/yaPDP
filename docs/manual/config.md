@@ -12,6 +12,9 @@ into four tabs, with the **Apply** and **Restore defaults** actions in a bar bel
 - **Console terminal** — the [operator console](#console) (tty0): a Model 33 ASR teletype, a DECscope VT52 or a DEC VT100.
 - **15IE-00-013 charset** — KOI-7 N2 without shift codes for the Soviet 15IE-00-013 video console: a single register, 0x60-0x7E printing uppercase Cyrillic, 0x24 the currency sign ¤, 0x5E the logical NOT ¬ and 0x7F DEL, and no SO/SI travelling in either direction. Off by default (the historical SO/SI pair); the field dims unless the console is a 15IE-00-013.
 - **User terminals** — the two [user terminals (TTY 1 / TTY 2)](#user-terminals), each `None | VT52 | VT100` and each with its own sidebar page; the number of terminals is read off the two selects, and TT2 can only be filled once TT1 is.
+- **Console line speed** — the DL11 line rate of the console (tty0): 110, 150, 300, 600, 1200, 2400, 4800, 9600 (default) or 19200 baud; 9600 is what the bootable images expect. Independent of the teletype echo speed below — raising it makes the guest send and receive faster, not the paper print faster. Applies immediately, even while a character is on the line.
+- **TT1 line speed** — the DL11 line rate of the first user terminal, the same values with 9600 by default; the field is dimmed while that terminal is not installed. Applies immediately.
+- **TT2 line speed** — the DL11 line rate of the second user terminal, the same values with 9600 by default; the field is dimmed while that terminal is not installed. Applies immediately.
 - **Line printer (LP11)** — install the animated LP11 line printer on its own [Printer page](#printer).
 - **VT11 graphics display** — install the DEC VT11 vector-graphics terminal on its own [Display page](#vt11).
 - **Teletype print width** — 72 or 80 columns for the Model 33 ASR console (a teletype is at most an 80-column machine).
@@ -69,6 +72,9 @@ into four tabs, with the **Apply** and **Restore defaults** actions in a bar bel
 | 15IE-00-013 character set  | Equipment    | Off / On                                | Immediately                 |
 | User terminals (TTY 1)     | Equipment    | None / VT52 / VT100                     | On Apply (machine restarts) |
 | User terminals (TTY 2)     | Equipment    | None / VT52 / VT100                     | On Apply (machine restarts) |
+| Console line speed         | Equipment    | 110 / 150 / 300 / 600 / 1200 / 2400 / 4800 / 9600 / 19200 baud | Immediately |
+| TT1 line speed             | Equipment    | 110 / 150 / 300 / 600 / 1200 / 2400 / 4800 / 9600 / 19200 baud | Immediately |
+| TT2 line speed             | Equipment    | 110 / 150 / 300 / 600 / 1200 / 2400 / 4800 / 9600 / 19200 baud | Immediately |
 | Line printer (LP11)        | Equipment    | Off / On                                | On Apply (machine restarts) |
 | VT11 graphics display      | Equipment    | Off / On                                | On Apply (machine restarts) |
 | Teletype print width       | Equipment    | 72 / 80 columns                         | Immediately                 |
