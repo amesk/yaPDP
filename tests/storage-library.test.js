@@ -229,7 +229,7 @@ function makePage(opts) {
     const options = opts || {};
     const backends = options.backends || {};
     const storage = options.storage || makeStorage();
-    const calls = { boot: [], exportDiskImage: [], provider: [], imageError: [], page: [] };
+    const calls = { boot: [], exportDiskImage: [], provider: [], imageError: [], page: [], forget: [] };
     const els = {};
     const documentListeners = {};
 
@@ -287,6 +287,9 @@ function makePage(opts) {
         },
         reportImageLoadError: (url, reason) => { calls.imageError.push({ url, reason }); },
         __yapdpMountProvider: (url) => { calls.provider.push(url); },
+        // The invalidation seam browser-machine.js publishes: without it a
+        // drive keeps serving the medium cached by an earlier boot.
+        __yapdpForgetDriveMounts: (drive) => { calls.forget.push(String(drive)); },
         // Shipped inventory the row dropdowns merge (media/manifest.json stand-in
         // for this unit test): a pristine bundled disk never imported by hand.
         __yapdpShippedMedia: ["rk1.dsk"]
@@ -1064,6 +1067,58 @@ async function run() {
     assert.strictEqual(racePage.api.userImages["race.ptap"], true,
         "and the import finished only after its mount (the library owns it)");
     console.log("PASS 18: a re-import of the same file keeps the newest bytes");
+
+    // =====================================================================
+    // 19. A Drive Assignment invalidates the drive's cached mounts
+    // =====================================================================
+    // Reported bug: a drive ALREADY used in the session (the onboarding
+    // `boot rk0` resolved and cached media/rk0.dsk in the controller control
+    // block, src/devices/rk11.js _controlBlockFor) was assigned another image
+    // on the Storage page. applyAssignment updated only the MountMap table, so
+    // the typed `boot rk0` after a Reboot kept loading the cached default.
+    // A table change must call the SAME window.__yapdpForgetDriveMounts seam
+    // QuickBoot uses; dropping the block makes the next I/O re-resolve the url
+    // (tests/core.test.js pins that restore(null) semantics).
+    {
+        const swapPage = makePage({ backends: {}, storage: makeStorage() });
+        await settlePage(swapPage);
+        swapPage.importFiles([importFile("fafos.dsk", RK05)]);
+        await settlePage(swapPage);
+
+        // The drive was used before: the table still points at its default
+        // medium, and the controller holds a control block for that url.
+        swapPage.mountMap().set("rk0", "rk0.dsk");
+        await settlePage(swapPage);
+        swapPage.calls.forget.length = 0;
+
+        const swapRow = swapPage.pick(1, "fafos.dsk", "rk0");
+        assert.strictEqual(swapRow.toggle.textContent, "Mount",
+            "the row offers Mount for the new image");
+        fire(swapRow.toggle, "click");
+        await settlePage(swapPage);
+
+        assert.strictEqual(swapPage.mountMap().get("rk0"), "fafos.dsk",
+            "the new assignment replaces the drive binding in MountMap");
+        assert.deepStrictEqual(swapPage.calls.forget, ["rk0"],
+            "and the drive's cached mounts are dropped through " +
+            "window.__yapdpForgetDriveMounts, so the next I/O (typed " +
+            "'boot rk0' after REBOOT) resolves the NEW image");
+
+        // Detaching ("— device —") changes the table too: the drives that
+        // were bound to the url must be invalidated, although the binding is
+        // already gone when the invalidation runs.
+        swapPage.calls.forget.length = 0;
+        swapPage.pick(1, "fafos.dsk", "");
+        fire(swapPage.row(1).toggle, "click");
+        await settlePage(swapPage);
+
+        assert.strictEqual(swapPage.mountMap().get("rk0"), undefined,
+            "detaching through the row drops the binding");
+        assert.deepStrictEqual(swapPage.calls.forget, ["rk0"],
+            "and the released drive is invalidated as well (read before the " +
+            "binding was dropped)");
+        console.log("PASS 19: an assignment invalidates the drive's cached mounts");
+    }
 
     // =====================================================================
     // 13. The refactored markup: new IDs present, removed IDs gone
