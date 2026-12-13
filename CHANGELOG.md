@@ -430,6 +430,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`src/quickboot.js`, `src/browser-machine.js`, `tests/quickboot-console.test.js`,
   `tests/e2e-quickboot-drive-swap.js`)
 
+- **Assigning a different image to a drive the session already used boots that
+  image.** The controller kept the disk it had cached for the drive, so an
+  operator who assigned `fafos.dsk` to `rk0` after onboarding and typed
+  `boot rk0` still came up on the default `rk0.dsk` (Unix V5) instead of the
+  assigned image. An assignment now drops the live drive cache the way a
+  quick-boot swap does, so the boot reads the image the row names.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
+
 ### Removed
 
 - **The legacy emulation stack is gone; the core machine layer is the only one

@@ -1095,6 +1095,27 @@
         });
     }
 
+    // A disk controller caches the image url it resolved when its control
+    // block was created (src/devices/rk11.js _controlBlockFor) and never
+    // refreshes it, so a drive used earlier in the session keeps serving the
+    // previous medium after the MountMap table changes. browser-machine.js
+    // publishes the "drop the cached blocks, keep the device state" seam as
+    // window.__yapdpForgetDriveMounts — the SAME one QuickBoot calls after it
+    // binds a scenario's image. Reusing it keeps one invalidation rule.
+    function forgetDriveMounts(drive) {
+        if (typeof window === "undefined" ||
+            typeof window.__yapdpForgetDriveMounts !== "function") return;
+        try { window.__yapdpForgetDriveMounts(drive); } catch (err) { /* ignore */ }
+    }
+
+    // The drives the table currently binds to `url`, read BEFORE the table is
+    // changed: a detach drops the very binding that names them.
+    function drivesBoundTo(url) {
+        if (typeof MountMap === "undefined" || typeof MountMap.list !== "function") return [];
+        var table = MountMap.list() || {};
+        return Object.keys(table).filter(function (key) { return table[key] === url; });
+    }
+
     // Apply a row: mount the image when needed, then write the MountMap binding
     // (drive === "" detaches, exactly like the old Bind button did).
     function applyAssignment(n, override) {
@@ -1115,6 +1136,9 @@
         // provider streams it when the guest reads it, so a failed lazy mount
         // must not block the binding itself.
         return ensureMounted(url).then(function () {
+            // The drives whose cached control blocks this row makes stale: the
+            // target drive, or every drive the detached url was bound to.
+            var affected = (drive === "") ? drivesBoundTo(url) : [drive];
             if (drive === "") {
                 if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
             } else if (typeof MountMap.set === "function") {
@@ -1123,6 +1147,11 @@
             if (typeof MountMap.save === "function") {
                 MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
             }
+            // The table changed: drop the controllers' cached urls, or a drive
+            // used earlier in this session keeps serving the previous medium
+            // (the onboarding `boot rk0` loading the default Unix V5 disk after
+            // the operator assigned fafos.dsk to rk0).
+            affected.forEach(forgetDriveMounts);
             refreshMountedList();
             return true;
         });
