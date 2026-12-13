@@ -93,7 +93,12 @@ async function sendAndWait(r, line, marker, timeoutMs = 60000) {
 async function run() {
   // ---- Test 1: RT-11 boots to the monitor prompt --------------------
   const r = await bootRT11();
-  const { out, stats } = r;
+  // bootRT11() has already waited for the idle prompt, so read the LIVE
+  // console buffer. The `out` field is a snapshot taken when the readiness
+  // marker ("D 56=0") matched, which can end mid-line and would race the
+  // prompt — the source of a CI-only flake (Node 22 timing).
+  const out = r.getOut();
+  const { stats } = r;
 
   assert.ok(stats.bootPromptMs >= 0, "bootloader @ prompt reached");
   assert.ok(stats.readyMs >= 0, "guest prompt reached");
