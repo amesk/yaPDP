@@ -186,8 +186,9 @@ function run() {
         page.state.changed.push("rp1.dsk");
         page.state.blocks["rp1.dsk"] = 3;
         page.api.refreshExportList();
-        assert.deepStrictEqual(labels(page), ["rp1.dsk  (3 blocks changed)"],
-            "a guest write puts the image back in the list, with its count");
+        assert.deepStrictEqual(labels(page), ["rp1  (3 blocks changed)"],
+            "a guest write puts the image back in the list, with its count " +
+            "(the label drops the image extension)");
         assert.strictEqual(page.select.disabled, false, "the select is enabled");
 
         // "Reset all" clears saved AND pending writes → back to --none--.
@@ -203,7 +204,7 @@ function run() {
         page.state.mounted.push("mine.dsk");
         page.api.userImages["mine.dsk"] = true;
         page.api.refreshExportList();
-        assert.deepStrictEqual(labels(page), ["mine.dsk  (no changes)"],
+        assert.deepStrictEqual(labels(page), ["mine  (no changes)"],
             "an operator-mounted image is offered with 'no changes'");
         assert.strictEqual(page.select.disabled, false,
             "the select is enabled by the operator's own image");
@@ -215,7 +216,7 @@ function run() {
     {
         const page = makePage({ mounted: [], changed: ["rk0.dsk"], blocks: { "rk0.dsk": 2 } });
         page.api.refreshExportList();
-        assert.deepStrictEqual(labels(page), ["rk0.dsk  (not mounted, 2 blocks changed)"],
+        assert.deepStrictEqual(labels(page), ["rk0  (not mounted, 2 blocks changed)"],
             "an image that is not mounted says so and keeps its block count");
         console.log("PASS: export list — a detached image keeps its saved writes");
     }
@@ -229,20 +230,20 @@ function run() {
         const page = makePage({ mounted: ["rp1.dsk", "mine.dsk"], changed: [], blocks: {} });
         page.api.userImages["mine.dsk"] = true;
         page.api.refreshMountedList();
-        assert.deepStrictEqual(mountedLabels(page), ["mine.dsk", "rp1.dsk"],
-            "the Mounted list shows plain image names — no provenance-dependent " +
+        assert.deepStrictEqual(mountedLabels(page), ["mine", "rp1"],
+            "the Mounted list shows the bare image names — no provenance-dependent " +
             "suffix; Download availability lives on the button");
-        assert.deepStrictEqual(labels(page), ["mine.dsk  (no changes)"],
+        assert.deepStrictEqual(labels(page), ["mine  (no changes)"],
             "Export still omits the pristine bundled image and offers the operator's");
 
         // A guest write makes the bundled image exportable.
         page.state.changed.push("rp1.dsk");
         page.state.blocks["rp1.dsk"] = 1;
         page.api.refreshMountedList();
-        assert.deepStrictEqual(mountedLabels(page), ["mine.dsk", "rp1.dsk"],
+        assert.deepStrictEqual(mountedLabels(page), ["mine", "rp1"],
             "a write does not change the Mounted label either");
         assert.deepStrictEqual(labels(page),
-            ["mine.dsk  (no changes)", "rp1.dsk  (1 block changed)"],
+            ["mine  (no changes)", "rp1  (1 block changed)"],
             "and it appears in Export right away");
         console.log("PASS: mounted list shows plain names; Export rule still omits pristine media");
     }

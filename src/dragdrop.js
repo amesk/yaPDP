@@ -233,6 +233,61 @@
         return s.slice(0, limit - 1) + "\u2026";
     }
 
+    // The drive model a shipped medium reports and the slot prefix of the
+    // controller that reads it. PTR11 has no disk slot here: a paper tape is
+    // not a cartridge, so it never takes part in automatic assignment.
+    var FORMAT_DRIVE_PREFIX = {
+        "RK05": "rk",
+        "RL01/RL02": "rl",
+        "RP04/RP06": "rp",
+        "RA81": "ra",
+        "TM11": "tm"
+    };
+
+    // The order the "Shipped" menu reads in: guest-OS families, then "Other"
+    // for media whose metadata names no category of this list.
+    var MEDIA_CATEGORY_ORDER = ["UNIX", "RT-11", "RSX", "RSTS", "XXDP", "Paper tapes"];
+
+    // The bare file name of an image: no directory part and none of the
+    // suffixes a Storage list does not need ("/tmp/foo.dsk" -> "foo",
+    // "rk1.dsk.zst" -> "rk1").
+    function imageBaseName(url) {
+        var s = String(url == null ? "" : url);
+        s = s.split(/[\\/]/).pop() || "";
+        return s.replace(/(\.(zst|dsk|tap|ptap))+$/i, "");
+    }
+
+    // Display metadata of a medium THIS build ships (media/manifest.json,
+    // "media-metadata"). An operator's own file that merely reuses a shipped
+    // name is not that medium, so it gets none.
+    function imageMetadata(url) {
+        var key = canonicalName(url);
+        if (!key || !shippedMetadata[key]) return null;
+        if (shippedImages.indexOf(key) === -1) return null;
+        if (userImages[key] || userImages[url]) return null;
+        return shippedMetadata[key];
+    }
+
+    // What the Storage lists call an image. A shipped medium with metadata
+    // reads as what it IS — "Unix V5 · RK05" tells the operator which guest
+    // system the cartridge carries, which the file name does not. Everything
+    // else (an import, shipped media without metadata) reads as its bare file
+    // name.
+    function mediaDisplayName(url, meta) {
+        if (meta) {
+            var desc = meta.description ? String(meta.description) : "";
+            var format = meta.format ? String(meta.format) : "";
+            if (desc && format) return desc + " \u00b7 " + format;
+            if (desc) return desc;
+            if (format) return format;
+        }
+        return imageBaseName(url);
+    }
+
+    function imageDisplayName(url) {
+        return mediaDisplayName(url, imageMetadata(url));
+    }
+
     // "rp1.dsk  →  RP1" when the image is bound to a drive, url alone otherwise.
     // An image whose saved changes came from a SHARED STATE says so: those
     // blocks are somebody else's work, not this operator's, and the Reset
@@ -242,7 +297,8 @@
     // markers stay whole, because they are what the line means. The lists pass
     // it and keep the untruncated label in the option's title.
     function imageLabel(url, bindings, maxName) {
-        var base = maxName ? shortImageName(url, maxName) : url;
+        var base = imageDisplayName(url);
+        if (maxName) base = shortImageName(base, maxName);
         var drives = bindings[url];
         if (drives && drives.length) {
             // `base`, not `url`: the binding must not bring the long name back.
@@ -679,6 +735,12 @@
     // the operator has (imported / loaded / written); these appear only in the
     // row's own "Shipped" optgroup and are streamed on the first read.
     var shippedImages = [];
+    // Display metadata of those media, from the same manifest
+    // ("media-metadata"): format (drive model), category (guest-OS family) and
+    // an optional human description. Keys are the logical image names without
+    // the .zst container suffix — the same names as shippedImages. It drives
+    // both the menu label and the automatic drive of a chosen medium.
+    var shippedMetadata = {};
 
     function assignRow(n) {
         return {
@@ -692,6 +754,29 @@
             anyway: document.getElementById(n === 1 ? "assign-anyway-btn" : "assign-anyway-btn-" + n),
             warning: document.getElementById(n === 1 ? "assign-warning" : "assign-warning-" + n)
         };
+    }
+
+    // Shipped media grouped for the menu: one group per guest-OS family, in
+    // MEDIA_CATEGORY_ORDER, and "Other" last for media whose metadata names no
+    // (or an unknown) category. Returns [{ label, urls }], empty groups
+    // dropped; the input order is kept inside a group.
+    function groupShippedByCategory(list, metadata) {
+        var meta = metadata || {};
+        var buckets = {};
+        MEDIA_CATEGORY_ORDER.forEach(function (name) { buckets[name] = []; });
+        var other = [];
+        (list || []).forEach(function (url) {
+            var record = meta[canonicalName(url)] || {};
+            var category = record.category ? String(record.category) : "";
+            if (category && buckets[category]) buckets[category].push(url);
+            else other.push(url);
+        });
+        var out = [];
+        MEDIA_CATEGORY_ORDER.forEach(function (name) {
+            if (buckets[name].length) out.push({ label: name, urls: buckets[name] });
+        });
+        if (other.length) out.push({ label: "Other", urls: other });
+        return out;
     }
 
     function fillAssignRowImages(row, urls, bindings) {
@@ -718,24 +803,29 @@
             if (group) group.appendChild(opt); else row.image.appendChild(opt);
         }
 
-        // What the operator already has (imported / loaded / written).
+        // What the operator already has (imported, loaded, written or locally
+        // changed) — the label covers both imported and dirty images.
         if (urls.length) {
-            var libGroup = makeGroup("Library");
+            var libGroup = makeGroup("Imported/Changed");
             urls.forEach(function (url) { emit(url, libGroup); });
             if (libGroup) row.image.appendChild(libGroup);
         }
         // Pristine media this build ships (bundled rk1.dsk etc.), so a disk can
         // be assigned before it was ever booted; the provider streams it on the
-        // first read. Images already in the Library are not duplicated here.
+        // first read. Images already listed above are not duplicated here.
         var present = {};
         urls.forEach(function (u) { present[u] = true; });
         var shipped = shippedImages.filter(function (u) {
             return !present[u] && !isPtap(u);
         });
         if (shipped.length) {
-            var shipGroup = makeGroup("Shipped");
-            shipped.forEach(function (url) { emit(url, shipGroup); });
-            if (shipGroup) row.image.appendChild(shipGroup);
+            // Grouped by guest-OS family (UNIX, RT-11, RSX, RSTS, XXDP,
+            // Paper tapes, then Other) instead of one flat "Shipped" group.
+            groupShippedByCategory(shipped, shippedMetadata).forEach(function (group) {
+                var optgroup = makeGroup(group.label);
+                group.urls.forEach(function (url) { emit(url, optgroup); });
+                if (optgroup) row.image.appendChild(optgroup);
+            });
         }
         var all = urls.concat(shipped);
         row.image.value = (prev && all.indexOf(prev) !== -1) ? prev : "";
@@ -780,7 +870,84 @@
             row.device.value = drive;
         });
 
+        // A shipped medium with a known format claims its free drive here, so a
+        // rebuilt list never leaves a chosen medium without a device.
+        autoAssignChosen();
+
         updateAssignStates();
+    }
+
+    // Controller prefix of a drive model ("RK05" -> "rk"), or "" when the model
+    // has no disk slot in this build (PTR11 is the paper-tape reader, and an
+    // unknown model is not a promise the page can keep).
+    function drivePrefixForFormat(format) {
+        var key = String(format == null ? "" : format).trim();
+        return FORMAT_DRIVE_PREFIX[key] || "";
+    }
+
+    // The drive an image claims automatically: the drive it is NAMED after
+    // (rk1.dsk is the RK1 medium) while that one is free — one medium, one
+    // drive, so a foreign-home assignment stays a deliberate "Assign anyway"
+    // decision — otherwise the lowest free drive of the medium's controller
+    // family. `used` maps occupied drives to true, `known` is the page's drive
+    // list. Returns "" when nothing can be picked safely.
+    function pickAutoDrive(url, meta, used, known) {
+        var prefix = drivePrefixForFormat(meta && meta.format);
+        if (!prefix) return "";
+        var taken = used || {};
+        var drives = known || {};
+        var home = conventionDrive(url, drives);
+        if (home) {
+            if (taken[home] || home.indexOf(prefix) !== 0) return "";
+            return home;
+        }
+        var best = "";
+        var bestUnit = Infinity;
+        Object.keys(drives).forEach(function (drive) {
+            if (drive.indexOf(prefix) !== 0) return;
+            var unit = parseInt(drive.slice(prefix.length), 10);
+            if (!isFinite(unit) || taken[drive]) return;
+            if (unit < bestUnit) { bestUnit = unit; best = drive; }
+        });
+        return best;
+    }
+
+    // Give a chosen shipped medium its drive: a row with an image and no device
+    // takes the free drive the format maps to, so "Unix V5 · RK05" does not
+    // leave the operator with a half-filled row. Free means: named by no other
+    // row, not bound in MountMap and not already carrying an image. An import
+    // (or a medium without a known format) is never auto-assigned.
+    function autoAssignChosen() {
+        if (typeof document === "undefined") return;
+        var rows = [];
+        for (var n = 1; n <= ASSIGN_SLOTS; n++) rows.push(assignRow(n));
+        var used = {};
+        var assigned = {};
+        var map = (typeof MountMap !== "undefined" && typeof MountMap.list === "function")
+            ? MountMap.list() : {};
+        Object.keys(map).forEach(function (drive) {
+            if (!map[drive]) return;
+            used[drive] = true;
+            assigned[map[drive]] = true;
+        });
+        rows.forEach(function (row) {
+            var drive = (row.device && row.device.value) ? row.device.value : "";
+            var url = (row.image && row.image.value) ? row.image.value : "";
+            if (drive) used[drive] = true;
+            if (drive && url) assigned[url] = true;
+        });
+        var known = knownAssignDrives();
+        rows.forEach(function (row) {
+            if (!row.image || !row.device) return;
+            var url = row.image.value || "";
+            if (!url || row.device.value) return;
+            if (assigned[url]) return;
+            var drive = pickAutoDrive(url, imageMetadata(url), used, known);
+            if (!drive) return;
+            row.device.value = drive;
+            used[drive] = true;
+            assigned[url] = true;
+        });
     }
 
     // Enable/disable Mount, Unmount, Boot and "Assign anyway" from the rows'
@@ -1629,26 +1796,42 @@
         // QuickBoot) so the row dropdowns gain their separate "Shipped" group.
         // Until it resolves the rows simply show the Library group.
         (function loadShippedMedia() {
-            function apply(list) {
+            function apply(list, metadata) {
                 if (!Array.isArray(list)) return;
                 shippedImages = list.filter(function (u) { return !isPtap(u); }).sort();
+                // The display metadata travels with the inventory: the label and
+                // the automatic drive of a shipped medium come from here.
+                shippedMetadata = (metadata && typeof metadata === "object")
+                    ? metadata : {};
                 refreshMountedList();
             }
             if (typeof window === "undefined") return;
             if (Array.isArray(window.__yapdpShippedMedia)) {
-                apply(window.__yapdpShippedMedia);
+                apply(window.__yapdpShippedMedia, window.__yapdpShippedMetadata);
                 return;
             }
             if (window.QuickBoot && typeof window.QuickBoot.manifest === "function") {
-                Promise.resolve(window.QuickBoot.manifest()).then(function (m) {
-                    apply(m && m.media);
+                // manifest() resolves to the image-url list, mediaManifest() to
+                // the document that also carries the per-image metadata. Fall
+                // back to the list alone (labels then read as bare file names).
+                var doc = (typeof window.QuickBoot.mediaManifest === "function")
+                    ? window.QuickBoot.mediaManifest()
+                    : Promise.resolve(window.QuickBoot.manifest());
+                Promise.resolve(doc).then(function (m) {
+                    if (Array.isArray(m)) apply(m, null);
+                    else apply(m && m.media, m && m["media-metadata"]);
                 }).catch(function () { /* no manifest: no Shipped group */ });
             }
         })();
         for (var slot = 1; slot <= ASSIGN_SLOTS; slot++) {
             (function (n) {
                 var row = assignRow(n);
-                if (row.image) row.image.addEventListener("change", updateAssignStates);
+                if (row.image) row.image.addEventListener("change", function () {
+                    // A shipped medium claims its free drive right away, so the
+                    // operator's next step is Mount, not hunting for a device.
+                    autoAssignChosen();
+                    updateAssignStates();
+                });
                 if (row.device) row.device.addEventListener("change", updateAssignStates);
                 if (row.toggle) {
                     row.toggle.addEventListener("click", function () {
@@ -1791,6 +1974,16 @@
             // Label policy of the Storage lists: the name is shortened to a
             // fixed budget so the page geometry cannot follow the data.
             shortImageName: shortImageName,
+            // Label / grouping / automatic-drive policy of the Drive
+            // Assignments menu, published for the unit tests:
+            //   mediaDisplayName       — "Unix V5 · RK05" or the bare file name
+            //   groupShippedByCategory — the optgroup order (pure)
+            //   drivePrefixForFormat / pickAutoDrive — format → free drive
+            mediaDisplayName: mediaDisplayName,
+            imageDisplayName: imageDisplayName,
+            groupShippedByCategory: groupShippedByCategory,
+            drivePrefixForFormat: drivePrefixForFormat,
+            pickAutoDrive: pickAutoDrive,
             refreshExportList: refreshExportList,
             // Rebuild the "Mounted images" select. Snapshots calls this after a
             // restore: the images it mounts arrive after init() already filled

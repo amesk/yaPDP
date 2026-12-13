@@ -17,6 +17,7 @@ const MediaZst = require("./media-zst.js");
 const ROOT = path.resolve(__dirname, "..");
 const MEDIA = path.join(ROOT, "media");
 const OUT = path.join(MEDIA, "manifest.json");
+const METADATA = path.join(MEDIA, "media-metadata.json");
 
 const EXCLUDE = new Set(["bootcode.ptap", "bootcode.ptap.zst"]);
 const IMAGE_RE = /^(.+)\.(dsk|tap|ptap)(\.zst)?$/;
@@ -59,6 +60,17 @@ function imageDigest(mediaDir, image) {
     return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
+// Optional per-image display metadata (format model, category, description).
+// A missing file is not an error: the manifest simply omits the key.
+function readMetadata(mediaDir) {
+    const file = path.join(mediaDir, "media-metadata.json");
+    if (!fs.existsSync(file)) return null;
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const entries = parsed && parsed["media-metadata"];
+    if (!entries || typeof entries !== "object") return null;
+    return entries;
+}
+
 function cloneRegistry(registry) {
     const copy = {};
     for (const [logicalName, entry] of Object.entries(registry || {})) {
@@ -80,7 +92,8 @@ function cloneRegistry(registry) {
     return copy;
 }
 
-function buildManifest(mediaDir = MEDIA, previousManifest = null) {
+function buildManifest(mediaDir = MEDIA, previousManifest = null, metadata) {
+    if (metadata === undefined) metadata = readMetadata(mediaDir);
     const images = fs.readdirSync(mediaDir)
         .sort()
         .map(parseImageFile)
@@ -150,14 +163,25 @@ function buildManifest(mediaDir = MEDIA, previousManifest = null) {
         sortedRegistry[logicalName] = { versions: sortedVersions };
     }
 
-    return { media, "media-versioned": sortedRegistry };
+    const manifest = { media, "media-versioned": sortedRegistry };
+    if (metadata && typeof metadata === "object" && Object.keys(metadata).length) {
+        const available = new Set(media);
+        const filtered = {};
+        for (const [logicalName, entry] of Object.entries(metadata)) {
+            if (!available.has(logicalName) || !entry || typeof entry !== "object") continue;
+            filtered[logicalName] = { ...entry };
+        }
+        manifest["media-metadata"] = filtered;
+    }
+    return manifest;
 }
 
 function main() {
     const previousManifest = fs.existsSync(OUT)
         ? JSON.parse(fs.readFileSync(OUT, "utf8"))
         : null;
-    const manifest = buildManifest(MEDIA, previousManifest);
+    const metadata = readMetadata(MEDIA);
+    const manifest = buildManifest(MEDIA, previousManifest, metadata);
     fs.writeFileSync(OUT, JSON.stringify(manifest, null, 2) + "\n");
     console.log(
         `media/manifest.json: ${manifest.media.length} logical images -> ${OUT}`
@@ -175,4 +199,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { parseImageFile, imageDigest, buildManifest };
+module.exports = { parseImageFile, imageDigest, readMetadata, buildManifest };

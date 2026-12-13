@@ -252,5 +252,131 @@
         }
       }
     }
+  },
+  "media-metadata": {
+    "rk0.dsk": {
+      "format": "RK05",
+      "category": "UNIX",
+      "description": "Unix V5"
+    },
+    "rk1.dsk": {
+      "format": "RK05",
+      "category": "RT-11",
+      "description": "RT-11 v4.0"
+    },
+    "rk2.dsk": {
+      "format": "RK05",
+      "category": "RSTS",
+      "description": "RSTS V06C-03"
+    },
+    "rk3.dsk": {
+      "format": "RK05",
+      "category": "XXDP",
+      "description": "XXDP (diagnostics)"
+    },
+    "rk4.dsk": {
+      "format": "RK05",
+      "category": "RT-11",
+      "description": "RT-11 3B Distribution"
+    },
+    "rk5.dsk": {
+      "format": "RK05",
+      "category": "RT-11"
+    },
+    "rl0.dsk": {
+      "format": "RL01/RL02",
+      "category": "UNIX",
+      "description": "BSD 2.9"
+    },
+    "rl1.dsk": {
+      "format": "RL01/RL02",
+      "category": "RSX",
+      "description": "RSX-11M v3.2"
+    },
+    "rl2.dsk": {
+      "format": "RL01/RL02",
+      "category": "RSTS",
+      "description": "RSTS/E v7.0"
+    },
+    "rl3.dsk": {
+      "format": "RL01/RL02",
+      "category": "XXDP",
+      "description": "XXDP (extended)"
+    },
+    "rp0.dsk": {
+      "format": "RP04/RP06",
+      "category": "UNIX",
+      "description": "ULTRIX-11 V3.1"
+    },
+    "rp1.dsk": {
+      "format": "RP04/RP06",
+      "category": "UNIX",
+      "description": "BSD 2.11"
+    },
+    "rp2.dsk": {
+      "format": "RP04/RP06",
+      "category": "RSTS",
+      "description": "RSTS/E v9.6"
+    },
+    "rp3.dsk": {
+      "format": "RP04/RP06",
+      "category": "RSX",
+      "description": "RSX-11M v4.6"
+    },
+    "rp4.dsk": {
+      "format": "RP04/RP06",
+      "category": "RSTS",
+      "description": "RSTS/E v10.1"
+    },
+    "ra0.dsk": {
+      "format": "RA81",
+      "category": "UNIX",
+      "description": "ULTRIX-11 V3.1"
+    },
+    "ra1.dsk": {
+      "format": "RA81",
+      "category": "UNIX",
+      "description": "BSD 2.11"
+    },
+    "ra2.dsk": {
+      "format": "RA81",
+      "category": "RSTS",
+      "description": "RSTS/E V10.0-L"
+    },
+    "tm0.tap": {
+      "format": "TM11",
+      "category": "RSTS",
+      "description": "RSTS 4B-17"
+    },
+    "tm1.tap": {
+      "format": "TM11",
+      "category": "RSTS",
+      "description": "RSTS/E V06C"
+    },
+    "tm2.tap": {
+      "format": "TM11",
+      "category": "RSTS",
+      "description": "RSTS/E V7.0"
+    },
+    "DEC-11-AJPB-PB.ptap": {
+      "format": "PTR11",
+      "category": "Paper tapes",
+      "description": "BASIC-11 V007A"
+    },
+    "DEC-11-O2PA-PB.ptap": {
+      "format": "PTR11",
+      "category": "Paper tapes",
+      "description": "ODT-11X-V004A"
+    },
+    "ED-11-V004B-8K.ptap": {
+      "format": "PTR11",
+      "category": "Paper tapes",
+      "description": "ED-11 V004B"
+    },
+    "lander.ptap": {
+      "format": "PTR11",
+      "category": "Paper tapes",
+      "description": "Lunar Lander"
+    }
   }
 }

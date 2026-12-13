@@ -149,7 +149,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/config.test.js`, `docs/STATE-FORMAT.md`, `docs/manual/user-terminals.md`,
   `docs/FEATURES.md`)
 
+- **The storage picker knows what each shipped image is.** A new registry,
+  `media/media-metadata.json`, describes every one of the 25 shipped images by
+  drive format (`RK05`, `RL01/RL02`, `RP04/RP06`, `RA81`, `TM11`, `PTR11`),
+  category (`UNIX`, `RT-11`, `RSX`, `RSTS`, `XXDP`, `Paper tapes`) and a
+  human-readable description, and `tools/gen-media-manifest.js` carries it into
+  `media/manifest.json` under `media-metadata` and into the desktop manifests.
+  Drive Assignment labels a shipped image "description · format" and groups the
+  list by category (UNIX, RT-11, RSX, RSTS, XXDP, Paper tapes, then Other),
+  while an imported file or an image without a record shows its bare name. An
+  image whose format is known and whose drive is not yet chosen takes the first
+  free drive of that type by itself. The page reads the inventory and its
+  metadata from the manifest document (`QuickBoot.mediaManifest()`).
+  (`media/media-metadata.json`, `tools/gen-media-manifest.js`,
+  `tools/desktop-manifests.js`, `media/manifest.json`, `src/dragdrop.js`,
+  `src/quickboot.js`, `tests/media-manifest.test.js`,
+  `tests/desktop-manifests.test.js`, `tests/storage-media-assign.test.js`)
+
 ### Changed
+
+- **The storage image menu names its first group "Imported/Changed".** The Drive
+  Assignment rows used to put the operator's own media under "Library", although
+  the group holds both imported files and images changed locally; the label now
+  says so. Shipped media keep their guest-OS groups.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
 - **The DL11 transmitter has a holding register.** A character written while the
   previous one is still on the line replaces the waiting character instead of

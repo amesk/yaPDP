@@ -443,8 +443,8 @@ async function run() {
 
     page.selectLibrary("mine.dsk");
     const info = String(page.el("image-info").textContent);
-    assert.ok(info.indexOf("mine.dsk") === 0,
-        "the library selection shows the image filename: " + info);
+    assert.ok(info.indexOf("mine") === 0,
+        "the library selection shows the image name (extension dropped): " + info);
     assert.ok(/imported/.test(info),
         "and its provenance (an image that can be deleted says 'imported'): " + info);
     assert.ok(/0 changed blocks/.test(info),
@@ -472,6 +472,14 @@ async function run() {
             "row " + n + " offers the emulated devices (rows 2/3 are cloned " +
             "from row 1 — one source of truth)");
     }
+    // The operator's own images sit in one group above the shipped ones; the
+    // label covers imported files AND locally changed (dirty) images.
+    const ownGroup = page.el("assign-image-1").children
+        .filter((c) => c.tagName === "optgroup")
+        .map((c) => c.label);
+    assert.strictEqual(ownGroup[0], "Imported/Changed",
+        "the library images are grouped as Imported/Changed: " +
+        JSON.stringify(ownGroup));
 
     page.pick(2, "rk5.dsk", "rk5");
     page.pick(3, "mine.dsk", "rk1");
@@ -563,7 +571,7 @@ async function run() {
     assert.strictEqual(page.loader().has("mine.dsk"), true,
         "Mounting an imported image pulls its stored bytes into DataLoader " +
         "(ensureMounted), although the import itself did not");
-    assert.ok(page.libraryLabels().some((l) => l.indexOf("mine.dsk") === 0 &&
+    assert.ok(page.libraryLabels().some((l) => l.indexOf("mine") === 0 &&
         l.indexOf("\u2192  RK4") !== -1),
         "the library label shows the drive binding: " + JSON.stringify(page.libraryLabels()));
     assert.strictEqual(page.row(1).image.disabled, true,
@@ -686,7 +694,7 @@ async function run() {
     // The drive marker stays in the export label too (imageLabel), so the row
     // says both WHAT it is bound to and WHY it can be saved.
     assert.strictEqual(exportOpts[0].textContent,
-        "rk5.dsk  \u2192  RK5  (3 blocks changed)",
+        "rk5  \u2192  RK5  (3 blocks changed)",
         "the export label counts the same union (pending + persisted)");
 
     page.selectLibrary("rk5.dsk");
@@ -841,7 +849,7 @@ async function run() {
     assert.strictEqual(reloaded.loader().has("rk5.dsk"), true,
         "init() re-mounts the persisted catalog (docs/manual/storage.md: an " +
         "image is back in the machine on the next launch)");
-    assert.ok(reloaded.libraryLabels().some((l) => l.indexOf("rk5.dsk") === 0 &&
+    assert.ok(reloaded.libraryLabels().some((l) => l.indexOf("rk5") === 0 &&
         l.indexOf("\u2192  RK5") !== -1),
         "the drive binding persisted with MountMap and is shown again: " +
         JSON.stringify(reloaded.libraryLabels()));
@@ -868,7 +876,7 @@ async function run() {
 
     assert.ok(restored.libraryUrls().indexOf("mine.dsk") !== -1,
         "the image a state mounted is listed on Storage");
-    assert.ok(restored.libraryLabels().some((l) => l.indexOf("mine.dsk") === 0 &&
+    assert.ok(restored.libraryLabels().some((l) => l.indexOf("mine") === 0 &&
         l.indexOf("\u2192  RP1") !== -1),
         "with the binding the state carried: " + JSON.stringify(restored.libraryLabels()));
     assert.strictEqual(restored.row(1).image.value, "mine.dsk",

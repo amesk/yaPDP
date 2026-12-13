@@ -195,6 +195,10 @@ async function run() {
     // ---- 2. mounted list: shortened text, full title, full caption ------
     {
         const long = longName(150);
+        // The label drops the image extension, so the budget applies to the
+        // bare file name: the option still keeps the extension-bearing url as
+        // its VALUE.
+        const base = long.slice(0, -4);
         const mounted = [long];
         const page = makePage(mounted);
         await settle();
@@ -204,18 +208,18 @@ async function run() {
         assert.strictEqual(opt.value, long,
             "the option VALUE stays the full url: shortening is display only, " +
             "so mounting, binding and export keep working on the real image");
-        assert.strictEqual(opt.textContent, page.api.shortImageName(long),
-            "the visible label is just the shortened name");
-        assert.strictEqual(opt.title, long,
+        assert.strictEqual(opt.textContent, page.api.shortImageName(base),
+            "the visible label is just the shortened name (without the extension)");
+        assert.strictEqual(opt.title, base,
             "the untruncated name lives in the option title (open-list tooltip)");
 
-        assert.strictEqual(page.info.textContent.indexOf(long), 0,
+        assert.strictEqual(page.info.textContent.indexOf(base), 0,
             "the info line under the list heads with the full name of the " +
             "selected image — the select itself only shows a shortened name");
         assert.strictEqual(page.info.hidden, false,
             "the info line is visible while an image is selected");
 
-        assert.strictEqual(page.select.title, long,
+        assert.strictEqual(page.select.title, base,
             "the CLOSED select carries the full name of its selection in its " +
             "own tooltip — no need to open the list to read a shortened name");
 
@@ -226,16 +230,17 @@ async function run() {
     // ---- 3. markers survive the shortening -----------------------------
     {
         const long = longName(150);
+        const base = long.slice(0, -4);
         const page = makePage([long], { rp1: long });
         await settle();
         openStorage(page);
 
         const opt = page.options[0];
-        const expected = page.api.shortImageName(long) + "  " + ARROW + "  RP1";
+        const expected = page.api.shortImageName(base) + "  " + ARROW + "  RP1";
         assert.strictEqual(opt.textContent, expected,
             "the drive binding marker is appended AFTER the shortened name — " +
             "shortening must never swallow it");
-        assert.strictEqual(opt.title, long + "  " + ARROW + "  RP1",
+        assert.strictEqual(opt.title, base + "  " + ARROW + "  RP1",
             "and the title carries the same binding around the full name");
         assert.strictEqual(page.select.title, opt.title,
             "the select tooltip repeats that full label");
@@ -244,6 +249,7 @@ async function run() {
     // ---- 4. Export image obeys the SAME budget --------------------------
     {
         const long = longName(150);
+        const base = long.slice(0, -4);
         const page = makePage([long]);
         await settle();
         page.api.userImages[long] = true;   // as if the operator had dropped it
@@ -254,12 +260,12 @@ async function run() {
         assert.strictEqual(opt.value, long,
             "the export option value is the full url as well");
         assert.strictEqual(opt.textContent,
-            page.api.shortImageName(long) + "  (no changes)",
+            page.api.shortImageName(base) + "  (no changes)",
             "Export image shortens its name by the same rule as Mounted images — " +
             "otherwise a long name laid the row out at its own width");
-        assert.strictEqual(opt.title, long + "  (no changes)",
+        assert.strictEqual(opt.title, base + "  (no changes)",
             "the export option keeps the full label in its title");
-        assert.strictEqual(page.exportSelect.title, long + "  (no changes)",
+        assert.strictEqual(page.exportSelect.title, base + "  (no changes)",
             "and the closed export select shows it as a tooltip");
         assert.ok(String(opt.textContent).length < 60,
             "the export label stays inside the same budget");
@@ -318,6 +324,7 @@ async function run() {
     // ---- 8. the Drive Assignment rows obey the same rules ---------------
     {
         const long = longName(150);
+        const base = long.slice(0, -4);
         const page = makePage([long]);
         await settle();
         openStorage(page);
@@ -330,7 +337,7 @@ async function run() {
                 "every assignment list)");
             assert.strictEqual(opt.value, long,
                 "row " + n + " keeps the full url as the option value");
-            assert.strictEqual(opt.textContent, page.api.shortImageName(long),
+            assert.strictEqual(opt.textContent, page.api.shortImageName(base),
                 "row " + n + " shortens the name by the same budget as the " +
                 "other Storage lists");
             assert.ok(String(opt.textContent).length <= 32,

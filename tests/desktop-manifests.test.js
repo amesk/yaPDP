@@ -143,8 +143,36 @@ defineTest("filterMediaManifest: only shippable images, registry in step",
         assert.deepStrictEqual(fullFiltered.media, manifest.media,
             "the full variant ships every image, so its media list is the manifest's");
     });
-
-// --- State policy --------------------------------------------------------
+    
+    defineTest("filterMediaManifest: media-metadata follows the advertised images",
+        function () {
+            const manifest = readJson(MEDIA_MANIFEST);
+            assert.ok(manifest["media-metadata"] &&
+                Object.keys(manifest["media-metadata"]).length,
+                "the committed manifest must carry media-metadata — run: npm run manifest");
+    
+            const shipped = DM.shippedNames(readJson(CONFIGS.minimal));
+            const filtered = DM.filterMediaManifest(manifest, shipped);
+            assert.ok(filtered["media-metadata"],
+                "the filtered manifest must keep media-metadata");
+            for (const name of Object.keys(filtered["media-metadata"])) {
+                assert.ok(filtered.media.indexOf(name) !== -1,
+                    name + " is not advertised by minimal and must not keep metadata");
+            }
+            assert.deepStrictEqual(filtered["media-metadata"]["rk0.dsk"],
+                manifest["media-metadata"]["rk0.dsk"],
+                "an advertised image keeps its metadata unchanged");
+            assert.ok(!("rp1.dsk" in filtered["media-metadata"]),
+                "rp1.dsk is not shipped by minimal, so its metadata must be dropped");
+    
+            // A manifest without metadata (an older build) must not gain the key.
+            const legacy = DM.filterMediaManifest(
+                { media: ["rk0.dsk"], "media-versioned": {} }, shipped);
+            assert.ok(!("media-metadata" in legacy),
+                "filterMediaManifest must not invent a metadata key");
+        });
+    
+    // --- State policy --------------------------------------------------------
 
 defineTest("filterStateEntries: policy trims, images decide the rest",
     function () {
