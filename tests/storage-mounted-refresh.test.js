@@ -148,8 +148,9 @@ async function run() {
             "only the Storage page rebuilds the list");
 
         fire(page, "storage");
-        assert.deepStrictEqual(labels(page), ["rk5.dsk"],
-            "opening Storage must show the disk the guest is running from");
+        assert.deepStrictEqual(labels(page), ["rk5"],
+            "opening Storage must show the disk the guest is running from " +
+            "(labelled by its bare file name)");
         assert.strictEqual(page.select.disabled, false,
             "the Unmount control must be usable for a restored disk");
         assert.strictEqual(page.count.textContent, "1 image",
@@ -165,7 +166,7 @@ async function run() {
         mounted.push("rk1.dsk");
         mounted.push("rk5.dsk");
         fire(page, "storage");
-        assert.deepStrictEqual(labels(page), ["rk1.dsk", "rk5.dsk"],
+        assert.deepStrictEqual(labels(page), ["rk1", "rk5"],
             "every image mounted since startup is listed, sorted by name");
         assert.strictEqual(page.count.textContent, "2 images",
             "the teleport case: two disks listed, two counted — never 0");

@@ -76,6 +76,69 @@ function run() {
             "manifest should not contain duplicate logical names");
     }
 
+    // --- Shipped display metadata must describe only advertised images.
+    {
+        const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
+        const metadata = manifest["media-metadata"];
+        assert.ok(metadata && typeof metadata === "object" && Object.keys(metadata).length,
+            'manifest should carry a non-empty "media-metadata"');
+        const advertised = new Set(manifest.media);
+        const FORMATS = new Set(["RK05", "RL01/RL02", "RP04/RP06", "RA81", "TM11", "PTR11"]);
+        const CATEGORIES = new Set(["UNIX", "RT-11", "RSX", "RSTS", "XXDP", "Paper tapes"]);
+        for (const [name, entry] of Object.entries(metadata)) {
+            assert.ok(advertised.has(name),
+                `media-metadata names an image media/ does not list: ${name}`);
+            assert.ok(!/\.zst$/i.test(name),
+                `media-metadata must use logical names, got ${name}`);
+            assert.ok(FORMATS.has(entry.format),
+                `unsupported format for ${name}: ${entry.format}`);
+            if ("category" in entry) {
+                assert.ok(CATEGORIES.has(entry.category),
+                    `unsupported category for ${name}: ${entry.category}`);
+            }
+            if ("description" in entry) {
+                assert.ok(typeof entry.description === "string" && entry.description.trim().length > 0,
+                    `empty description for ${name}`);
+            }
+        }
+    }
+
+    // --- The optional metadata file becomes the third manifest key.
+    {
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yapdp-metadata-"));
+        try {
+            fs.writeFileSync(path.join(tmp, "rk1.dsk"), "image");
+            fs.writeFileSync(path.join(tmp, "media-metadata.json"), JSON.stringify({
+                schema: 1,
+                "media-metadata": {
+                    "rk1.dsk": { format: "RK05", category: "RT-11", description: "RT-11 v4.0" },
+                    "ghost.dsk": { format: "RK05", category: "RT-11", description: "absent image" }
+                }
+            }));
+            const withMetadata = Generator.buildManifest(tmp);
+            assert.ok(withMetadata["media-metadata"],
+                "the metadata key must appear when media-metadata.json exists");
+            assert.deepStrictEqual(Object.keys(withMetadata["media-metadata"]), ["rk1.dsk"],
+                "entries for images that do not exist must be dropped");
+            assert.deepStrictEqual(withMetadata["media-metadata"]["rk1.dsk"], {
+                format: "RK05",
+                category: "RT-11",
+                description: "RT-11 v4.0"
+            });
+            assert.deepStrictEqual(withMetadata.media, Object.keys(withMetadata["media-metadata"]),
+                "metadata keys must match the media list");
+
+            fs.rmSync(path.join(tmp, "media-metadata.json"));
+            const withoutMetadata = Generator.buildManifest(tmp);
+            assert.ok(!("media-metadata" in withoutMetadata),
+                "a missing metadata file must not add the key");
+            assert.deepStrictEqual(withoutMetadata.media, withMetadata.media,
+                "the media inventory must not depend on the metadata file");
+        } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    }
+
     // --- Existing published versions are immutable.
     {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yapdp-registry-"));

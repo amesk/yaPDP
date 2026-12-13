@@ -119,16 +119,28 @@ function unlistedResources(manifest, shipped) {
 
 // The media manifest as this variant should see it: only the images it ships.
 // Without the filter the wizard offers guests whose image is not installed and
-// the versioned registry names URLs the app cannot fetch.
+// the versioned registry names URLs the app cannot fetch. The optional
+// "media-metadata" map is carried along with the same rule: an entry survives
+// only for an image this variant advertises.
 function filterMediaManifest(manifest, shipped) {
     const listed = Array.isArray(manifest && manifest.media) ? manifest.media : [];
     const registry = (manifest && manifest["media-versioned"]) || {};
+    const metadata = (manifest && manifest["media-metadata"]) || {};
     const media = listed.filter((name) => shipped.has(name));
     const versioned = {};
     for (const name of Object.keys(registry).sort()) {
         if (shipped.has(name)) versioned[name] = registry[name];
     }
-    return { media: media, "media-versioned": versioned };
+    const result = { media: media, "media-versioned": versioned };
+    if (manifest && manifest["media-metadata"]) {
+        const advertised = new Set(media);
+        const filteredMetadata = {};
+        for (const name of Object.keys(metadata)) {
+            if (advertised.has(name)) filteredMetadata[name] = metadata[name];
+        }
+        result["media-metadata"] = filteredMetadata;
+    }
+    return result;
 }
 
 // The images a single state needs, read from the container's own manifest.
