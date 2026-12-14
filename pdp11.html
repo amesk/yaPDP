@@ -1319,7 +1319,10 @@
                       <option value="9600" selected>9600 baud</option>
                       <option value="19200">19200 baud</option>
                     </select>
-                    <span class="config-hint">The DL11 line rate of the console (10 bits per
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-serialBaud0" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-serialBaud0"
+                      role="tooltip">The DL11 line rate of the console (10 bits per
                       character). 9600 is what the bootable images expect. Independent of the
                       teletype echo speed: raising it makes the guest send faster, not the
                       paper print faster. Applied immediately.</span>
@@ -1334,7 +1337,6 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-keyClick0"> Audible key click on this VT100
                       (historically VT100+ only)</label>
-                    <span class="config-hint">Applied immediately.</span>
                   </div>
                 </div>
 
@@ -1348,7 +1350,10 @@
                     <label><input type="radio" name="vt100Phosphor0" value="p4"><span>P4 white</span></label>
                     <label><input type="radio" name="vt100Phosphor0" value="p1"><span>P1 green</span></label>
                     <label><input type="radio" name="vt100Phosphor0" value="p3"><span>P3 amber</span></label>
-                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt100Phosphor0" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt100Phosphor0"
+                      role="tooltip">Only a VT100 takes this: the VT52 was never sold in another
                       phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
                       that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
                       in amber. Applied immediately.</span>
@@ -1360,7 +1365,10 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-vt52ReverseVideo0"> Reverse video on this VT52
                       (black text on white)</label>
-                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt52ReverseVideo0" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt52ReverseVideo0"
+                      role="tooltip">Authentic DECscope mode: black text on a white/grey screen.
                       Shown for the VT52 and 15IE-00-013 consoles. Applied immediately.</span>
                   </div>
                 </div>
@@ -1375,7 +1383,10 @@
                   <span class="config-label">15IE-00-013 charset</span>
                   <div class="config-control">
                     <label><input type="checkbox" id="config-ie15N2">KOI-7 N2</label>
-                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-ie15N2" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-ie15N2"
+                      role="tooltip">The N2 table has one register: Cyrillic needs no SO/SI shift,
                       0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
                       historical SO/SI pair). Applied immediately.</span>
                   </div>
@@ -1390,7 +1401,10 @@
                       <option value="72">72</option>
                       <option value="80">80</option>
                     </select>
-                    <span class="config-hint">A Model 33 ASR is at most 80 columns; the
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-printWidth" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-printWidth"
+                      role="tooltip">A Model 33 ASR is at most 80 columns; the
                       wider 100/132 widths are for the LP11 printer.</span>
                   </div>
                 </div>
@@ -1402,7 +1416,10 @@
                       <option value="authentic">10 chars/sec — authentic (110 baud)</option>
                       <option value="fast">33 chars/sec — accelerated</option>
                     </select>
-                    <span class="config-hint">A real Model 33 ASR runs at 110 baud, about 10 characters
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-teletypeSpeed" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-teletypeSpeed"
+                      role="tooltip">A real Model 33 ASR runs at 110 baud, about 10 characters
                       per second: that is the authentic pace, and booting 2.11 BSD at it prints for a very
                       long time. 33 chars/sec is an accelerated mode for working. Applied immediately.</span>
                   </div>
@@ -1413,7 +1430,10 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-upperCaseOnly"> Send letters from the physical keyboard in
                       upper case (authentic Model 33 ASR)</label>
-                    <span class="config-hint">A real Model 33 ASR only prints upper case. Off by default
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-upperCaseOnly" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-upperCaseOnly"
+                      role="tooltip">A real Model 33 ASR only prints upper case. Off by default
                       so lower case passes through (e.g. 2.11 BSD). Applied immediately.</span>
                   </div>
                 </div>
@@ -1423,7 +1443,10 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-forceUpperCaseOut"> Print PDP output in upper case
                       (authentic Model 33 ASR)</label>
-                    <span class="config-hint">A real Model 33 ASR has no lower-case type, so the paper shows
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-forceUpperCaseOut" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-forceUpperCaseOut"
+                      role="tooltip">A real Model 33 ASR has no lower-case type, so the paper shows
                       A-Z while the punched tape keeps the code the machine sent. On by default. Applied
                       immediately.</span>
                   </div>
@@ -1442,16 +1465,14 @@
               aria-labelledby="equipment-tab-tty1">
               <div class="config-form">
                 <div class="config-field" id="config-field-userTerminalType0">
-                  <span class="config-label">TT1 (tty1)</span>
+                  <span class="config-label">Terminal type</span>
                   <div class="config-control">
-                    <label>Terminal type
-                      <select id="config-userTerminalType0">
-                        <option value="none">None</option>
-                        <option value="vt52">VT52</option>
-                        <option value="ie15">15IE-00-013</option>
-                        <option value="vt100">VT100</option>
-                      </select>
-                    </label>
+                    <select id="config-userTerminalType0">
+                      <option value="none">None</option>
+                      <option value="vt52">VT52</option>
+                      <option value="ie15">15IE-00-013</option>
+                      <option value="vt100">VT100</option>
+                    </select>
                     <span class="config-hint">The first extra terminal, on its own sidebar page.
                       None leaves the slot empty. Applied on the next Apply (it rewires a DL11).</span>
                   </div>
@@ -1473,7 +1494,10 @@
                       <option value="9600" selected>9600 baud</option>
                       <option value="19200">19200 baud</option>
                     </select>
-                    <span class="config-hint">The DL11 line rate of TTY 1 (10 bits per character).
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-serialBaud1" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-serialBaud1"
+                      role="tooltip">The DL11 line rate of TTY 1 (10 bits per character).
                       Active while that user terminal is installed. Applied immediately.</span>
                   </div>
                 </div>
@@ -1483,7 +1507,10 @@
                   <span class="config-label">15IE-00-013 charset</span>
                   <div class="config-control">
                     <label><input type="checkbox" id="config-ie15N2_1">KOI-7 N2</label>
-                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-ie15N2_1" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-ie15N2_1"
+                      role="tooltip">The N2 table has one register: Cyrillic needs no SO/SI shift,
                       0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
                       historical SO/SI pair). Applied immediately.</span>
                   </div>
@@ -1495,7 +1522,6 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-keyClick1"> Audible key click on this VT100
                       (historically VT100+ only)</label>
-                    <span class="config-hint">Applied immediately.</span>
                   </div>
                 </div>
 
@@ -1505,7 +1531,10 @@
                     <label><input type="radio" name="vt100Phosphor1" value="p4"><span>P4 white</span></label>
                     <label><input type="radio" name="vt100Phosphor1" value="p1"><span>P1 green</span></label>
                     <label><input type="radio" name="vt100Phosphor1" value="p3"><span>P3 amber</span></label>
-                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt100Phosphor1" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt100Phosphor1"
+                      role="tooltip">Only a VT100 takes this: the VT52 was never sold in another
                       phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
                       that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
                       in amber. Applied immediately.</span>
@@ -1517,7 +1546,10 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-vt52ReverseVideo1"> Reverse video on this VT52
                       (black text on white)</label>
-                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt52ReverseVideo1" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt52ReverseVideo1"
+                      role="tooltip">Authentic DECscope mode: black text on a white/grey screen.
                       Shown for a VT52 or 15IE-00-013 terminal. Applied immediately.</span>
                   </div>
                 </div>
@@ -1528,16 +1560,14 @@
               aria-labelledby="equipment-tab-tty2">
               <div class="config-form">
                 <div class="config-field" id="config-field-userTerminalType1">
-                  <span class="config-label">TT2 (tty2)</span>
+                  <span class="config-label">Terminal type</span>
                   <div class="config-control">
-                    <label>Terminal type
-                      <select id="config-userTerminalType1">
-                        <option value="none">None</option>
-                        <option value="vt52">VT52</option>
-                        <option value="ie15">15IE-00-013</option>
-                        <option value="vt100">VT100</option>
-                      </select>
-                    </label>
+                    <select id="config-userTerminalType1">
+                      <option value="none">None</option>
+                      <option value="vt52">VT52</option>
+                      <option value="ie15">15IE-00-013</option>
+                      <option value="vt100">VT100</option>
+                    </select>
                     <span class="config-hint">The second extra terminal. It needs TT1: a terminal
                       numbered 2 with no terminal numbered 1 would be unnumbered, so this select
                       stays disabled until TT1 names one. Applied on the next Apply.</span>
@@ -1560,7 +1590,10 @@
                       <option value="9600" selected>9600 baud</option>
                       <option value="19200">19200 baud</option>
                     </select>
-                    <span class="config-hint">The DL11 line rate of TTY 2 (10 bits per character).
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-serialBaud2" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-serialBaud2"
+                      role="tooltip">The DL11 line rate of TTY 2 (10 bits per character).
                       Active while that user terminal is installed. Applied immediately.</span>
                   </div>
                 </div>
@@ -1570,7 +1603,10 @@
                   <span class="config-label">15IE-00-013 charset</span>
                   <div class="config-control">
                     <label><input type="checkbox" id="config-ie15N2_2">KOI-7 N2</label>
-                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-ie15N2_2" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-ie15N2_2"
+                      role="tooltip">The N2 table has one register: Cyrillic needs no SO/SI shift,
                       0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
                       historical SO/SI pair). Applied immediately.</span>
                   </div>
@@ -1582,7 +1618,6 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-keyClick2"> Audible key click on this VT100
                       (historically VT100+ only)</label>
-                    <span class="config-hint">Applied immediately.</span>
                   </div>
                 </div>
 
@@ -1592,7 +1627,10 @@
                     <label><input type="radio" name="vt100Phosphor2" value="p4"><span>P4 white</span></label>
                     <label><input type="radio" name="vt100Phosphor2" value="p1"><span>P1 green</span></label>
                     <label><input type="radio" name="vt100Phosphor2" value="p3"><span>P3 amber</span></label>
-                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt100Phosphor2" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt100Phosphor2"
+                      role="tooltip">Only a VT100 takes this: the VT52 was never sold in another
                       phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
                       that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
                       in amber. Applied immediately.</span>
@@ -1604,7 +1642,10 @@
                   <div class="config-control">
                     <label><input type="checkbox" id="config-vt52ReverseVideo2"> Reverse video on this VT52
                       (black text on white)</label>
-                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                    <button type="button" class="config-info" aria-label="More info"
+                      aria-describedby="config-hint-vt52ReverseVideo2" aria-expanded="false">i</button>
+                    <span class="config-hint config-hint--tip" id="config-hint-vt52ReverseVideo2"
+                      role="tooltip">Authentic DECscope mode: black text on a white/grey screen.
                       Shown for a VT52 or 15IE-00-013 terminal. Applied immediately.</span>
                   </div>
                 </div>
@@ -1618,6 +1659,8 @@
                   <span class="config-label">Line printer (LP11)</span>
                   <div class="config-control">
                     <label><input type="checkbox" id="config-printer"> Install an LP11 printer</label>
+                    <span class="config-hint">Installing or removing the LP11 rewires the machine,
+                      so the page reloads on Apply.</span>
                   </div>
                 </div>
 
@@ -1644,7 +1687,8 @@
                   <span class="config-label">VT11 graphics display</span>
                   <div class="config-control">
                     <label><input type="checkbox" id="config-vt11"> Install a VT11 vector-graphics display</label>
-                    <span class="config-hint">DEC VT11 vector graphics terminal on its own Display page.</span>
+                    <span class="config-hint">DEC VT11 vector graphics terminal on its own Display page.
+                      Applied on the next Apply (it restarts the machine).</span>
                   </div>
                 </div>
               </div>
@@ -1659,7 +1703,10 @@
               <div class="config-control">
                 <label><input type="checkbox" id="config-crtEffects"> Flicker, phosphor shimmer and raster-roll
                   glitches on the terminal screens</label>
-                <span class="config-hint">Pure CSS CRT simulation: brightness flicker, scanline shimmer and a
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-crtEffects" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-crtEffects"
+                  role="tooltip">Pure CSS CRT simulation: brightness flicker, scanline shimmer and a
                   vertical-hold roll band. Applied immediately.</span>
               </div>
             </div>
@@ -1669,7 +1716,10 @@
               <div class="config-control">
                 <label><input type="checkbox" id="config-hum"> Power-supply hum and fan noise while the machine is
                   on</label>
-                <span class="config-hint">Applied immediately; on its own audio channel so the teletype and terminal
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-hum" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-hum"
+                  role="tooltip">Applied immediately; on its own audio channel so the teletype and terminal
                   sounds stay clear.</span>
               </div>
             </div>
@@ -1678,7 +1728,6 @@
               <span class="config-label">Photo backdrop</span>
               <div class="config-control">
                 <label><input type="checkbox" id="config-photoBackdrop"> Show PDP-11 photo behind the pages</label>
-                <span class="config-hint">Applied immediately; you can turn the backdrop off.</span>
               </div>
             </div>
           </div>
@@ -1702,7 +1751,10 @@
               <div class="config-control">
                 <label><input type="checkbox" id="config-panelSticker"> Show the operator's bootstrap sticky note on
                   the Panel page</label>
-                <span class="config-hint">Applied immediately. The Help Me! button on the Panel page toggles the
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-panelSticker" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-panelSticker"
+                  role="tooltip">Applied immediately. The Help Me! button on the Panel page toggles the
                   hand-written bootstrap sticker and persists the same setting here.</span>
               </div>
             </div>
@@ -1725,7 +1777,10 @@
                   <option value="interactive@">Interactive loader — prints the @ prompt</option>
                   <option value="last">Last medium — reload what was loaded last</option>
                 </select>
-                <span class="config-hint">The emulated Boot ROM socket: what the machine does on its own after
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-bootDevice" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-bootDevice"
+                  role="tooltip">The emulated Boot ROM socket: what the machine does on its own after
                   power-on. None leaves it idle (use the Bootstrap now! button on the Panel page);
                   Interactive loader starts the built-in loader (the @ prompt); Last medium repeats
                   the guest OS or disc loaded most recently from the gallery, Games or a teleport
@@ -1737,7 +1792,10 @@
               <span class="config-label">First-run hint</span>
               <div class="config-control">
                 <label><input type="checkbox" id="config-showFirstRunHint"> Show the first-run hint at startup</label>
-                <span class="config-hint">Replays the welcome overlay with the quick-start boot suggestions on the
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-showFirstRunHint" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-showFirstRunHint"
+                  role="tooltip">Replays the welcome overlay with the quick-start boot suggestions on the
                   next launch.</span>
               </div>
             </div>
@@ -1752,7 +1810,10 @@
               <div class="config-control">
                 <label><input type="checkbox" id="config-vt52TextMode"> Plain text input instead of the canvas CRT
                   (native Clipboard)</label>
-                <span class="config-hint">Development aid: renders VT52 terminals as a text field, giving native
+                <button type="button" class="config-info" aria-label="More info"
+                  aria-describedby="config-hint-vt52TextMode" aria-expanded="false">i</button>
+                <span class="config-hint config-hint--tip" id="config-hint-vt52TextMode"
+                  role="tooltip">Development aid: renders VT52 terminals as a text field, giving native
                   text selection and Windows Clipboard (Ctrl+C / Ctrl+V / right-click
                   paste) for fast source-code entry. Loses SGR attributes
                   (bold/underline/reverse). Applied immediately.</span>
@@ -1764,19 +1825,17 @@
         <div class="config-actions">
           <div class="config-form">
             <div class="config-field">
-              <span class="config-label">Defaults</span>
-              <div class="config-control">
-                <button type="button" id="config-reset">Restore defaults</button>
-                <span class="config-hint">Fills the form with factory values; press Apply to commit.</span>
-              </div>
-            </div>
-
-            <div class="config-field">
-              <span class="config-label">Apply changes</span>
-              <div class="config-control">
-                <button type="button" id="config-apply">Apply</button>
-                <span class="config-hint">Commits all pending changes at once.
-                  Structural changes (console, terminals, printer) restart the machine.</span>
+              <div class="config-control config-actions-row">
+                <div class="config-actions-buttons">
+                  <button type="button" id="config-reset">Restore defaults</button>
+                  <button type="button" id="config-apply">Apply</button>
+                  <button type="button" class="config-info" aria-label="More info"
+                    aria-describedby="config-hint-actions" aria-expanded="false">i</button>
+                  <span class="config-hint config-hint--tip" id="config-hint-actions"
+                    role="tooltip">Fills the form with factory values; press Apply to commit.
+                    Commits all pending changes at once. Structural changes (console, terminals,
+                    printer) restart the machine.</span>
+                </div>
               </div>
             </div>
           </div>

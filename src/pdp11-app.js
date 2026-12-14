@@ -2102,6 +2102,118 @@ function initConfigTabs() {
   });
 }
 
+// ---- CONFIG page: collapsed parameter hints -------------------------------
+// Long notes live in .config-hint--tip behind a small .config-info button.
+// A mouse previews them on hover and pins them on click; keyboard focus opens
+// them; touch taps toggle them. Only one hint is open at a time and Escape or
+// an outside tap closes it. The note stays in the DOM as the trigger's
+// aria-describedby target, so screen readers still get the full description.
+function initConfigHints() {
+  var page = document.getElementById('page-config');
+  if (!page) return;
+
+  function triggerOf(target) {
+    var el = target;
+    while (el && el !== page) {
+      if (el.classList && el.classList.contains('config-info')) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  function hintFor(btn) {
+    var id = btn.getAttribute('aria-describedby');
+    return id ? document.getElementById(id) : null;
+  }
+
+  function closeHint(btn) {
+    var hint = hintFor(btn);
+    if (!hint) return;
+    hint.classList.remove('is-open');
+    hint._pinned = false;
+    btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeAll(except) {
+    var open = page.querySelectorAll('.config-hint--tip.is-open');
+    for (var i = 0; i < open.length; i++) {
+      if (open[i] === except) continue;
+      var id = open[i].id;
+      var btn = id ? page.querySelector('.config-info[aria-describedby="' + id + '"]') : null;
+      if (btn) closeHint(btn);
+      else open[i].classList.remove('is-open');
+    }
+  }
+
+  function openHint(btn, pinned) {
+    var hint = hintFor(btn);
+    if (!hint) return;
+    closeAll(hint);
+    hint.classList.add('is-open');
+    hint._pinned = !!pinned;
+    btn.setAttribute('aria-expanded', 'true');
+  }
+
+  // Mouse hover previews the note; leaving closes an unpinned preview.
+  page.addEventListener('pointerover', function (e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    var btn = triggerOf(e.target);
+    if (!btn) return;
+    var hint = hintFor(btn);
+    if (!hint || hint.classList.contains('is-open')) return;
+    openHint(btn, false);
+  });
+
+  page.addEventListener('pointerout', function (e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    var btn = triggerOf(e.target);
+    if (!btn) return;
+    var hint = hintFor(btn);
+    if (hint && !hint._pinned) closeHint(btn);
+  });
+
+  // Click/tap toggles; a hover preview is pinned by the first click.
+  page.addEventListener('click', function (e) {
+    var btn = triggerOf(e.target);
+    if (!btn) return;
+    e.preventDefault();
+    var hint = hintFor(btn);
+    if (!hint) return;
+    if (!hint.classList.contains('is-open')) {
+      openHint(btn, true);
+    } else if (!hint._pinned) {
+      hint._pinned = true;
+    } else {
+      closeHint(btn);
+    }
+  });
+
+  // Keyboard focus opens the note; blur closes it unless it was pinned.
+  page.addEventListener('focusin', function (e) {
+    var btn = triggerOf(e.target);
+    if (!btn) return;
+    var hint = hintFor(btn);
+    if (hint && !hint.classList.contains('is-open')) openHint(btn, false);
+  });
+
+  page.addEventListener('focusout', function (e) {
+    var btn = triggerOf(e.target);
+    if (!btn) return;
+    var hint = hintFor(btn);
+    if (hint && !hint._pinned) closeHint(btn);
+  });
+
+  // Escape closes every open note. Outside pointerdown closes pinned ones.
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') closeAll(null);
+  });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (triggerOf(e.target)) return;
+    closeAll(null);
+  });
+}
+
 // ---- Help Me! sticker visibility (CONFIG -> Behaviour) ----
 // Shows/hides the operator's hand-written bootstrap sticky note on the Panel
 // page. Shared by the Help Me! button (pdp11-panel.js) and the Behaviour-tab
@@ -4769,6 +4881,7 @@ applyVisibility();
 initConfigForm();
 initMuteButton();
 initConfigTabs();
+initConfigHints();
 
 // Power the machine per the CONFIG option (default: off). Reset the front
 // panel to OFF first so applyMachinePower sees a genuine power-on transition;

@@ -289,6 +289,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/snapshot-config.test.js`, `docs/manual/config.md`,
   `docs/manual/ru/config.md`)
 
+- **CONFIG trades its wall of inline notes for collapsible info triggers.**
+  Long parameter notes live behind a small `(i)` button (hover or keyboard
+  focus on desktop, a tap on touch opens the note inline), while the short
+  warnings about a reload or restart stay visible. CONFIG fields drop their
+  per-row divider, TTY1 and TTY2 name their left column "Terminal type", and
+  Restore defaults, Apply and their shared `(i)` share one centered actions
+  row; the LP11 and VT11 notes both state that installing them reloads the
+  page on Apply. (`pdp11.html`, `css/pdp11.css`, `src/pdp11-app.js`,
+  `tests/config-hints.test.js`, `assets/images/manual/`,
+  `landing/public/assets/images/manual/`)
+
 ### Fixed
 
 - **A launch with images kept in the Storage library is not frozen by their
