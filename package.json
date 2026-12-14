@@ -100,7 +100,7 @@
   },
   "dependencies": {
     "html2canvas": "^1.4.1",
-    "puppeteer": "^26.0.0"
+    "puppeteer": "^26.1.0"
   },
   "wireit": {
     "manifest": {
