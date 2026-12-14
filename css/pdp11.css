@@ -3541,14 +3541,21 @@ body {
        6px while its label overflowed across the bezel seam, so the pair read as
        a smudge instead of a control. Give the key its own line box, and keep
        both the face and the box small enough to sit on the lower plastic band
-       (as tall as the case wall) with a clear pixel under the bezel edge. */
-    line-height: 1.1;
+       (as tall as the case wall) with a clear pixel under the bezel edge.
+
+       Vertical centring is OPTICAL: the labels are uppercase Cyrillic, so the
+       line box's descender space under the baseline is empty and equal top and
+       bottom padding left the glyphs hugging the top edge. A tighter line box
+       plus a larger top padding moves the cap-height ink into the middle. The
+       vertical sum is unchanged — line-height .9 + .3 + .04 = 1.24em, exactly
+       the old 1.1 + .07 + .07 — so the button geometry stays the same. */
+    line-height: .9;
     letter-spacing: .04em;
     color: #f4f0e4;
     background: rgba(24, 24, 24, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: .3em;
-    padding: .07em .5em;
+    padding: .3em .5em .04em;
     cursor: pointer;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
