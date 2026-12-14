@@ -3245,14 +3245,16 @@ html.yapdp-emulation-paused .console-pause {
    DECscope's rig flips them
    (see applyVT52ReverseVideo in src/pdp11-app.js). #141914 / #e0e0e0 mirror
    BG_COLOR / FG_COLOR in src/vt52.js — keep the two pairs in step. */
-/* The phosphor in play, driven by body[data-phosphor] (applyTerminalPhosphor in
-   src/pdp11-app.js). p4 white is the tube the DECscope shipped with and the
-   VT100 was introduced on; p1 green is what 1980s terminals are known for; p3
-   amber is the LATER tube (the VT220 era and after — a DEC factory option from
-   the VT300 series, never a VT100 one). The attribute is the operator's PICK,
-   the dialect says WHO may take it: the VT52 was never offered another
-   phosphor, so every phosphor rule below is scoped to the VT100 rig and a
-   DECscope stays white without the JS having to fight CSS.
+/* The phosphor in play, driven by the rig's own data-phosphor attribute
+   (applyTerminalPhosphor in src/pdp11-app.js), PER TERMINAL: the console, TT1
+   and TT2 each carry their own tube choice. p4 white is the tube the DECscope
+   shipped with and the VT100 was introduced on; p1 green is what 1980s
+   terminals are known for; p3 amber is the LATER tube (the VT220 era and after
+   — a DEC factory option from the VT300 series, never a VT100 one). The
+   attribute is the operator's PICK, the dialect says WHO may take it: the VT52
+   was never offered another phosphor, so every phosphor rule below is scoped
+   to the VT100 rig and a DECscope stays white without the JS having to fight
+   CSS.
    There is deliberately NO phosphor halo: a shadow around a thin glyph reads
    as a second contour of the letter rather than as bloom, and on the canvas it
    can only outline the whole opaque picture. The phosphor shows in the colour. */
@@ -3262,13 +3264,13 @@ body {
 }
 
 /* Green is for the VT100's tube only. */
-body[data-phosphor="p1"] .vt52-rig[data-dialect="vt100"] {
+.vt52-rig[data-dialect="vt100"][data-phosphor="p1"] {
     --vt52-bg: #0a1a0a;
     --vt52-fg: #2bd62b;
 }
 
 /* Amber: the later tube, on brown-black glass rather than a green one. */
-body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"] {
+.vt52-rig[data-dialect="vt100"][data-phosphor="p3"] {
     --vt52-bg: #1a1000;
     --vt52-fg: #ffb000;
 }
@@ -3281,17 +3283,17 @@ body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"] {
     --vt52-fg: #141914;
 }
 
-body[data-phosphor="p4"] .vt52-rig[data-dialect="vt100"].reverse-video {
+.vt52-rig[data-dialect="vt100"][data-phosphor="p4"].reverse-video {
     --vt52-bg: #e0e0e0;
     --vt52-fg: #141914;
 }
 
-body[data-phosphor="p1"] .vt52-rig[data-dialect="vt100"].reverse-video {
+.vt52-rig[data-dialect="vt100"][data-phosphor="p1"].reverse-video {
     --vt52-bg: #2bd62b;
     --vt52-fg: #0a1a0a;
 }
 
-body[data-phosphor="p3"] .vt52-rig[data-dialect="vt100"].reverse-video {
+.vt52-rig[data-dialect="vt100"][data-phosphor="p3"].reverse-video {
     --vt52-bg: #ffb000;
     --vt52-fg: #1a1000;
 }
@@ -4357,13 +4359,13 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
 }
 
 /* --- A one-row choice of radio inputs drawn as buttons ---------------------
-   CONFIG → Look & sound → "VT100 phosphor" (P4 white / P1 green / P3 amber).
-   The inputs stay REAL radios so the group keeps its semantics — one .checked,
-   arrow keys, one change event — and the code that reads them
-   (querySelectorAll('input[name="vt100Phosphor"]'), setRadioChecked,
-   setFieldDisabled) is untouched. Only the presentation changes: the native
-   control is clipped out of sight but keeps its tab stop, and the <span> inside
-   the label carries the shared action-button look. */
+   CONFIG -> Equipment -> Console / TTY1 / TTY2 -> "VT100 phosphor" (P4 white /
+   P1 green / P3 amber). The inputs stay REAL radios so each per-slot group
+   keeps its semantics — one .checked, arrow keys, one change event — and the
+   code that reads them (input[name="vt100Phosphor0/1/2"], setRadioChecked)
+   is untouched. Only the presentation changes: the native control is clipped
+   out of sight but keeps its tab stop, and the <span> inside the label carries
+   the shared action-button look. */
 .config-segmented {
     display: flex;
     flex-wrap: wrap;
@@ -4773,6 +4775,14 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     visibility: visible;
 }
 
+/* visibility is inherited but a descendant may re-declare it: an active
+   nested panel inside the Equipment section sets visibility:visible and would
+   otherwise bleed through an inactive outer CONFIG panel. Force the whole
+   subtree hidden while the outer panel is not active. */
+.config-tab-panel:not(.active) .config-tab-panel {
+    visibility: hidden;
+}
+
 .config-actions {
     grid-row: 3;
     margin-top: 8px;
@@ -4786,14 +4796,40 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     border-bottom: none;
 }
 
-/* Conditionally disabled CONFIG fields (Equipment tab: teletype-only
-   parameters, LP11 printer width) stay visible but dimmed and inert when
-   they don't apply to the current selection — the panel reads as a stable
-   form where inapplicable options are greyed out instead of vanishing
-   (mirroring how printer dialogs disable unavailable options). The layout
-   box is naturally kept (opacity does not affect layout), so the
-   Defaults/Apply action bar below the panel never jumps when the
-   console/printer choice changes. */
+/* Nested device tabs inside the Equipment panel (Console, TTY1, TTY2,
+   Printer, Vector display). They reuse the page-level tab mechanics one step
+   smaller, so the device bar reads as a sub-section of the Equipment tab
+   rather than a second page header. Only tabs nested in a panel are restyled:
+   the page-level bar keeps its size. */
+.config-tab-panel .config-tabs {
+    margin-top: 4px;
+}
+
+.config-tab-panel .config-tabs > .config-tab-bar {
+    padding-left: 4px;
+}
+
+.config-tab-panel .config-tabs .config-tab {
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+/* A CONFIG field that does not apply to the selected device leaves the layout
+   via the hidden attribute (each device has its own tab, so an inapplicable
+   parameter is simply not part of that tab). .config-field sets display:flex,
+   which would defeat the user agent's [hidden] rule, so state it explicitly.
+   The element stays in the DOM: readForm() ignores it while hidden and tests
+   and tooling still address it by id. */
+.config-field[hidden] {
+    display: none;
+}
+
+/* Conditionally disabled CONFIG fields (LP11 printer width, and the Look &
+   sound options that need a VT100/VT52 in the machine) stay visible but dimmed
+   and inert when they don't apply to the current selection — those read as a
+   stable form where greyed-out options explain their dependency (mirroring how
+   printer dialogs disable unavailable options). The layout box is naturally
+   kept (opacity does not affect layout). */
 .config-field.config-disabled {
     opacity: 0.45;
 }

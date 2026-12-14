@@ -332,34 +332,47 @@ function run() {
     // ---- config: default, coercion, persistence --------------------------
     {
         const C = loadConfig();
-        assert.strictEqual(C.DEFAULTS.ie15N2, false,
-            "ie15N2 defaults to the SO/SI mode");
-        assert.strictEqual(plain(C.validate(null)).ie15N2, false,
-            "null -> the SO/SI mode");
-        assert.strictEqual(plain(C.validate({})).ie15N2, false,
-            "{} -> the SO/SI mode");
-        assert.strictEqual(C.validate({ ie15N2: 1 }).ie15N2, true,
-            "1 -> true");
-        assert.strictEqual(C.validate({ ie15N2: 0 }).ie15N2, false,
-            "0 -> false");
-        assert.strictEqual(typeof C.validate({ ie15N2: "yes" }).ie15N2, "boolean",
-            "a garbage value is normalized to a boolean");
+        assert.deepStrictEqual(plain(C.DEFAULTS.ie15N2), [false, false, false],
+            "ie15N2 defaults to the SO/SI mode in every slot");
+        assert.deepStrictEqual(plain(C.validate(null)).ie15N2, [false, false, false],
+            "null -> the SO/SI mode in every slot");
+        assert.deepStrictEqual(plain(C.validate({})).ie15N2, [false, false, false],
+            "{} -> the SO/SI mode in every slot");
+        // A legacy scalar broadcasts to all three terminal slots.
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: 1 }).ie15N2), [true, true, true],
+            "1 -> true in every slot");
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: 0 }).ie15N2), [false, false, false],
+            "0 -> false in every slot");
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: "yes" }).ie15N2),
+            [true, true, true], "a garbage scalar is normalized to a boolean");
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: [true, false, true] }).ie15N2),
+            [true, false, true], "per-slot N2 flags survive validation");
 
         const storage = makeStorage();
-        C.save(C.validate({ consoleType: "ie15", ie15N2: true }), storage);
+        C.save(C.validate({ consoleType: "ie15", ie15N2: [true, false, true] }), storage);
         const back = C.load(storage);
         assert.strictEqual(back.consoleType, "ie15", "the console type survives");
-        assert.strictEqual(back.ie15N2, true, "ie15N2 survives save/load");
+        assert.deepStrictEqual(plain(back.ie15N2), [true, false, true],
+            "ie15N2 survives save/load per slot");
+        // An older saved config with the scalar form migrates to all slots.
+        const legacy = makeStorage({
+            "yapdp.config.v1": JSON.stringify({ consoleType: "ie15", ie15N2: true })
+        });
+        assert.deepStrictEqual(plain(C.load(legacy).ie15N2), [true, true, true],
+            "legacy scalar ie15N2 broadcasts to all slots");
 
         const reset = C.reset(storage);
-        assert.strictEqual(reset.ie15N2, false, "reset returns the SO/SI mode");
-        assert.strictEqual(C.load(storage).ie15N2, false,
+        assert.deepStrictEqual(plain(reset.ie15N2), [false, false, false],
+            "reset returns the SO/SI mode in every slot");
+        assert.deepStrictEqual(plain(C.load(storage).ie15N2), [false, false, false],
             "after reset the stored config is gone");
 
         // The live snapshot follows set() like every other flag.
-        assert.strictEqual(C.get().ie15N2, false, "the snapshot starts off");
+        assert.deepStrictEqual(plain(C.get().ie15N2), [false, false, false],
+            "the snapshot starts off in every slot");
         C.set({ ie15N2: true });
-        assert.strictEqual(C.get().ie15N2, true, "set() updates the snapshot");
+        assert.deepStrictEqual(plain(C.get().ie15N2), [true, true, true],
+            "set() broadcasts a legacy scalar to every slot");
         C.set({ ie15N2: false });
     }
 

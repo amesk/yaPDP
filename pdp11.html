@@ -1259,148 +1259,175 @@
 
         <div class="config-tab-panel active" id="config-panel-equipment" role="tabpanel"
           aria-labelledby="config-tab-equipment">
-          <div class="config-form">
-            <div class="config-field">
-              <span class="config-label">Console terminal</span>
-              <div class="config-control">
-                <select id="config-consoleType">
-                  <option value="teletype">Teletype (Model 33 ASR)</option>
-                  <option value="vt52">VT52 (DECscope, TT0:)</option>
-                  <option value="ie15">15IE-00-013 (Elektronika, TT0:)</option>
-                  <option value="vt100">VT100 (TT0:)</option>
-                </select>
-                <span class="config-hint">The machine's operator console. Switching it rewires tty0,
-                  so the page reloads on Apply.</span>
-              </div>
+          <!-- Equipment is split into one nested tab per device (Console, TTY1,
+               TTY2, Printer, Vector display), so a terminal's own parameters
+               sit beside its type instead of being greyed out across one long
+               form. The tab set reuses .config-tabs / .config-tab /
+               .config-tab-panel: initConfigTabs() wires every container
+               separately (see src/pdp11-app.js), and the nested ids never
+               collide with the page-level config-tab-* ones. Fields that do
+               not apply to the selected terminal type are HIDDEN by
+               updateEquipmentVisibility() (printerWidth keeps its dimmed
+               look), so all control ids stay in the DOM for tests and tools. -->
+          <div class="config-tabs">
+            <div class="config-tab-bar" role="tablist" aria-label="Equipment devices">
+              <button type="button" class="config-tab active" id="equipment-tab-console" role="tab"
+                aria-selected="true" aria-controls="equipment-panel-console"
+                data-config-tab="console">Console</button>
+              <button type="button" class="config-tab" id="equipment-tab-tty1" role="tab" aria-selected="false"
+                aria-controls="equipment-panel-tty1" data-config-tab="tty1">TTY1</button>
+              <button type="button" class="config-tab" id="equipment-tab-tty2" role="tab" aria-selected="false"
+                aria-controls="equipment-panel-tty2" data-config-tab="tty2">TTY2</button>
+              <button type="button" class="config-tab" id="equipment-tab-printer" role="tab" aria-selected="false"
+                aria-controls="equipment-panel-printer" data-config-tab="printer">Printer</button>
+              <button type="button" class="config-tab" id="equipment-tab-vectordisplay" role="tab"
+                aria-selected="false" aria-controls="equipment-panel-vectordisplay"
+                data-config-tab="vectordisplay">Vector display</button>
             </div>
 
-            <!-- KOI-7 N2 ("N2") is the 15IE-00-013's single-register character
-                 set the Soviet software (RAFOS, the Electronics games) expected:
-                 0x60-0x7E print uppercase Cyrillic and the SO/SI shift codes are
-                 not needed. Dimmed unless the console is a 15IE (see
-                 updateEquipmentVisibility). The label is Russian, written with
-                 character references so the ASCII-only source guard passes. -->
-            <div class="config-field" id="config-field-ie15N2">
-              <span class="config-label">15IE-00-013 charset</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-ie15N2">KOI-7 N2</label>
-                <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
-                  0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
-                  historical SO/SI pair). Applied immediately.</span>
-              </div>
-            </div>
+            <div class="config-tab-panel active" id="equipment-panel-console" role="tabpanel"
+              aria-labelledby="equipment-tab-console">
+              <div class="config-form">
+                <div class="config-field" id="config-field-consoleType">
+                  <span class="config-label">Console terminal</span>
+                  <div class="config-control">
+                    <select id="config-consoleType">
+                      <option value="teletype">Teletype (Model 33 ASR)</option>
+                      <option value="vt52">VT52 (DECscope, TT0:)</option>
+                      <option value="ie15">15IE-00-013 (Elektronika, TT0:)</option>
+                      <option value="vt100">VT100 (TT0:)</option>
+                    </select>
+                    <span class="config-hint">The machine's operator console. Switching it rewires tty0,
+                      so the page reloads on Apply.</span>
+                  </div>
+                </div>
 
-            <!-- The teletype-only fields are disabled and dimmed by
-                 updateEquipmentVisibility when the console terminal is a VT52
-                 (see .config-field.config-disabled). -->
-            <div class="config-field" id="config-field-printWidth">
-              <span class="config-label">Teletype print width</span>
-              <div class="config-control">
-                <select id="config-printWidth">
-                  <option value="72">72</option>
-                  <option value="80">80</option>
-                </select>
-                <span class="config-hint">A Model 33 ASR is at most 80 columns; the
-                  wider 100/132 widths are for the LP11 printer.</span>
-              </div>
-            </div>
+                <!-- Per-channel DL11 line speed: the wire-wrap rate of each
+                     emulated serial line card. The console channel always
+                     exists, so this field is shown for every console type. -->
+                <div class="config-field" id="config-field-serialBaud0">
+                  <span class="config-label">Console line speed</span>
+                  <div class="config-control">
+                    <select id="config-serialBaud0">
+                      <option value="110">110 baud</option>
+                      <option value="150">150 baud</option>
+                      <option value="300">300 baud</option>
+                      <option value="600">600 baud</option>
+                      <option value="1200">1200 baud</option>
+                      <option value="2400">2400 baud</option>
+                      <option value="4800">4800 baud</option>
+                      <option value="9600" selected>9600 baud</option>
+                      <option value="19200">19200 baud</option>
+                    </select>
+                    <span class="config-hint">The DL11 line rate of the console (10 bits per
+                      character). 9600 is what the bootable images expect. Independent of the
+                      teletype echo speed: raising it makes the guest send faster, not the
+                      paper print faster. Applied immediately.</span>
+                  </div>
+                </div>
 
-            <div class="config-field" id="config-field-teletypeSpeed">
-              <span class="config-label">Teletype speed</span>
-              <div class="config-control">
-                <select id="config-teletypeSpeed">
-                  <option value="authentic">10 chars/sec — authentic (110 baud)</option>
-                  <option value="fast">33 chars/sec — accelerated</option>
-                </select>
-                <span class="config-hint">A real Model 33 ASR runs at 110 baud, about 10 characters
-                  per second: that is the authentic pace, and booting 2.11 BSD at it prints for a very
-                  long time. 33 chars/sec is an accelerated mode for working. Applied immediately.</span>
-              </div>
-            </div>
+                <!-- Per-terminal VT100 options for the console slot (unit 0).
+                     Shown only while the console is a VT100 (see
+                     equipmentVisibleFields). -->
+                <div class="config-field" id="config-field-keyClick0">
+                  <span class="config-label">VT100 key click</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-keyClick0"> Audible key click on this VT100
+                      (historically VT100+ only)</label>
+                    <span class="config-hint">Applied immediately.</span>
+                  </div>
+                </div>
 
-            <!-- Per-channel DL11 line speed: the wire-wrap rate of each emulated
-                 serial line card. The console field is always active; the TT1/TT2
-                 fields dim with the terminals they belong to (the same rule the
-                 type selects follow, see updateEquipmentVisibility). -->
-            <div class="config-field" id="config-field-serialBaud0">
-              <span class="config-label">Console line speed</span>
-              <div class="config-control">
-                <select id="config-serialBaud0">
-                  <option value="110">110 baud</option>
-                  <option value="150">150 baud</option>
-                  <option value="300">300 baud</option>
-                  <option value="600">600 baud</option>
-                  <option value="1200">1200 baud</option>
-                  <option value="2400">2400 baud</option>
-                  <option value="4800">4800 baud</option>
-                  <option value="9600" selected>9600 baud</option>
-                  <option value="19200">19200 baud</option>
-                </select>
-                <span class="config-hint">The DL11 line rate of the console (10 bits per
-                  character). 9600 is what the bootable images expect. Independent of the
-                  teletype echo speed above: raising it makes the guest send faster, not the
-                  paper print faster. Applied immediately.</span>
-              </div>
-            </div>
+                <!-- The VT100's tube (see Config.vt100Phosphor). The three picks
+                     stay RADIO inputs and .config-segmented draws them as a row of
+                     buttons; each terminal slot has its own group name so the
+                     choices do not merge. -->
+                <div class="config-field" id="config-field-vt100Phosphor0">
+                  <span class="config-label">VT100 phosphor</span>
+                  <div class="config-control config-segmented">
+                    <label><input type="radio" name="vt100Phosphor0" value="p4"><span>P4 white</span></label>
+                    <label><input type="radio" name="vt100Phosphor0" value="p1"><span>P1 green</span></label>
+                    <label><input type="radio" name="vt100Phosphor0" value="p3"><span>P3 amber</span></label>
+                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                      phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
+                      that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
+                      in amber. Applied immediately.</span>
+                  </div>
+                </div>
 
-            <div class="config-field" id="config-field-serialBaud1">
-              <span class="config-label">TT1 line speed</span>
-              <div class="config-control">
-                <select id="config-serialBaud1">
-                  <option value="110">110 baud</option>
-                  <option value="150">150 baud</option>
-                  <option value="300">300 baud</option>
-                  <option value="600">600 baud</option>
-                  <option value="1200">1200 baud</option>
-                  <option value="2400">2400 baud</option>
-                  <option value="4800">4800 baud</option>
-                  <option value="9600" selected>9600 baud</option>
-                  <option value="19200">19200 baud</option>
-                </select>
-                <span class="config-hint">The DL11 line rate of TTY 1 (10 bits per character).
-                  Active while that user terminal is installed. Applied immediately.</span>
-              </div>
-            </div>
+                <div class="config-field" id="config-field-vt52ReverseVideo0">
+                  <span class="config-label">VT52 reverse video</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-vt52ReverseVideo0"> Reverse video on this VT52
+                      (black text on white)</label>
+                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                      Shown for the VT52 and 15IE-00-013 consoles. Applied immediately.</span>
+                  </div>
+                </div>
 
-            <div class="config-field" id="config-field-serialBaud2">
-              <span class="config-label">TT2 line speed</span>
-              <div class="config-control">
-                <select id="config-serialBaud2">
-                  <option value="110">110 baud</option>
-                  <option value="150">150 baud</option>
-                  <option value="300">300 baud</option>
-                  <option value="600">600 baud</option>
-                  <option value="1200">1200 baud</option>
-                  <option value="2400">2400 baud</option>
-                  <option value="4800">4800 baud</option>
-                  <option value="9600" selected>9600 baud</option>
-                  <option value="19200">19200 baud</option>
-                </select>
-                <span class="config-hint">The DL11 line rate of TTY 2 (10 bits per character).
-                  Active while that user terminal is installed. Applied immediately.</span>
-              </div>
-            </div>
+                <!-- KOI-7 N2 ("N2") is the 15IE-00-013's single-register character
+                     set the Soviet software (RAFOS, the Electronics games) expected:
+                     0x60-0x7E print uppercase Cyrillic and the SO/SI shift codes are
+                     not needed. Shown only while this slot is a 15IE (see
+                     equipmentVisibleFields). The label uses character references so
+                     the ASCII-only source guard passes. -->
+                <div class="config-field" id="config-field-ie15N2">
+                  <span class="config-label">15IE-00-013 charset</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-ie15N2">KOI-7 N2</label>
+                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                      0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
+                      historical SO/SI pair). Applied immediately.</span>
+                  </div>
+                </div>
 
-            <!-- Teletype-only field: disabled and dimmed when the console
-                 terminal is a VT52 (see .config-field.config-disabled). -->
-            <div class="config-field" id="config-field-upperCaseOnly">
-              <span class="config-label">Upper Case Only</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-upperCaseOnly"> Send letters from the physical keyboard in
-                  upper case (authentic Model 33 ASR)</label>
-                <span class="config-hint">A real Model 33 ASR only prints upper case. Off by default
-                  so lower case passes through (e.g. 2.11 BSD). Applied immediately.</span>
-              </div>
-            </div>
+                <!-- The teletype-only fields are shown only while the console
+                     terminal is a Model 33 ASR (see updateEquipmentVisibility). -->
+                <div class="config-field" id="config-field-printWidth">
+                  <span class="config-label">Teletype print width</span>
+                  <div class="config-control">
+                    <select id="config-printWidth">
+                      <option value="72">72</option>
+                      <option value="80">80</option>
+                    </select>
+                    <span class="config-hint">A Model 33 ASR is at most 80 columns; the
+                      wider 100/132 widths are for the LP11 printer.</span>
+                  </div>
+                </div>
 
-            <div class="config-field" id="config-field-forceUpperCaseOut">
-              <span class="config-label">Force PDP Output Uppercase</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-forceUpperCaseOut"> Print PDP output in upper case
-                  (authentic Model 33 ASR)</label>
-                <span class="config-hint">A real Model 33 ASR has no lower-case type, so the paper shows
-                  A-Z while the punched tape keeps the code the machine sent. On by default. Applied
-                  immediately.</span>
+                <div class="config-field" id="config-field-teletypeSpeed">
+                  <span class="config-label">Teletype speed</span>
+                  <div class="config-control">
+                    <select id="config-teletypeSpeed">
+                      <option value="authentic">10 chars/sec — authentic (110 baud)</option>
+                      <option value="fast">33 chars/sec — accelerated</option>
+                    </select>
+                    <span class="config-hint">A real Model 33 ASR runs at 110 baud, about 10 characters
+                      per second: that is the authentic pace, and booting 2.11 BSD at it prints for a very
+                      long time. 33 chars/sec is an accelerated mode for working. Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-upperCaseOnly">
+                  <span class="config-label">Upper Case Only</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-upperCaseOnly"> Send letters from the physical keyboard in
+                      upper case (authentic Model 33 ASR)</label>
+                    <span class="config-hint">A real Model 33 ASR only prints upper case. Off by default
+                      so lower case passes through (e.g. 2.11 BSD). Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-forceUpperCaseOut">
+                  <span class="config-label">Force PDP Output Uppercase</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-forceUpperCaseOut"> Print PDP output in upper case
+                      (authentic Model 33 ASR)</label>
+                    <span class="config-hint">A real Model 33 ASR has no lower-case type, so the paper shows
+                      A-Z while the punched tape keeps the code the machine sent. On by default. Applied
+                      immediately.</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1408,57 +1435,218 @@
                  None means the slot is empty, so the number of terminals is
                  DERIVED from these two rather than set beside them — a count and
                  a list can disagree, and did: a value left in TT2's select while
-                 the count said 1 claimed a terminal the machine did not have. -->
-            <div class="config-field">
-              <span class="config-label">User terminals</span>
-              <div class="config-control config-terminal-pair">
-                <label>TT1: (tty1)
-                  <select id="config-userTerminalType0">
-                    <option value="none">None</option>
-                    <option value="vt52">VT52</option>
-                    <option value="ie15">15IE-00-013</option>
-                    <option value="vt100">VT100</option>
-                  </select>
-                </label>
-                <label>TT2: (tty2)
-                  <select id="config-userTerminalType1">
-                    <option value="none">None</option>
-                    <option value="vt52">VT52</option>
-                    <option value="ie15">15IE-00-013</option>
-                    <option value="vt100">VT100</option>
-                  </select>
-                </label>
-                <span class="config-hint">The console above is tty0; these are the extra
-                  terminals, each on its own sidebar page. TT2 needs TT1.</span>
+                 the count said 1 claimed a terminal the machine did not have.
+                 The console is tty0; these are the extra terminals, each on its
+                 own sidebar page, and TT2 needs TT1 (see updateTerminalOrder). -->
+            <div class="config-tab-panel" id="equipment-panel-tty1" role="tabpanel"
+              aria-labelledby="equipment-tab-tty1">
+              <div class="config-form">
+                <div class="config-field" id="config-field-userTerminalType0">
+                  <span class="config-label">TT1 (tty1)</span>
+                  <div class="config-control">
+                    <label>Terminal type
+                      <select id="config-userTerminalType0">
+                        <option value="none">None</option>
+                        <option value="vt52">VT52</option>
+                        <option value="ie15">15IE-00-013</option>
+                        <option value="vt100">VT100</option>
+                      </select>
+                    </label>
+                    <span class="config-hint">The first extra terminal, on its own sidebar page.
+                      None leaves the slot empty. Applied on the next Apply (it rewires a DL11).</span>
+                  </div>
+                </div>
+
+                <!-- Per-channel DL11 line speed of TT1; shown while the terminal
+                     is installed (see updateEquipmentVisibility). -->
+                <div class="config-field" id="config-field-serialBaud1">
+                  <span class="config-label">TT1 line speed</span>
+                  <div class="config-control">
+                    <select id="config-serialBaud1">
+                      <option value="110">110 baud</option>
+                      <option value="150">150 baud</option>
+                      <option value="300">300 baud</option>
+                      <option value="600">600 baud</option>
+                      <option value="1200">1200 baud</option>
+                      <option value="2400">2400 baud</option>
+                      <option value="4800">4800 baud</option>
+                      <option value="9600" selected>9600 baud</option>
+                      <option value="19200">19200 baud</option>
+                    </select>
+                    <span class="config-hint">The DL11 line rate of TTY 1 (10 bits per character).
+                      Active while that user terminal is installed. Applied immediately.</span>
+                  </div>
+                </div>
+
+                <!-- Per-terminal 15IE KOI-7 N2 switch for the TT1 slot (unit 1). -->
+                <div class="config-field" id="config-field-ie15N2_1">
+                  <span class="config-label">15IE-00-013 charset</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-ie15N2_1">KOI-7 N2</label>
+                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                      0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
+                      historical SO/SI pair). Applied immediately.</span>
+                  </div>
+                </div>
+
+                <!-- Per-terminal VT100 options for the TT1 slot (unit 1). -->
+                <div class="config-field" id="config-field-keyClick1">
+                  <span class="config-label">VT100 key click</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-keyClick1"> Audible key click on this VT100
+                      (historically VT100+ only)</label>
+                    <span class="config-hint">Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-vt100Phosphor1">
+                  <span class="config-label">VT100 phosphor</span>
+                  <div class="config-control config-segmented">
+                    <label><input type="radio" name="vt100Phosphor1" value="p4"><span>P4 white</span></label>
+                    <label><input type="radio" name="vt100Phosphor1" value="p1"><span>P1 green</span></label>
+                    <label><input type="radio" name="vt100Phosphor1" value="p3"><span>P3 amber</span></label>
+                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                      phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
+                      that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
+                      in amber. Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-vt52ReverseVideo1">
+                  <span class="config-label">VT52 reverse video</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-vt52ReverseVideo1"> Reverse video on this VT52
+                      (black text on white)</label>
+                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                      Shown for a VT52 or 15IE-00-013 terminal. Applied immediately.</span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="config-field">
-              <span class="config-label">Line printer (LP11)</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-printer"> Install an LP11 printer</label>
+            <div class="config-tab-panel" id="equipment-panel-tty2" role="tabpanel"
+              aria-labelledby="equipment-tab-tty2">
+              <div class="config-form">
+                <div class="config-field" id="config-field-userTerminalType1">
+                  <span class="config-label">TT2 (tty2)</span>
+                  <div class="config-control">
+                    <label>Terminal type
+                      <select id="config-userTerminalType1">
+                        <option value="none">None</option>
+                        <option value="vt52">VT52</option>
+                        <option value="ie15">15IE-00-013</option>
+                        <option value="vt100">VT100</option>
+                      </select>
+                    </label>
+                    <span class="config-hint">The second extra terminal. It needs TT1: a terminal
+                      numbered 2 with no terminal numbered 1 would be unnumbered, so this select
+                      stays disabled until TT1 names one. Applied on the next Apply.</span>
+                  </div>
+                </div>
+
+                <!-- Per-channel DL11 line speed of TT2; shown while the terminal
+                     is installed (see updateEquipmentVisibility). -->
+                <div class="config-field" id="config-field-serialBaud2">
+                  <span class="config-label">TT2 line speed</span>
+                  <div class="config-control">
+                    <select id="config-serialBaud2">
+                      <option value="110">110 baud</option>
+                      <option value="150">150 baud</option>
+                      <option value="300">300 baud</option>
+                      <option value="600">600 baud</option>
+                      <option value="1200">1200 baud</option>
+                      <option value="2400">2400 baud</option>
+                      <option value="4800">4800 baud</option>
+                      <option value="9600" selected>9600 baud</option>
+                      <option value="19200">19200 baud</option>
+                    </select>
+                    <span class="config-hint">The DL11 line rate of TTY 2 (10 bits per character).
+                      Active while that user terminal is installed. Applied immediately.</span>
+                  </div>
+                </div>
+
+                <!-- Per-terminal 15IE KOI-7 N2 switch for the TT2 slot (unit 2). -->
+                <div class="config-field" id="config-field-ie15N2_2">
+                  <span class="config-label">15IE-00-013 charset</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-ie15N2_2">KOI-7 N2</label>
+                    <span class="config-hint">The N2 table has one register: Cyrillic needs no SO/SI shift,
+                      0x60-0x7E draw uppercase letters and 0x7F is DEL. Off by default (the
+                      historical SO/SI pair). Applied immediately.</span>
+                  </div>
+                </div>
+
+                <!-- Per-terminal VT100 options for the TT2 slot (unit 2). -->
+                <div class="config-field" id="config-field-keyClick2">
+                  <span class="config-label">VT100 key click</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-keyClick2"> Audible key click on this VT100
+                      (historically VT100+ only)</label>
+                    <span class="config-hint">Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-vt100Phosphor2">
+                  <span class="config-label">VT100 phosphor</span>
+                  <div class="config-control config-segmented">
+                    <label><input type="radio" name="vt100Phosphor2" value="p4"><span>P4 white</span></label>
+                    <label><input type="radio" name="vt100Phosphor2" value="p1"><span>P1 green</span></label>
+                    <label><input type="radio" name="vt100Phosphor2" value="p3"><span>P3 amber</span></label>
+                    <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another
+                      phosphor and stays white. Amber is a later tube - the VT220 era and the DEC terminals
+                      that followed it (a factory option from the VT300 series on); a 1978 VT100 never came
+                      in amber. Applied immediately.</span>
+                  </div>
+                </div>
+
+                <div class="config-field" id="config-field-vt52ReverseVideo2">
+                  <span class="config-label">VT52 reverse video</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-vt52ReverseVideo2"> Reverse video on this VT52
+                      (black text on white)</label>
+                    <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen.
+                      Shown for a VT52 or 15IE-00-013 terminal. Applied immediately.</span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Printer width is disabled and dimmed when no LP11 is installed
-                 (see .config-field.config-disabled). -->
-            <div class="config-field" id="config-field-printerWidth">
-              <span class="config-label">Printer width</span>
-              <div class="config-control">
-                <select id="config-printerWidth">
-                  <option value="72">72</option>
-                  <option value="80">80</option>
-                  <option value="100">100</option>
-                  <option value="132">132</option>
-                </select>
+            <div class="config-tab-panel" id="equipment-panel-printer" role="tabpanel"
+              aria-labelledby="equipment-tab-printer">
+              <div class="config-form">
+                <div class="config-field" id="config-field-printer">
+                  <span class="config-label">Line printer (LP11)</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-printer"> Install an LP11 printer</label>
+                  </div>
+                </div>
+
+                <!-- Printer width is disabled and dimmed when no LP11 is
+                     installed (see .config-field.config-disabled). -->
+                <div class="config-field" id="config-field-printerWidth">
+                  <span class="config-label">Printer width</span>
+                  <div class="config-control">
+                    <select id="config-printerWidth">
+                      <option value="72">72</option>
+                      <option value="80">80</option>
+                      <option value="100">100</option>
+                      <option value="132">132</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="config-field">
-              <span class="config-label">VT11 graphics display</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-vt11"> Install a VT11 vector-graphics display</label>
-                <span class="config-hint">DEC VT11 vector graphics terminal on its own Display page.</span>
+            <div class="config-tab-panel" id="equipment-panel-vectordisplay" role="tabpanel"
+              aria-labelledby="equipment-tab-vectordisplay">
+              <div class="config-form">
+                <div class="config-field" id="config-field-vt11">
+                  <span class="config-label">VT11 graphics display</span>
+                  <div class="config-control">
+                    <label><input type="checkbox" id="config-vt11"> Install a VT11 vector-graphics display</label>
+                    <span class="config-hint">DEC VT11 vector graphics terminal on its own Display page.</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1466,43 +1654,6 @@
 
         <div class="config-tab-panel" id="config-panel-visual" role="tabpanel" aria-labelledby="config-tab-visual">
           <div class="config-form">
-            <div class="config-field" id="config-field-keyClick">
-              <span class="config-label">VT100 key click</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-keyClick"> Audible key click on VT100 terminals (historically
-                  VT100+ only)</label>
-                <span class="config-hint">Applied immediately.</span>
-              </div>
-            </div>
-
-            <!-- The VT100's tube (see Config.vt100Phosphor). The VT52 gets no
-                 such choice: it was never offered in another phosphor. The three
-                 picks stay RADIO inputs — one group, arrow keys, one .checked —
-                 and .config-segmented draws them as a row of buttons, so the
-                 form/JS contract (querySelectorAll, setRadioChecked) is kept. -->
-            <div class="config-field" id="config-field-vt100Phosphor">
-              <span class="config-label">VT100 phosphor</span>
-              <div class="config-control config-segmented">
-                <label><input type="radio" name="vt100Phosphor" value="p4"><span>P4 white</span></label>
-                <label><input type="radio" name="vt100Phosphor" value="p1"><span>P1 green</span></label>
-                <label><input type="radio" name="vt100Phosphor" value="p3"><span>P3 amber</span></label>
-                <span class="config-hint">Only a VT100 takes this: the VT52 was never sold in another phosphor and
-                  stays white. Amber is a later tube — the VT220 era and the DEC terminals that followed it (a
-                  factory option from the VT300 series on); a 1978 VT100 never came in amber. Applied immediately.</span>
-              </div>
-            </div>
-
-            <div class="config-field" id="config-field-vt52ReverseVideo">
-              <span class="config-label">VT52 reverse video</span>
-              <div class="config-control">
-                <label><input type="checkbox" id="config-vt52ReverseVideo"> Reverse video on VT52 terminals (black text
-                  on
-                  white)</label>
-                <span class="config-hint">Authentic DECscope mode: black text on a white/grey screen. Applied
-                  immediately.</span>
-              </div>
-            </div>
-
             <div class="config-field">
               <span class="config-label">CRT effects</span>
               <div class="config-control">

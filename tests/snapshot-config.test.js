@@ -114,6 +114,56 @@ function run() {
         console.log("PASS captureConfig: whole config minus mute/hum");
     }
 
+    // ---- per-slot display arrays and legacy scalar profiles ----------
+    {
+        const { SS, Config } = build();
+        Config.set({
+            vt100Phosphor: ["p1", "p4", "p3"],
+            keyClick: [true, false, true],
+            vt52ReverseVideo: [false, true, false],
+            ie15N2: [true, false, true],
+        });
+        const cap = SS.captureConfig();
+        assert.deepStrictEqual(plain(cap.vt100Phosphor), ["p1", "p4", "p3"],
+            "captureConfig keeps the per-slot phosphor array");
+        assert.deepStrictEqual(plain(cap.keyClick), [true, false, true],
+            "captureConfig keeps the per-slot key-click array");
+        assert.deepStrictEqual(plain(cap.vt52ReverseVideo), [false, true, false],
+            "captureConfig keeps the per-slot reverse-video array");
+        assert.deepStrictEqual(plain(cap.ie15N2), [true, false, true],
+            "captureConfig keeps the per-slot 15IE N2 array");
+
+        // A legacy scalar profile (an older state) broadcasts to all three
+        // slots, so restoring it still means "this choice on every terminal".
+        SS.applySnapshotConfig({ config: {
+            vt100Phosphor: "p3", keyClick: true, vt52ReverseVideo: true,
+            ie15N2: true,
+        } });
+        const scalar = Config.get();
+        assert.deepStrictEqual(plain(scalar.vt100Phosphor), ["p3", "p3", "p3"],
+            "legacy scalar phosphor profile broadcasts to all slots");
+        assert.deepStrictEqual(plain(scalar.keyClick), [true, true, true],
+            "legacy scalar keyClick profile broadcasts to all slots");
+        assert.deepStrictEqual(plain(scalar.vt52ReverseVideo), [true, true, true],
+            "legacy scalar reverse-video profile broadcasts to all slots");
+        assert.deepStrictEqual(plain(scalar.ie15N2), [true, true, true],
+            "legacy scalar 15IE N2 profile broadcasts to all slots");
+
+        // A per-slot profile survives unchanged.
+        SS.applySnapshotConfig({ config: {
+            vt100Phosphor: ["p1", "p3", "p4"],
+            keyClick: [false, true, false],
+            vt52ReverseVideo: [true, false, true],
+            ie15N2: [false, true, false],
+        } });
+        const perSlot = Config.get();
+        assert.deepStrictEqual(plain(perSlot.vt100Phosphor), ["p1", "p3", "p4"]);
+        assert.deepStrictEqual(plain(perSlot.keyClick), [false, true, false]);
+        assert.deepStrictEqual(plain(perSlot.vt52ReverseVideo), [true, false, true]);
+        assert.deepStrictEqual(plain(perSlot.ie15N2), [false, true, false]);
+        console.log("PASS per-slot display arrays and legacy scalar profiles");
+    }
+
     // ---- applySnapshotConfig: apply all, keep sound, baseline once ---
     {
         const { SS, Config, ViewerConfig, state } = build();
@@ -165,6 +215,16 @@ function run() {
         assert.strictEqual(SS.configNeedsReload({ config: { vt52Zoom: [true, false, false] } }), false);
         assert.strictEqual(SS.configNeedsReload({ config: { printerWidth: 80 } }), false);
         assert.strictEqual(SS.configNeedsReload({ config: { crtEffects: false } }), false);
+        // The per-terminal display options are live too: a state that changes
+        // them must not reload the page.
+        assert.strictEqual(
+            SS.configNeedsReload({ config: { vt100Phosphor: ["p1", "p4", "p3"] } }), false);
+        assert.strictEqual(
+            SS.configNeedsReload({ config: { keyClick: [true, false, false] } }), false);
+        assert.strictEqual(
+            SS.configNeedsReload({ config: { vt52ReverseVideo: [true, false, false] } }), false);
+        assert.strictEqual(
+            SS.configNeedsReload({ config: { ie15N2: [true, false, false] } }), false);
         console.log("PASS configNeedsReload: only the device set");
     }
 

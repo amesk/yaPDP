@@ -1188,6 +1188,9 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
   var rigEl = canvas.closest ? canvas.closest('.vt52-rig') : null;
   if (rigEl) {
     rigEl.dataset.dialect = kind;
+    // The unit lets per-terminal settings (phosphor, reverse video) find this
+    // rig without knowing the page id, and even while the page is hidden.
+    rigEl.dataset.unit = String(unit);
     // The artwork URL follows from the dialect, read back by the loader.
     if (kind === 'vt52') delete rigEl.dataset.artwork;
     else rigEl.dataset.artwork = drv.artwork;
@@ -1249,9 +1252,10 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     fontFamily: fontStack,
     cols: 80,
     rows: 24,
-    // The 15IE's KOI-7 N2 switch (see Config.ie15N2). Other dialects ignore
-    // the option: their constructors only read the keys they know.
-    n2Mode: !!(cfg && cfg.ie15N2)
+    // The 15IE's KOI-7 N2 switch (see Config.ie15N2), per terminal. Other
+    // dialects ignore the option: their constructors only read the keys they
+    // know.
+    n2Mode: !!(cfg && (Array.isArray(cfg.ie15N2) ? cfg.ie15N2[unit] : cfg.ie15N2))
   });
 
   // Intercept the native paste in the textarea (which would otherwise edit the
@@ -1398,7 +1402,13 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
   window.playKeyClick = function (unit) {
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     // The global "mute" flag silences every sound source, including this one.
-    if (!cfg || !cfg.keyClick || cfg.mute) return;
+    if (!cfg || cfg.mute) return;
+    // keyClick is a per-terminal array [console, TT1, TT2]. A legacy scalar
+    // still broadcasts to every slot so old callers keep working.
+    var enabled = Array.isArray(cfg.keyClick)
+        ? !!cfg.keyClick[unit]
+        : !!cfg.keyClick;
+    if (!enabled) return;
     // Ask the terminal that received the keystroke. Absent unit (an older caller
     // that has not been updated) means "no click" rather than a click on a
     // DECscope: silence is the safe default now that the click is not universal.
@@ -1724,79 +1734,115 @@ function applyCRTEffects(enabled) {
 
 // Apply the configured reverse-video mode to every live VT52 terminal
 // (console + user terminals). Non-canvas terminals simply ignore it.
+function vt52TerminalForUnit(unit) {
+  return (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
+      ? window.yapdpCore.terminals.get(unit) : null;
+}
+
+// The .vt52-rig of a terminal unit, even when its page is hidden. initVT52Page
+// stamps dataset.unit on the rig; the page-id fallback covers markup built
+// before that attribute existed.
+var VT52_RIG_PAGE_IDS = ['page-vt52-console', 'page-vt52', 'page-vt52-2'];
+function vt52RigForUnit(unit) {
+  if (typeof document === 'undefined') return null;
+  var rigs = document.querySelectorAll('.vt52-rig[data-unit]');
+  for (var i = 0; i < rigs.length; i++) {
+    if (Number(rigs[i].dataset.unit) === unit) return rigs[i];
+  }
+  var page = document.getElementById(VT52_RIG_PAGE_IDS[unit]);
+  return (page && page.querySelector) ? page.querySelector('.vt52-rig') : null;
+}
+
 /**
- * applyTerminalPhosphor(name) — light the VT100 tubes with the chosen phosphor.
+ * applyTerminalPhosphor(listOrScalar) — light the VT100 tubes with the chosen
+ * phosphor, per terminal [console TT0, TTY1, TTY2].
  *
  * Only the VT100 takes the option: the VT52 was never offered another phosphor,
  * and its dialect pins p4 through powerOnState(), so a value pushed here is
  * ignored by a DECscope on its own. The three tubes are p4 white, p1 green and
  * p3 amber — the LATER phosphor (the VT220 era and after; a DEC factory option
- * from the VT300 series, never a VT100 one). The stylesheet gets the same choice
- * through the body's data-phosphor attribute, because it paints the tube's
- * surround, the plain-text field and the phosphor halo — the canvas paints the
- * glyphs, and if only one side moved the picture would come apart. Anything
- * unrecognised falls back to p4, so a hand-edited config cannot leave the canvas
- * and the stylesheet on two different tubes.
+ * from the VT300 series, never a VT100 one). The stylesheet reads the rig's own
+ * data-phosphor attribute, because it paints the tube's surround and the
+ * plain-text field — the canvas paints the glyphs, and if only one side moved
+ * the picture would come apart. Anything unrecognised falls back to p4, so a
+ * hand-edited config cannot leave the canvas and the stylesheet on two tubes.
+ * A legacy scalar applies the same tube to every slot; an array is per slot.
  */
-function applyTerminalPhosphor(name) {
+function applyTerminalPhosphorSlot(unit, name) {
   var phosphor = (name === 'p1' || name === 'p3') ? name : 'p4';
-  // The phosphor is the VT100's alone. Every dialect shares ONE registry
-  // (window.yapdpCore.terminals), so vt100Get(u) happily returns a DECscope that
-  // happens to sit on that unit — iterating it lit the whole machine green and
-  // overrode the pin the VT52 dialect states in powerOnState(). Ask the terminal
-  // whether it takes a phosphor at all: the VT100 dialect says yes, the VT52
-  // does not implement it, so it is left on P4.
-  for (var u = 0; u <= 2; u++) {
-    var t = (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
-        ? window.yapdpCore.terminals.get(u) : null;
-    if (!t || !t.acceptsPhosphor) continue;
-    if (typeof t.setPhosphor === 'function') t.setPhosphor(phosphor);
+  // Every dialect shares ONE registry (window.yapdpCore.terminals), so ask the
+  // terminal whether it takes a phosphor at all: the VT100 dialect says yes,
+  // the VT52 does not implement it, so it is left on P4.
+  var t = vt52TerminalForUnit(unit);
+  if (t && t.acceptsPhosphor && typeof t.setPhosphor === 'function') {
+    t.setPhosphor(phosphor);
   }
-  document.body.setAttribute('data-phosphor', phosphor);
+  var rig = vt52RigForUnit(unit);
+  if (rig && rig.dataset) rig.dataset.phosphor = phosphor;
 }
 
-function applyVT52ReverseVideo(enabled) {
+function applyTerminalPhosphor(listOrScalar) {
+  var isList = Array.isArray(listOrScalar);
+  for (var u = 0; u <= 2; u++) {
+    applyTerminalPhosphorSlot(u, isList ? listOrScalar[u] : listOrScalar);
+  }
+  // A legacy body[data-phosphor] from an older build would repaint every tube
+  // with one choice; the rigs carry their own attribute now.
+  if (typeof document !== 'undefined' && document.body &&
+      document.body.hasAttribute && document.body.hasAttribute('data-phosphor')) {
+    document.body.removeAttribute('data-phosphor');
+  }
+}
+
+function applyVT52ReverseVideoSlot(unit, enabled) {
   // The canvas renderer swaps its own fg/bg (see setReverseVideo in the engine);
-  // the tube AROUND the canvas is styled from CSS, so a class tells the
-  // stylesheet to flip --vt52-bg/--vt52-fg with it. Without that the white
-  // reverse-video screen sat inside a dark CRT border.
+  // the tube AROUND the canvas is styled from CSS, so a class on the DECscope
+  // rig tells the stylesheet to flip --vt52-bg/--vt52-fg with it.
   //
   // Reverse video is the DECscope's OWN panel switch — the VT100 has no such
-  // control, only the SGR 7 attribute the software sends. So the class goes on
-  // each DECscope RIG rather than on <body> (a body class repainted every tube,
-  // VT100 included), and the walk asks each terminal whether it takes the switch
-  // at all: the terminals share one registry, so vt52Get(u) also returns a VT100
-  // sitting on that unit.
+  // control. Ask the terminal whether it takes the switch at all: the terminals
+  // share one registry, so vt52Get(u) also returns a VT100 sitting on that unit.
+  var t = vt52TerminalForUnit(unit);
+  if (!t || !t.acceptsReverseVideo) return;   // the VT100 has no such switch
+  if (typeof t.setReverseVideo === 'function') t.setReverseVideo(!!enabled);
+  var rig = vt52RigForUnit(unit);
+  if (!rig) return;
+  if (rig.dataset && rig.dataset.dialect === 'vt100') return;
+  rig.classList.toggle('reverse-video', !!enabled);
+  // The dataset carries the applied flag per rig, so a page change can keep
+  // the class in step without a body-wide flag.
+  if (rig.dataset) rig.dataset.reverseVideo = enabled ? '1' : '0';
+}
+
+function applyVT52ReverseVideo(listOrScalar) {
+  // A legacy scalar keeps flipping every accepting unit (the e2e suite calls
+  // it with a boolean); an array carries one flag per slot.
+  var isList = Array.isArray(listOrScalar);
   for (var u = 0; u <= 2; u++) {
-    var t = (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
-        ? window.yapdpCore.terminals.get(u) : null;
-    if (!t || !t.acceptsReverseVideo) continue;   // the VT100 has no such switch
-    if (typeof t.setReverseVideo === 'function') t.setReverseVideo(!!enabled);
+    applyVT52ReverseVideoSlot(u, isList ? listOrScalar[u] : listOrScalar);
   }
-  // The class goes on the DECscope rigs; the selector keys off data-dialect, so
-  // the CSS no longer has to infer the terminal from which artwork it named.
-  // The class goes on the DECscope rigs; the selector keys off data-dialect, so
-  // the CSS no longer has to infer the terminal from which artwork it named.
-  // The tube's surround is styled from CSS, and the class has to sit on the
-  // DECscope's rig rather than on <body> — a body class repainted the VT100's
-  // tube too. Vt52Zoom owns that per-rig stamping, and re-applies it on every
-  // page change, because a rig on a hidden page is not reachable from here.
-  document.body.classList.toggle('vt52-reverse-video', !!enabled);
+  // Vt52Zoom owns re-stamping on page changes; ask it to re-read the per-rig
+  // flags now so a hidden page is caught up too.
   if (typeof Vt52Zoom !== 'undefined' && typeof Vt52Zoom.applyReverseVideo === 'function') {
     Vt52Zoom.applyReverseVideo();
   }
 }
 
 // KOI-7 N2 for the 15IE-00-013: one character register with no SO/SI shift
-// codes. A configuration switch, not guest state, so it is pushed into every
-// live 15IE and takes effect without a reboot. The flag is the dialect's own —
-// the DECscope and the VT100 never declare it, so they are skipped.
-function applyIE15N2Mode(enabled) {
+// codes. A configuration switch, not guest state, so it is pushed into the
+// matching live 15IE slot and takes effect without a reboot. The flag is the
+// dialect's own — the DECscope and the VT100 never declare it, so they are
+// skipped. A legacy scalar still broadcasts to all slots.
+function applyIE15N2Slot(unit, enabled) {
+  var t = vt52TerminalForUnit(unit);
+  if (!t || typeof t.n2 !== 'boolean') return;   // not a 15IE-00-013
+  t.n2 = !!enabled;
+}
+
+function applyIE15N2Mode(listOrScalar) {
+  var isList = Array.isArray(listOrScalar);
   for (var u = 0; u <= 2; u++) {
-    var t = (typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
-        ? window.yapdpCore.terminals.get(u) : null;
-    if (!t || typeof t.n2 !== 'boolean') continue;   // not a 15IE-00-013
-    t.n2 = !!enabled;
+    applyIE15N2Slot(u, isList ? listOrScalar[u] : listOrScalar);
   }
 }
 
@@ -1974,7 +2020,20 @@ window.configConfirmLeave = function (onLeave, onStay) {
 // page), so both tab sets share the same markup, styling and behaviour.
 function initConfigTabs() {
   document.querySelectorAll('.config-tabs').forEach(function (container) {
-    var tabs = container.querySelectorAll('.config-tab');
+    // A tab set can be NESTED inside another one's panel: the Equipment panel
+    // splits its devices into Console / TTY1 / TTY2 / Printer / Vector display
+    // with the same classes. Take only THIS container's own bar (a direct
+    // child), or the outer set would also toggle the nested panels and both
+    // handlers would fight over the same aria-controls list.
+    var bar = null;
+    for (var b = 0; b < container.children.length; b++) {
+      if (container.children[b].classList.contains('config-tab-bar')) {
+        bar = container.children[b];
+        break;
+      }
+    }
+    if (!bar) return;
+    var tabs = bar.querySelectorAll('.config-tab');
     if (!tabs.length) return;
 
     // Only the Storage tab set keeps its selection across page switches and
@@ -2106,10 +2165,72 @@ function applyMachinePower(powerOn, skipAutoBoot) {
 }
 window.applyMachinePower = applyMachinePower;
 
+// ---- Equipment tab: which optional fields each terminal type owns ----------
+// A pure table from the Equipment device types to the optional fields that
+// apply to them. updateEquipmentVisibility() hides everything that is not
+// listed, and readForm() trusts a control only while it is visible, so a value
+// left in a field the operator cannot see can neither go stale nor make the
+// form look dirty. Kept at module scope so a test can run it on its own (see
+// tests/config-equipment-tabs.test.js).
+function equipmentVisibleFields(consoleType, tty1Type, tty2Type) {
+  function isVt100(v) { return v === 'vt100'; }
+  function isIe15(v) { return v === 'ie15'; }
+  // The VT52-family display: the DECscope and the 15IE-00-013, which borrows
+  // the tube and therefore keeps the DECscope's reverse-video switch.
+  function isVt52Family(v) { return v === 'vt52' || v === 'ie15'; }
+  var tty1Installed = tty1Type !== 'none';
+  // TT2 is only ever installed behind TT1 (updateTerminalOrder keeps the pair
+  // consistent), so its fields follow the same rule.
+  var tty2Installed = tty1Installed && tty2Type !== 'none';
+  var visible = {
+    'config-field-ie15N2': isIe15(consoleType),
+    'config-field-ie15N2_1': tty1Installed && isIe15(tty1Type),
+    'config-field-ie15N2_2': tty2Installed && isIe15(tty2Type),
+    'config-field-printWidth': false,
+    'config-field-teletypeSpeed': false,
+    'config-field-upperCaseOnly': false,
+    'config-field-forceUpperCaseOut': false,
+    'config-field-serialBaud1': tty1Installed,
+    'config-field-serialBaud2': tty2Installed,
+    // Per-terminal display options, one field per slot [console, TT1, TT2]:
+    // key click and phosphor belong to a VT100 slot, reverse video to a
+    // VT52-family slot.
+    'config-field-keyClick0': isVt100(consoleType),
+    'config-field-vt100Phosphor0': isVt100(consoleType),
+    'config-field-vt52ReverseVideo0': isVt52Family(consoleType),
+    'config-field-keyClick1': tty1Installed && isVt100(tty1Type),
+    'config-field-vt100Phosphor1': tty1Installed && isVt100(tty1Type),
+    'config-field-vt52ReverseVideo1': tty1Installed && isVt52Family(tty1Type),
+    'config-field-keyClick2': tty2Installed && isVt100(tty2Type),
+    'config-field-vt100Phosphor2': tty2Installed && isVt100(tty2Type),
+    'config-field-vt52ReverseVideo2': tty2Installed && isVt52Family(tty2Type)
+  };
+  if (consoleType === 'teletype') {
+    visible['config-field-printWidth'] = true;
+    visible['config-field-teletypeSpeed'] = true;
+    visible['config-field-upperCaseOnly'] = true;
+    visible['config-field-forceUpperCaseOut'] = true;
+  }
+  return visible;
+}
+
 // ---- CONFIG page form: populate controls and wire up events ----
 function initConfigForm() {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (!cfg) return;
+
+  // Per-slot config arrays always carry three entries in a validated config; a
+  // legacy scalar broadcasts to all three slots so an old state still fills
+  // the form correctly.
+  function asTriple(value, fallback) {
+    if (value === undefined || value === null) return [fallback, fallback, fallback];
+    if (!Array.isArray(value)) return [value, value, value];
+    return [
+      typeof value[0] === 'undefined' ? fallback : value[0],
+      typeof value[1] === 'undefined' ? fallback : value[1],
+      typeof value[2] === 'undefined' ? fallback : value[2]
+    ];
+  }
 
   var consoleSelect = document.getElementById('config-consoleType');
   // The console type used to be a radio group. Callers below iterate `radios`
@@ -2119,7 +2240,13 @@ function initConfigForm() {
   function radioValue() {
     return consoleSelect ? consoleSelect.value : 'teletype';
   }
-  var phosphorRadios = document.querySelectorAll('input[name="vt100Phosphor"]');
+  // One radio group per terminal slot (console 0, TTY1 1, TTY2 2): the groups
+  // have distinct names so the three terminals keep independent choices.
+  var phosphorRadios = [
+    document.querySelectorAll('input[name="vt100Phosphor0"]'),
+    document.querySelectorAll('input[name="vt100Phosphor1"]'),
+    document.querySelectorAll('input[name="vt100Phosphor2"]')
+  ];
   var speedSelect = document.getElementById('config-teletypeSpeed');
   // Same projection for the teletype speed.
   var speedRadios = speedSelect ? [speedSelect] : [];
@@ -2160,13 +2287,30 @@ function initConfigForm() {
   var vt11El = document.getElementById('config-vt11');
   var pwEl = document.getElementById('config-printWidth');
   var pwrEl = document.getElementById('config-printerWidth');
-  var kcEl = document.getElementById('config-keyClick');
+  var keyClickEls = [
+    document.getElementById('config-keyClick0'),
+    document.getElementById('config-keyClick1'),
+    document.getElementById('config-keyClick2')
+  ];
   var upperCaseEl = document.getElementById('config-upperCaseOnly');
   var pdpUpperEl = document.getElementById('config-forceUpperCaseOut');
-  var vt52RevEl = document.getElementById('config-vt52ReverseVideo');
+  var reverseVideoEls = [
+    document.getElementById('config-vt52ReverseVideo0'),
+    document.getElementById('config-vt52ReverseVideo1'),
+    document.getElementById('config-vt52ReverseVideo2')
+  ];
   var crtEl = document.getElementById('config-crtEffects');
   var textModeEl = document.getElementById('config-vt52TextMode');
-  var ie15N2El = document.getElementById('config-ie15N2');
+  var ie15FieldIds = [
+    'config-field-ie15N2',
+    'config-field-ie15N2_1',
+    'config-field-ie15N2_2'
+  ];
+  var ie15N2Els = [
+    document.getElementById('config-ie15N2'),
+    document.getElementById('config-ie15N2_1'),
+    document.getElementById('config-ie15N2_2')
+  ];
   var humEl = document.getElementById('config-hum');
   var pbEl = document.getElementById('config-photoBackdrop');
   var confirmRebootEl = document.getElementById('config-confirmReboot');
@@ -2198,7 +2342,14 @@ function initConfigForm() {
 
   // Populate the form from the persisted config.
   setRadioChecked(radios, cfg.consoleType);
-  setRadioChecked(phosphorRadios, cfg.vt100Phosphor);
+  // Per-terminal phosphor: Config.validate() guarantees three entries, and the
+  // helper still accepts a legacy scalar if an older object reaches this form.
+  var storedPhosphors = asTriple(cfg.vt100Phosphor, 'p4');
+  phosphorRadios.forEach(function (group, i) {
+    var p = (storedPhosphors[i] === 'p1' || storedPhosphors[i] === 'p3')
+        ? storedPhosphors[i] : 'p4';
+    setRadioChecked(group, p);
+  });
   setRadioChecked(speedRadios, cfg.teletypeSpeed);
   // The count is no longer a control of its own: TT1 and TT2 each name
   // themselves, and "None" is an empty slot. Close any gap so the installed
@@ -2226,13 +2377,22 @@ function initConfigForm() {
   if (vt11El) vt11El.checked = cfg.vt11;
   if (pwEl) pwEl.value = String(cfg.printWidth);
   if (pwrEl) pwrEl.value = String(cfg.printerWidth);
-  if (kcEl) kcEl.checked = cfg.keyClick;
+  var storedKeyClicks = asTriple(cfg.keyClick, false);
+  var storedReverseVideos = asTriple(cfg.vt52ReverseVideo, false);
+  keyClickEls.forEach(function (el, i) {
+    if (el) el.checked = Boolean(storedKeyClicks[i]);
+  });
   if (upperCaseEl) upperCaseEl.checked = cfg.upperCaseOnly;
   if (pdpUpperEl) pdpUpperEl.checked = cfg.forceUpperCaseOut;
-  if (vt52RevEl) vt52RevEl.checked = cfg.vt52ReverseVideo;
+  reverseVideoEls.forEach(function (el, i) {
+    if (el) el.checked = Boolean(storedReverseVideos[i]);
+  });
   if (crtEl) crtEl.checked = cfg.crtEffects;
   if (textModeEl) textModeEl.checked = cfg.vt52TextMode;
-  if (ie15N2El) ie15N2El.checked = cfg.ie15N2;
+  var storedIe15N2 = asTriple(cfg.ie15N2, false);
+  ie15N2Els.forEach(function (el, i) {
+    if (el) el.checked = Boolean(storedIe15N2[i]);
+  });
   if (humEl) humEl.checked = cfg.hum;
   if (pbEl) pbEl.checked = cfg.photoBackdrop;
   if (confirmRebootEl) confirmRebootEl.checked = cfg.confirmReboot;
@@ -2252,7 +2412,71 @@ function initConfigForm() {
   // the fixed option lists, so they always survive Config.validate() unchanged.
   function readForm() {
     var consoleType = radioValue();
-    var teletypeSpeed = speedValue();
+    // A field hidden for the selected terminal type is NOT part of the form:
+    // its control keeps whatever value it last had, and reading it would
+    // either resurrect a stale value or mark the form dirty for a setting the
+    // operator cannot even see. The persisted value is what Apply would write
+    // anyway, and every hideable option is a LIVE one (persisted on change),
+    // so the two agree for every field that can be hidden.
+    function saved(key) {
+      return (typeof Config !== 'undefined' && Config.get)
+          ? Config.get()[key] : cfg[key];
+    }
+    // One slot of a per-terminal array, with legacy-scalar tolerance (an older
+    // Config object may still carry the broadcast scalar).
+    function savedSlot(key, index, fallback) {
+      var stored = saved(key);
+      if (Array.isArray(stored)) {
+        return (typeof stored[index] === 'undefined') ? fallback : stored[index];
+      }
+      return (stored === undefined || stored === null) ? fallback : stored;
+    }
+    function fieldHidden(fieldId) {
+      var f = document.getElementById(fieldId);
+      return !!(f && f.hidden);
+    }
+    var teletypeSpeed = fieldHidden('config-field-teletypeSpeed')
+        ? saved('teletypeSpeed') : speedValue();
+    var baudValues = serialValues();
+    ['config-field-serialBaud0', 'config-field-serialBaud1',
+      'config-field-serialBaud2'].forEach(function (id, i) {
+      if (!fieldHidden(id)) return;
+      var stored = saved('serialBaud');
+      if (stored && typeof stored[i] === 'number') baudValues[i] = stored[i];
+    });
+    // Per-terminal display options, read per slot: a hidden field keeps the
+    // persisted value (readForm ignores a control the operator cannot see).
+    function slotPhosphor(index) {
+      if (!fieldHidden('config-field-vt100Phosphor' + index)) {
+        var group = phosphorRadios[index];
+        if (group && group.length) {
+          for (var r = 0; r < group.length; r++) {
+            if (group[r].checked) return group[r].value;
+          }
+        }
+      }
+      var stored = savedSlot('vt100Phosphor', index, 'p4');
+      return (stored === 'p1' || stored === 'p3') ? stored : 'p4';
+    }
+    var keyClickValues = [false, false, false];
+    var phosphorValues = ['p4', 'p4', 'p4'];
+    var reverseVideoValues = [false, false, false];
+    var ie15N2Values = [false, false, false];
+    for (var slot = 0; slot < 3; slot++) {
+      var kcSlot = keyClickEls[slot];
+      keyClickValues[slot] = fieldHidden('config-field-keyClick' + slot)
+          ? Boolean(savedSlot('keyClick', slot, false))
+          : ((kcSlot) ? kcSlot.checked : Boolean(savedSlot('keyClick', slot, false)));
+      phosphorValues[slot] = slotPhosphor(slot);
+      var rvSlot = reverseVideoEls[slot];
+      reverseVideoValues[slot] = fieldHidden('config-field-vt52ReverseVideo' + slot)
+          ? Boolean(savedSlot('vt52ReverseVideo', slot, false))
+          : ((rvSlot) ? rvSlot.checked : Boolean(savedSlot('vt52ReverseVideo', slot, false)));
+      var n2Slot = ie15N2Els[slot];
+      ie15N2Values[slot] = fieldHidden(ie15FieldIds[slot])
+          ? Boolean(savedSlot('ie15N2', slot, false))
+          : ((n2Slot) ? n2Slot.checked : Boolean(savedSlot('ie15N2', slot, false)));
+    }
     return {
       consoleType: consoleType,
       // Derived: the number of slots that name a terminal. The form has no
@@ -2266,26 +2490,30 @@ function initConfigForm() {
       })(),
       printer: (printerEl) ? printerEl.checked : cfg.printer,
       vt11: (vt11El) ? vt11El.checked : cfg.vt11,
-      printWidth: (pwEl) ? Number(pwEl.value) : cfg.printWidth,
+      printWidth: fieldHidden('config-field-printWidth')
+          ? saved('printWidth')
+          : ((pwEl) ? Number(pwEl.value) : cfg.printWidth),
       printerWidth: (pwrEl) ? Number(pwrEl.value) : cfg.printerWidth,
       teletypeSpeed: teletypeSpeed,
       // Per-channel DL11 line speed (console, TT1, TT2). Live: read here so the
       // dirty check compares it like every other form field.
-      serialBaud: serialValues(),
-      keyClick: (kcEl) ? kcEl.checked : cfg.keyClick,
-      upperCaseOnly: (upperCaseEl) ? upperCaseEl.checked : cfg.upperCaseOnly,
-      forceUpperCaseOut: (pdpUpperEl) ? pdpUpperEl.checked : cfg.forceUpperCaseOut,
-      vt52ReverseVideo: (vt52RevEl) ? vt52RevEl.checked : cfg.vt52ReverseVideo,
+      serialBaud: baudValues,
+      // Per-terminal VT100 key click [console, TT1, TT2].
+      keyClick: keyClickValues,
+      upperCaseOnly: fieldHidden('config-field-upperCaseOnly')
+          ? saved('upperCaseOnly')
+          : ((upperCaseEl) ? upperCaseEl.checked : cfg.upperCaseOnly),
+      forceUpperCaseOut: fieldHidden('config-field-forceUpperCaseOut')
+          ? saved('forceUpperCaseOut')
+          : ((pdpUpperEl) ? pdpUpperEl.checked : cfg.forceUpperCaseOut),
+      // Per-terminal DECscope reverse video [console, TT1, TT2].
+      vt52ReverseVideo: reverseVideoValues,
       crtEffects: (crtEl) ? crtEl.checked : cfg.crtEffects,
-      // Live like crtEffects: the radio saves on change, so read the persisted
-      // value. Reading the DOM here made a phosphor pick that was already in
-      // effect and already saved still count as an uncommitted edit — and the
-      // leave-page dialog fired on a setting that was plainly applied.
-      vt100Phosphor: (typeof Config !== 'undefined')
-          ? Config.get().vt100Phosphor
-          : cfg.vt100Phosphor,
+      // Per-terminal VT100 phosphor [console, TT1, TT2].
+      vt100Phosphor: phosphorValues,
       vt52TextMode: (textModeEl) ? textModeEl.checked : cfg.vt52TextMode,
-      ie15N2: (ie15N2El) ? ie15N2El.checked : cfg.ie15N2,
+      // Per-terminal 15IE KOI-7 N2 switch [console, TT1, TT2].
+      ie15N2: ie15N2Values,
       hum: (humEl) ? humEl.checked : cfg.hum,
       photoBackdrop: (pbEl) ? pbEl.checked : cfg.photoBackdrop,
       // confirmReboot is a live setting that can also be toggled from the
@@ -2311,8 +2539,9 @@ function initConfigForm() {
     };
   }
 
-  // Element-wise compare for the per-terminal dialect array (a plain !== would
-  // compare by reference and always report "dirty").
+  // Element-wise compare for the per-terminal arrays (dialect, line speed,
+  // key click, phosphor, reverse video): a plain !== compares by reference and
+  // would always report "dirty".
   function sameTypes(a, b) {
     a = a || []; b = b || [];
     if (a.length !== b.length) return false;
@@ -2342,7 +2571,7 @@ function initConfigForm() {
     var current = Config.get();
     var form = readForm();
     return form.consoleType !== current.consoleType ||
-      form.vt100Phosphor !== current.vt100Phosphor ||
+      !sameTypes(form.vt100Phosphor, current.vt100Phosphor) ||
       form.userTerminals !== current.userTerminals ||
       !sameInstalledTypes(form, current) ||
       form.printer !== current.printer ||
@@ -2351,10 +2580,11 @@ function initConfigForm() {
       form.printerWidth !== current.printerWidth ||
       form.teletypeSpeed !== current.teletypeSpeed ||
       !sameTypes(form.serialBaud, current.serialBaud) ||
-      form.keyClick !== current.keyClick ||
+      !sameTypes(form.keyClick, current.keyClick) ||
       form.upperCaseOnly !== current.upperCaseOnly ||
       form.forceUpperCaseOut !== current.forceUpperCaseOut ||
-      form.vt52ReverseVideo !== current.vt52ReverseVideo ||
+      !sameTypes(form.vt52ReverseVideo, current.vt52ReverseVideo) ||
+      !sameTypes(form.ie15N2, current.ie15N2) ||
       form.crtEffects !== current.crtEffects ||
       form.vt52TextMode !== current.vt52TextMode ||
       form.hum !== current.hum ||
@@ -2396,13 +2626,12 @@ function initConfigForm() {
     updateDirtyUI();
   }
 
-  // Conditional state on the Equipment tab: teletype-only parameters are
-  // active only when the console terminal is a teletype, and the printer
-  // width only when an LP11 is installed. Inapplicable fields are dimmed and
-  // their controls disabled (see .config-field.config-disabled in
-  // css/pdp11.css) instead of being hidden — the form reads as a stable list
-  // where greyed-out options explain their dependency, and the Defaults/Apply
-  // bar below it never jumps.
+  // Conditional state on the Equipment tab. Device-type fields are HIDDEN when
+  // they do not apply to the selected terminal (each device has its own tab
+  // now, so an inapplicable parameter is simply not part of that tab); the
+  // printer width is still DIMMED, because "needs the printer" reads better as
+  // a greyed-out row than as a vanishing one (see .config-field.config-disabled
+  // in css/pdp11.css).
   function setFieldDisabled(field, disabled) {
     field.classList.toggle('config-disabled', disabled);
     var controls = field.querySelectorAll('input, select, button');
@@ -2411,79 +2640,37 @@ function initConfigForm() {
     }
   }
 
-  function updateEquipmentVisibility() {
-    var teletype = (radioValue() === 'teletype');
-    var ttyFields = [
-      document.getElementById('config-field-printWidth'),
-      document.getElementById('config-field-teletypeSpeed'),
-      document.getElementById('config-field-upperCaseOnly'),
-      document.getElementById('config-field-forceUpperCaseOut')
-    ];
-    for (var k = 0; k < ttyFields.length; k++) {
-      if (ttyFields[k]) setFieldDisabled(ttyFields[k], !teletype);
+  // A hidden field leaves the layout entirely (unlike .config-disabled, which
+  // keeps a dimmed row that explains the dependency). Its controls are disabled
+  // too, so the tab order skips them and nothing can edit an invisible control;
+  // readForm() ignores the value while the field is hidden.
+  function setFieldHidden(fieldId, hidden) {
+    var f = document.getElementById(fieldId);
+    if (!f) return;
+    f.hidden = hidden;
+    var controls = f.querySelectorAll('input, select, button');
+    for (var i = 0; i < controls.length; i++) {
+      controls[i].disabled = hidden;
     }
+  }
+
+  function updateEquipmentVisibility() {
+    // The optional fields each terminal type owns (equipmentVisibleFields).
+    var types = selectedTypes();
+    var visible = equipmentVisibleFields(radioValue(), types[0], types[1]);
+    Object.keys(visible).forEach(function (id) {
+      setFieldHidden(id, !visible[id]);
+    });
+
+    // The printer width keeps its dimmed look: it is a parameter OF the LP11
+    // tab, and "needs the printer" reads better greyed out than vanished.
     var pwField = document.getElementById('config-field-printerWidth');
     if (pwField) setFieldDisabled(pwField, !(printerEl && printerEl.checked));
 
-    // A line-speed select for an absent user terminal is meaningless: dim it
-    // with the terminal (the stored value survives, like the type selects).
-    // The console field is deliberately NOT in this rule: tty0 always exists.
-    var sb1Field = document.getElementById('config-field-serialBaud1');
-    if (sb1Field) setFieldDisabled(sb1Field, derivedCount() < 1);
-    var sb2Field = document.getElementById('config-field-serialBaud2');
-    if (sb2Field) setFieldDisabled(sb2Field, derivedCount() < 2);
-
-    // The phosphor option belongs to the VT100 alone: the VT52 shipped only in
-    // P4 and its dialect pins it. Dim the radios unless the console — or one of
-    // the user terminals — is a VT100, mirroring how the teletype fields go dim
-    // for a graphical console.
-    // How many user terminals does this configuration actually have? A select
-    // for an absent terminal keeps whatever it last held, and reading it made a
-    // stale TT2=VT100 claim a VT100 that is not installed.
-    var termCount = derivedCount();
-    function presentTypes() {
-      var out = [];
-      if (!userTermTypeEls) return out;
-      for (var p = 0; p < userTermTypeEls.length; p++) {
-        if (p >= termCount) break;          // beyond the count: not installed
-        if (userTermTypeEls[p]) out.push(userTermTypeEls[p].value);
-      }
-      return out;
-    }
-
-    var anyVt100 = (radioValue() === 'vt100');
-    if (!anyVt100) {
-      var types100 = presentTypes();
-      for (var t100 = 0; t100 < types100.length; t100++) {
-        if (types100[t100] === 'vt100') anyVt100 = true;
-      }
-    }
-    var phField = document.getElementById('config-field-vt100Phosphor');
-    if (phField) setFieldDisabled(phField, !anyVt100);
-
-    // Same rule for the key click: it is the VT100's setting, and a machine with
-    // no VT100 anywhere cannot use it.
-    var kcField = document.getElementById('config-field-keyClick');
-    if (kcField) setFieldDisabled(kcField, !anyVt100);
-
-    // And the mirror image for the DECscope's own switch: reverse video
-    // belongs to the VT52 family (the DECscope and the 15IE-00-013, which
-    // borrows the tube), so it dims when the machine holds none of them.
-    function vt52Family(v) { return v === 'vt52' || v === 'ie15'; }
-    var anyVt52 = vt52Family(radioValue());
-    if (!anyVt52) {
-      var types52 = presentTypes();     // installed terminals only, as above
-      for (var t52 = 0; t52 < types52.length; t52++) {
-        if (vt52Family(types52[t52])) anyVt52 = true;
-      }
-    }
-    var rvField = document.getElementById('config-field-vt52ReverseVideo');
-    if (rvField) setFieldDisabled(rvField, !anyVt52);
-
-    // KOI-7 N2 belongs to the 15IE-00-013's character generator alone, so the
-    // switch dims unless the console is that terminal.
-    var n2Field = document.getElementById('config-field-ie15N2');
-    if (n2Field) setFieldDisabled(n2Field, radioValue() !== 'ie15');
+    // KOI-7 N2 belongs to the 15IE-00-013's character generator alone; the
+    // visibility table above already hides it for every other console. The
+    // per-terminal VT100/VT52 fields are hidden as well (not dimmed), each one
+    // only when its own slot has the matching terminal type.
   }
 
   // Apply: persist the whole form in one Config.set() call, then reload only
@@ -2560,15 +2747,21 @@ function initConfigForm() {
     });
   });
 
-  // The phosphor radios are live: they repaint and save at once, so a form that
-  // still differed from the saved config would raise the leave-page dialog for a
-  // setting that is plainly in effect.
-  phosphorRadios.forEach(function (el) {
-    if (el) el.addEventListener('change', function () {
-      if (!this.checked) return;
-      applyTerminalPhosphor(this.value);
-      if (typeof Config !== 'undefined') Config.set({ vt100Phosphor: this.value });
-      updateDirtyUI();
+  // The phosphor radios are live per terminal: each group changes one slot,
+  // copies the whole array, persists it and repaints only that terminal.
+  phosphorRadios.forEach(function (group, slot) {
+    if (!group) return;
+    group.forEach(function (el) {
+      if (!el) return;
+      el.addEventListener('change', function () {
+        if (!this.checked) return;
+        var current = (typeof Config !== 'undefined') ? Config.get() : cfg;
+        var next = asTriple(current.vt100Phosphor, 'p4');
+        next[slot] = this.value;
+        if (typeof Config !== 'undefined') Config.set({ vt100Phosphor: next });
+        applyTerminalPhosphorSlot(slot, this.value);
+        updateDirtyUI();
+      });
     });
   });
 
@@ -2632,12 +2825,18 @@ function initConfigForm() {
       updateDirtyUI();
     });
   }
-  if (kcEl) {
-    kcEl.addEventListener('change', function () {
-      if (typeof Config !== 'undefined') Config.set({ keyClick: this.checked });
+  // Per-terminal VT100 key click: persist the whole array with this slot
+  // changed; playKeyClick() reads the array live on the next keystroke.
+  keyClickEls.forEach(function (el, slot) {
+    if (!el) return;
+    el.addEventListener('change', function () {
+      var current = (typeof Config !== 'undefined') ? Config.get() : cfg;
+      var next = asTriple(current.keyClick, false);
+      next[slot] = this.checked;
+      if (typeof Config !== 'undefined') Config.set({ keyClick: next });
       updateDirtyUI();
     });
-  }
+  });
   // Force PDP Output Uppercase applies immediately (no reload, no Apply): the
   // console printer reads Config.forceUpperCaseOut per printed character, so
   // persisting the checkbox is all it takes (see the foldGlyph option in
@@ -2648,23 +2847,34 @@ function initConfigForm() {
       updateDirtyUI();
     });
   }
-  // VT52 reverse video applies immediately to the live terminals (no reload).
-  if (vt52RevEl) {
-    vt52RevEl.addEventListener('change', function () {
-      if (typeof Config !== 'undefined') Config.set({ vt52ReverseVideo: this.checked });
-      applyVT52ReverseVideo(this.checked);
+  // Per-terminal VT52 reverse video applies immediately to its own terminal
+  // (no reload): persist the whole array with this slot changed.
+  reverseVideoEls.forEach(function (el, slot) {
+    if (!el) return;
+    el.addEventListener('change', function () {
+      var current = (typeof Config !== 'undefined') ? Config.get() : cfg;
+      var next = asTriple(current.vt52ReverseVideo, false);
+      next[slot] = this.checked;
+      if (typeof Config !== 'undefined') Config.set({ vt52ReverseVideo: next });
+      applyVT52ReverseVideoSlot(slot, this.checked);
       updateDirtyUI();
     });
-  }
+  });
   // The 15IE character set applies immediately (no reload): push the KOI-7 N2
   // flag into the live terminals.
-  if (ie15N2El) {
-    ie15N2El.addEventListener('change', function () {
-      if (typeof Config !== 'undefined') Config.set({ ie15N2: this.checked });
-      applyIE15N2Mode(this.checked);
+  // Per-terminal 15IE character set: persist the whole array with this slot
+  // changed and push the flag into that slot's live terminal.
+  ie15N2Els.forEach(function (el, slot) {
+    if (!el) return;
+    el.addEventListener('change', function () {
+      var current = (typeof Config !== 'undefined') ? Config.get() : cfg;
+      var next = asTriple(current.ie15N2, false);
+      next[slot] = this.checked;
+      if (typeof Config !== 'undefined') Config.set({ ie15N2: next });
+      applyIE15N2Slot(slot, this.checked);
       updateDirtyUI();
     });
-  }
+  });
   // CRT effects apply immediately (no reload): toggling the body class that
   // drives the pure-CSS flicker/roll overlays (see css/pdp11.css).
   if (crtEl) {
@@ -2761,11 +2971,26 @@ function initConfigForm() {
       if (vt11El) vt11El.checked = d.vt11;
       if (pwEl) pwEl.value = String(d.printWidth);
       if (pwrEl) pwrEl.value = String(d.printerWidth);
-      if (kcEl) kcEl.checked = d.keyClick;
-      if (vt52RevEl) vt52RevEl.checked = d.vt52ReverseVideo;
+      var dKeyClicks = asTriple(d.keyClick, false);
+      var dPhosphors = asTriple(d.vt100Phosphor, 'p4');
+      var dReverseVideos = asTriple(d.vt52ReverseVideo, false);
+      keyClickEls.forEach(function (el, i) {
+        if (el) el.checked = Boolean(dKeyClicks[i]);
+      });
+      phosphorRadios.forEach(function (group, i) {
+        var p = (dPhosphors[i] === 'p1' || dPhosphors[i] === 'p3')
+            ? dPhosphors[i] : 'p4';
+        setRadioChecked(group, p);
+      });
+      reverseVideoEls.forEach(function (el, i) {
+        if (el) el.checked = Boolean(dReverseVideos[i]);
+      });
       if (crtEl) crtEl.checked = d.crtEffects;
       if (textModeEl) textModeEl.checked = d.vt52TextMode;
-      if (ie15N2El) ie15N2El.checked = d.ie15N2;
+      var dIe15N2 = asTriple(d.ie15N2, false);
+      ie15N2Els.forEach(function (el, i) {
+        if (el) el.checked = Boolean(dIe15N2[i]);
+      });
       if (humEl) humEl.checked = d.hum;
       if (pbEl) pbEl.checked = d.photoBackdrop;
       if (confirmRebootEl) confirmRebootEl.checked = d.confirmReboot;

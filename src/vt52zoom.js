@@ -148,7 +148,11 @@ var Vt52Zoom = (function () {
      */
     function applyReverseVideo() {
         if (typeof document === "undefined") return;
-        var on = document.body.classList.contains("vt52-reverse-video");
+        // The switch is per terminal: the rig carries the applied flag, with
+        // the Config array as a fallback for a rig not yet stamped by the host.
+        var cfg = (typeof Config !== "undefined" && Config.get) ? Config.get() : null;
+        var flags = (cfg && Array.isArray(cfg.vt52ReverseVideo))
+            ? cfg.vt52ReverseVideo : null;
         var rigs = document.querySelectorAll(".vt52-rig");
         for (var i = 0; i < rigs.length; i++) {
             // Only the VT52-family rigs take the switch. Keyed off the rig's
@@ -156,8 +160,15 @@ var Vt52Zoom = (function () {
             // 15IE-00-013 is a VT52-class tube (it borrows the DECscope
             // artwork for now) and must keep the switch, while the VT100 is
             // the only terminal that has none.
-            if (rigs[i].dataset && rigs[i].dataset.dialect === "vt100") continue;
-            rigs[i].classList.toggle("reverse-video", on);
+            var rig = rigs[i];
+            if (rig.dataset && rig.dataset.dialect === "vt100") continue;
+            var on = false;
+            if (rig.dataset && typeof rig.dataset.reverseVideo !== "undefined") {
+                on = rig.dataset.reverseVideo === "1";
+            } else if (flags && rig.dataset && typeof rig.dataset.unit !== "undefined") {
+                on = !!flags[Number(rig.dataset.unit)];
+            }
+            rig.classList.toggle("reverse-video", on);
         }
     }
 

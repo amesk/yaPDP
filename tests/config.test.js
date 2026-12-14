@@ -12,8 +12,9 @@
  *   teletype), printerWidth (72/80/100/132, LP11),
  *   teletypeSpeed (authentic/fast),
  *   upperCaseOnly (bool, physical-keyboard upper-case normalisation),
- *   keyClick (bool),
- *   vt52ReverseVideo (bool, historical VT52 reverse-video mode),
+ *   keyClick (3-slot array, per-terminal VT100 key click),
+ *   vt52ReverseVideo (3-slot array, per-terminal DECscope reverse video),
+ *   vt100Phosphor (3-slot array, per-terminal VT100 tube phosphor),
  *   crtEffects (bool, pure-CSS CRT flicker/roll simulation),
  *   hum (bool, ambient power-supply hum), mute (bool, global all-sounds
  *   mute), photoBackdrop (bool),
@@ -70,9 +71,10 @@ function run() {
         assert.deepStrictEqual(plain(C.DEFAULTS), {
             consoleType: "teletype",
             userTerminals: 0,
-            // The VT100's tube; the VT52 is not offered a choice (see the
-            // dialect's powerOnState, which pins p4).
-            vt100Phosphor: "p4",
+            // The VT100's tube, per terminal [console TT0, TTY1, TTY2]; the
+            // VT52 is not offered a choice (see the dialect's powerOnState,
+            // which pins p4).
+            vt100Phosphor: ["p4", "p4", "p4"],
             // Per-terminal dialect of the user terminals, in sidebar-page order.
             userTerminalTypes: ["vt52", "vt52"],
             printer: false,
@@ -85,10 +87,11 @@ function run() {
             serialBaud: [9600, 9600, 9600],
             upperCaseOnly: false,
             forceUpperCaseOut: true,
-            keyClick: false,
-            vt52ReverseVideo: false,
-            // The 15IE-00-013 character set: false = the historical SO/SI pair.
-            ie15N2: false,
+            keyClick: [false, false, false],
+            vt52ReverseVideo: [false, false, false],
+            // Per-terminal 15IE-00-013 character set: false = the historical
+            // SO/SI pair.
+            ie15N2: [false, false, false],
             vt52TextMode: false,
             vt52Zoom: [false, false, false],
             crtEffects: true,
@@ -182,8 +185,15 @@ function run() {
         assert.strictEqual(C.validate({ vt11: 1 }).vt11, true);
         assert.strictEqual(C.validate({ vt11: "yes" }).vt11, true);
         assert.strictEqual(C.validate({ vt11: 0 }).vt11, false);
-        assert.strictEqual(C.validate({ keyClick: 1 }).keyClick, true);
-        assert.strictEqual(C.validate({ keyClick: 0 }).keyClick, false);
+        // keyClick: per-terminal array [console, TT1, TT2]; a legacy scalar
+        // broadcasts to all three slots.
+        assert.deepStrictEqual(plain(C.validate({}).keyClick), [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ keyClick: 1 }).keyClick), [true, true, true]);
+        assert.deepStrictEqual(plain(C.validate({ keyClick: 0 }).keyClick), [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ keyClick: [true, false, true] }).keyClick),
+            [true, false, true], "a per-terminal key click array survives validation");
+        assert.deepStrictEqual(plain(C.validate({ keyClick: [1, 0, "yes"] }).keyClick),
+            [true, false, true], "slot values are coerced to booleans");
         // upperCaseOnly (physical keyboard upper-case normalisation) coerced.
         assert.strictEqual(C.validate({}).upperCaseOnly, false);
         assert.strictEqual(C.validate({ upperCaseOnly: 1 }).upperCaseOnly, true);
@@ -195,9 +205,20 @@ function run() {
         assert.strictEqual(C.validate({ forceUpperCaseOut: 1 }).forceUpperCaseOut, true);
         assert.strictEqual(C.validate({ forceUpperCaseOut: 0 }).forceUpperCaseOut, false);
         assert.strictEqual(C.validate({ forceUpperCaseOut: "yes" }).forceUpperCaseOut, true);
-        // vt52ReverseVideo (historical VT52 reverse video) coerced to boolean.
-        assert.strictEqual(C.validate({ vt52ReverseVideo: 1 }).vt52ReverseVideo, true);
-        assert.strictEqual(C.validate({ vt52ReverseVideo: 0 }).vt52ReverseVideo, false);
+        // vt52ReverseVideo: per-terminal array; a legacy scalar broadcasts.
+        assert.deepStrictEqual(plain(C.validate({}).vt52ReverseVideo), [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ vt52ReverseVideo: 1 }).vt52ReverseVideo),
+            [true, true, true]);
+        assert.deepStrictEqual(plain(C.validate({ vt52ReverseVideo: 0 }).vt52ReverseVideo),
+            [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ vt52ReverseVideo: [true, false, true] }).vt52ReverseVideo),
+            [true, false, true], "a per-terminal reverse video array survives validation");
+        // ie15N2: per-terminal array; a legacy scalar broadcasts.
+        assert.deepStrictEqual(plain(C.validate({}).ie15N2), [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: 1 }).ie15N2), [true, true, true]);
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: 0 }).ie15N2), [false, false, false]);
+        assert.deepStrictEqual(plain(C.validate({ ie15N2: [true, false, true] }).ie15N2),
+            [true, false, true], "a per-terminal 15IE N2 array survives validation");
 
         // vt52TextMode: absent -> default (false, keeps the authentic canvas
         // CRT for old configs saved before the option existed), otherwise bool.
@@ -273,13 +294,26 @@ function run() {
         assert.strictEqual(C.validate({ autoBoot: true }).autoBoot, undefined);
 
         // vt100Phosphor: the three tubes the project draws — p4 white (1978),
-        // p1 green (the 1980s tube) and p3 amber (the LATER VT220-era tube).
-        // Anything else falls back to p4, including a wrong-case name.
-        assert.strictEqual(C.validate({}).vt100Phosphor, "p4");
-        assert.strictEqual(C.validate({ vt100Phosphor: "p1" }).vt100Phosphor, "p1");
-        assert.strictEqual(C.validate({ vt100Phosphor: "p3" }).vt100Phosphor, "p3");
-        assert.strictEqual(C.validate({ vt100Phosphor: "amber" }).vt100Phosphor, "p4");
-        assert.strictEqual(C.validate({ vt100Phosphor: "P3" }).vt100Phosphor, "p4");
+        // p1 green (the 1980s tube) and p3 amber (the LATER VT220-era tube),
+        // per terminal [console TT0, TTY1, TTY2]. A legacy scalar broadcasts to
+        // all three slots; anything else falls back to p4 in that slot.
+        assert.deepStrictEqual(plain(C.VT100_PHOSPHORS), ["p4", "p1", "p3"],
+            "offered phosphor list");
+        assert.deepStrictEqual(plain(C.validate({}).vt100Phosphor), ["p4", "p4", "p4"]);
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: "p1" }).vt100Phosphor),
+            ["p1", "p1", "p1"], "legacy scalar broadcasts to all three slots");
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: "p3" }).vt100Phosphor),
+            ["p3", "p3", "p3"]);
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: "amber" }).vt100Phosphor),
+            ["p4", "p4", "p4"]);
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: "P3" }).vt100Phosphor),
+            ["p4", "p4", "p4"]);
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: ["p1", "p3", "p4"] }).vt100Phosphor),
+            ["p1", "p3", "p4"], "per-slot phosphors survive validation");
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: ["amber", "p3", null] }).vt100Phosphor),
+            ["p4", "p3", "p4"], "garbage falls back to p4 in that slot only");
+        assert.deepStrictEqual(plain(C.validate({ vt100Phosphor: ["p1"] }).vt100Phosphor),
+            ["p1", "p4", "p4"], "a short array keeps p4 in the missing slots");
     }
 
     // ---- load / save round-trip ------------------------------------
@@ -297,10 +331,10 @@ function run() {
             serialBaud: [110, 9600, 300],
             upperCaseOnly: true,
             forceUpperCaseOut: true,
-            keyClick: true,
-            vt100Phosphor: "p1",
-            vt52ReverseVideo: true,
-            ie15N2: true,
+            keyClick: [true, false, true],
+            vt100Phosphor: ["p1", "p4", "p3"],
+            vt52ReverseVideo: [true, false, true],
+            ie15N2: [true, false, true],
             vt52TextMode: true,
             vt52Zoom: [true, false, true],
             crtEffects: false,
@@ -319,9 +353,31 @@ function run() {
         // The amber tube is a legal value too: it must survive the round-trip
         // instead of being normalised back to p4 by load().
         const s3 = makeStorage();
-        C.save(Object.assign({}, cfg, { vt100Phosphor: "p3" }), s3);
-        assert.strictEqual(C.load(s3).vt100Phosphor, "p3",
-            "amber (p3) must survive save/load");
+        C.save(Object.assign({}, cfg, { vt100Phosphor: ["p3", "p4", "p1"] }), s3);
+        assert.deepStrictEqual(plain(C.load(s3).vt100Phosphor), ["p3", "p4", "p1"],
+            "amber (p3) and per-slot choices must survive save/load");
+
+        // Legacy scalar config (the pre-array yapdp.config.v1 shape): load()
+        // migrates each scalar to a three-slot broadcast, so an existing saved
+        // state keeps working unchanged.
+        const legacy = makeStorage({
+            "yapdp.config.v1": JSON.stringify({
+                consoleType: "vt100",
+                keyClick: true,
+                vt100Phosphor: "p3",
+                vt52ReverseVideo: true,
+                ie15N2: true,
+            })
+        });
+        const migrated = C.load(legacy);
+        assert.deepStrictEqual(plain(migrated.vt100Phosphor), ["p3", "p3", "p3"],
+            "legacy scalar phosphor broadcasts to all slots");
+        assert.deepStrictEqual(plain(migrated.keyClick), [true, true, true],
+            "legacy scalar keyClick broadcasts to all slots");
+        assert.deepStrictEqual(plain(migrated.vt52ReverseVideo), [true, true, true],
+            "legacy scalar reverse video broadcasts to all slots");
+        assert.deepStrictEqual(plain(migrated.ie15N2), [true, true, true],
+            "legacy scalar ie15N2 broadcasts to all slots");
 
         // Empty storage -> defaults.
         assert.deepStrictEqual(plain(C.load(makeStorage())), plain(C.DEFAULTS),
@@ -372,7 +428,11 @@ function run() {
 
         const next = C2.set({ consoleType: "vt52", keyClick: true });
         assert.strictEqual(next.consoleType, "vt52", "set returns merged config");
-        assert.strictEqual(C2.get().keyClick, true, "set refreshes the snapshot");
+        assert.deepStrictEqual(plain(C2.get().keyClick), [true, true, true],
+            "a legacy scalar set broadcasts to all slots");
+        C2.set({ keyClick: [false, true, false] });
+        assert.deepStrictEqual(plain(C2.get().keyClick), [false, true, false],
+            "a per-slot array refreshes the snapshot");
     }
 
     console.log("\nAll Config tests passed.");

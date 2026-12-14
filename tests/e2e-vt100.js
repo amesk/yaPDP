@@ -11,12 +11,12 @@
  *      publishes the VT100 viewBox (not the DECscope's);
  *   2. the canvas sits in the artwork's Screen marker — position and size, not
  *      just "a canvas exists somewhere";
- *   3. the phosphor choice reaches the VT100: p4 white, p1 green, on the canvas
- *      AND on the stylesheet's tube;
+ *   3. the phosphor choice reaches each VT100: p4 white, p1 green, per terminal,
+ *      on the canvas AND on that rig's own stylesheet tube;
  *   4. a DECscope in the same machine is NOT repainted by the VT100's phosphor
  *      (the leak that made a VT52 green);
  *   5. reverse video is the DECscope's switch: it flips a VT52 and leaves the
- *      VT100 alone (the mirror-image leak);
+ *      VT100 alone (the mirror-image leak), per terminal too;
  *   6. key click belongs to the VT100 only;
  *   7. zoom — by button and by double click — lands the tube inside the zoom
  *      case, and unzoom restores the marker geometry exactly;
@@ -272,9 +272,9 @@ async function main() {
             p4[1] && p4[1].phosphor === "p4" && p4[1].fg.toUpperCase() === "#E0E0E0",
             p4[1] && (p4[1].phosphor + "/" + p4[1].fg));
 
-        // Switch the VT100 tube to green and look for the leak on tty1.
+        // Switch the console VT100 tube to green and look for the leak on tty1.
         await page.evaluate(() => {
-            const r = document.querySelector('input[name="vt100Phosphor"][value="p1"]');
+            const r = document.querySelector('input[name="vt100Phosphor0"][value="p1"]');
             if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
         });
         await sleep(500);
@@ -302,7 +302,7 @@ async function main() {
         // drop-shadow makes a recoloured tube look pasted on.
         await showPage(page, PAGES.console);
         await page.evaluate(() => {
-            const r = document.querySelector('input[name="vt100Phosphor"][value="p3"]');
+            const r = document.querySelector('input[name="vt100Phosphor0"][value="p3"]');
             if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
         });
         await sleep(500);
@@ -331,6 +331,45 @@ async function main() {
         check("the canvas carries no rectangle halo filter",
             !/drop-shadow/.test(amberCanvas.filter), amberCanvas.filter);
 
+        // ---- 4c. the phosphor is PER TERMINAL: tty2 is a second VT100 ------
+        // Pick green for TTY2 (slot 2) and check the console stays amber and
+        // the DECscope stays white: the three slots must not share one tube.
+        await page.evaluate(() => {
+            const r = document.querySelector('input[name="vt100Phosphor2"][value="p1"]');
+            if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+        });
+        await sleep(500);
+        const perSlot = await readTerminals(page);
+        check("TTY2 VT100 takes its own green phosphor",
+            perSlot[2] && perSlot[2].phosphor === "p1" && perSlot[2].fg.toUpperCase() === "#2BD62B",
+            perSlot[2] && (perSlot[2].phosphor + "/" + perSlot[2].fg));
+        check("the console VT100 keeps its amber phosphor",
+            perSlot[0] && perSlot[0].phosphor === "p3" && perSlot[0].fg.toUpperCase() === "#FFB000",
+            perSlot[0] && (perSlot[0].phosphor + "/" + perSlot[0].fg));
+        check("the DECscope stays white while two VT100s differ",
+            perSlot[1] && perSlot[1].phosphor === "p4" && perSlot[1].fg.toUpperCase() === "#E0E0E0",
+            perSlot[1] && (perSlot[1].phosphor + "/" + perSlot[1].fg));
+        const phosphorConfig = await page.evaluate(() => Config.get().vt100Phosphor.slice());
+        check("the config stores one phosphor per slot",
+            Array.isArray(phosphorConfig) && phosphorConfig.join(",") === "p3,p4,p1",
+            JSON.stringify(phosphorConfig));
+        await showPage(page, PAGES.tt2);
+        const tty2RigPhosphor = await page.evaluate((id) => {
+            const rig = document.querySelector("#" + id + " .vt52-rig");
+            return rig ? (rig.dataset.phosphor || "(none)") : null;
+        }, PAGES.tt2);
+        check("the TTY2 rig carries its own data-phosphor",
+            tty2RigPhosphor === "p1", tty2RigPhosphor);
+        const greenTty2 = await readRig(page, PAGES.tt2);
+        check("the TTY2 tube surround follows its own green phosphor",
+            greenTty2 && greenTty2.tubeBg === "rgb(10, 26, 10)",
+            greenTty2 && greenTty2.tubeBg);
+        await showPage(page, PAGES.console);
+        const amberConsoleStill = await readRig(page, PAGES.console);
+        check("the console tube stays amber while TTY2 is green",
+            amberConsoleStill && amberConsoleStill.tubeBg === "rgb(26, 16, 0)",
+            amberConsoleStill && amberConsoleStill.tubeBg);
+
         // ---- 5. reverse video is the DECscope's switch ---------------------
         await page.evaluate(() => window.applyVT52ReverseVideo(true));
         await sleep(500);
@@ -353,12 +392,47 @@ async function main() {
         await page.evaluate(() => window.applyVT52ReverseVideo(false));
         await sleep(300);
 
+        // Per-slot reverse video: the TTY1 checkbox flips only the DECscope,
+        // not the VT100 console or TTY2.
+        await page.evaluate(() => {
+            const cb = document.getElementById("config-vt52ReverseVideo1");
+            if (cb) { cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles: true })); }
+        });
+        await sleep(400);
+        const revSlot = await readTerminals(page);
+        check("per-slot reverse video flips only its DECscope",
+            revSlot[1] && revSlot[1].reversed === true &&
+            revSlot[0] && revSlot[0].reversed === false &&
+            revSlot[2] && revSlot[2].reversed === false,
+            JSON.stringify([revSlot[0] && revSlot[0].reversed,
+                revSlot[1] && revSlot[1].reversed, revSlot[2] && revSlot[2].reversed]));
+        await page.evaluate(() => {
+            const cb = document.getElementById("config-vt52ReverseVideo1");
+            if (cb) { cb.checked = false; cb.dispatchEvent(new Event("change", { bubbles: true })); }
+        });
+        await sleep(300);
+
         // ---- 6. key click belongs to the VT100 -----------------------------
         const click = await readTerminals(page);
         check("the VT100 accepts a key click",
             click[0] && click[0].acceptsKeyClick === true);
         check("the DECscope does not",
             click[1] && click[1].acceptsKeyClick === false);
+        // Per-slot key click persists one flag per terminal.
+        const keyClickConfig = await page.evaluate(() => {
+            const cb = document.getElementById("config-keyClick2");
+            if (!cb) return null;
+            cb.checked = true;
+            cb.dispatchEvent(new Event("change", { bubbles: true }));
+            return Config.get().keyClick.slice();
+        });
+        check("the key click flag is stored per slot",
+            Array.isArray(keyClickConfig) && keyClickConfig.join(",") === "false,false,true",
+            JSON.stringify(keyClickConfig));
+        await page.evaluate(() => {
+            const cb = document.getElementById("config-keyClick2");
+            if (cb) { cb.checked = false; cb.dispatchEvent(new Event("change", { bubbles: true })); }
+        });
 
         // ---- 7. zoom: button and double click ------------------------------
         await showPage(page, PAGES.console);
