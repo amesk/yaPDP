@@ -646,6 +646,36 @@ async function run() {
         "Boot switches to the console page so the operator watches it boot");
     assert.strictEqual(page.mountMap().get("rk5"), "rk5.dsk",
         "and the row is applied before the machine restarts");
+
+    // A machine standing switched OFF must come up with the panel: the row
+    // boot powers the machine on BEFORE boot({device}), the same contract as
+    // the Quick Boot wizard (skipAutoBoot: boot({device}) is this start).
+    // A machine already powered (or LOCKed) keeps its key position.
+    {
+        const order = [];
+        const hostBoot = page.sandbox.window.boot;
+        page.sandbox.panel = { powerSwitch: -1 };
+        page.sandbox.window.applyMachinePower = (on, skip) => {
+            order.push(["power", on, skip]);
+            page.sandbox.panel.powerSwitch = on ? 0 : -1;
+        };
+        page.sandbox.window.boot = (o) => {
+            order.push(["boot", o.device]);
+            hostBoot(o);
+        };
+        fire(page.row(2).boot, "click");
+        await settlePage(page);
+        assert.deepStrictEqual(order, [["power", true, true], ["boot", "rk5"]],
+            "a powered-off machine is powered on (with skipAutoBoot) before boot({device})");
+
+        order.length = 0;
+        page.sandbox.panel.powerSwitch = 1; // LOCK: already powered
+        fire(page.row(2).boot, "click");
+        await settlePage(page);
+        assert.deepStrictEqual(order, [["boot", "rk5"]],
+            "an already powered or LOCKed machine keeps its key position");
+        page.sandbox.window.boot = hostBoot;
+    }
     console.log("PASS 6: Boot applies the row and calls boot({device})");
 
     // =====================================================================

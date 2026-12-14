@@ -1165,6 +1165,17 @@
         var drive = row.device.value || "";
         if (!drive || !row.image.value) return;
         applyAssignment(n, false).then(function () {
+            // A Drive Assignment boot is a power-on: a machine left switched OFF
+            // must not run a guest behind a dead panel. Same contract as the
+            // Quick Boot wizard, skipAutoBoot because the boot({device}) call
+            // below is this start. A machine already powered (or LOCKed) keeps
+            // its key position. Guarded: the boot-device-param headless test
+            // runs without the panel.
+            if (typeof window !== "undefined" &&
+                typeof window.applyMachinePower === "function" &&
+                (typeof panel === "undefined" || panel.powerSwitch < 0)) {
+                window.applyMachinePower(true, true);
+            }
             if (typeof window !== "undefined" && typeof window.boot === "function") {
                 window.boot({ device: drive });
             }

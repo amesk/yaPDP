@@ -474,6 +474,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quick-boot swap does, so the boot reads the image the row names.
   (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
+- **The Boot button of a Drive Assignment row powers the machine on.** Boot on
+  a machine standing with the POWER LOCK in OFF used to start the guest behind
+  a panel that stayed dark (key off, lamps out, `Config.powerOn` false); the
+  row now powers the machine on through `applyMachinePower(true, true)` before
+  `boot({device})`, so the panel, lamps, hum and Panel nav status match the
+  running machine, as the Quick Boot wizard already did. A machine already
+  powered (including LOCK) keeps its key position.
+  (`src/dragdrop.js`, `tests/storage-library.test.js`)
+
 ### Removed
 
 - **The legacy emulation stack is gone; the core machine layer is the only one
