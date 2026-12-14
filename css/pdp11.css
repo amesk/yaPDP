@@ -4343,6 +4343,8 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
 
 .config-control {
     flex: 1;
+    /* Absolute anchor for the collapsed hint tooltips below. */
+    position: relative;
     /* A control column must never be sized by its widest value: a dropped
        image can carry a 255-character file name, and a native <select> is as
        wide as its longest <option>. min-width: 0 breaks that min-content
@@ -4352,7 +4354,9 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
 }
 
 .config-control label {
-    display: inline-block;
+    /* Inline (not inline-block) so a wrapped checkbox label does not force the
+       following .config-info trigger onto a new line. */
+    display: inline;
     margin-right: 18px;
     color: #e0d8c8;
     cursor: pointer;
@@ -4527,6 +4531,98 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     margin-top: 4px;
     font-size: 12px;
     color: #8a857a;
+}
+
+/* Long parameter notes are collapsed behind a small info button (see
+   initConfigHints in src/pdp11-app.js). The trigger is a real <button>, so
+   keyboard and touch users can open the note; the note itself stays in the
+   DOM as the button's aria-describedby target. The .config-control button
+   selectors outrank the shared action-button recipe above (which sets an
+   uppercase font, a 4px radius and large padding). */
+.config-control button.config-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    min-width: 0;
+    margin-left: 6px;
+    padding: 0;
+    border: 1px solid #6a6254;
+    border-radius: 50%;
+    background: transparent;
+    color: #b8ad97;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 11px;
+    font-weight: bold;
+    font-style: italic;
+    line-height: 1;
+    text-transform: none;
+    letter-spacing: 0;
+    box-shadow: none;
+    vertical-align: middle;
+    cursor: help;
+}
+
+/* Keep the trigger next to the last word of a wrapping checkbox label. */
+.config-control:not(.config-segmented) label+.config-info {
+    margin-left: -12px;
+}
+
+.config-control button.config-info:hover,
+.config-control button.config-info:focus-visible {
+    border-color: #c8a860;
+    background: transparent;
+    color: #e0d8c8;
+    outline: none;
+}
+
+.config-control button.config-info:focus-visible {
+    box-shadow: 0 0 0 2px rgba(200, 168, 96, 0.45);
+}
+
+.config-control button.config-info[aria-expanded="true"] {
+    border-color: #c8a860;
+    background: transparent;
+    color: #ffd27f;
+}
+
+.config-hint--tip {
+    display: none;
+}
+
+.config-hint--tip.is-open {
+    display: block;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 48px));
+    margin-top: 0;
+    padding: 8px 10px;
+    border: 1px solid #5a554a;
+    border-radius: 4px;
+    background: #24211c;
+    color: #d8d0c0;
+    font-size: 12px;
+    line-height: 1.45;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+/* On touch devices there is no hover: the note opens inline under the
+   control, so it never floats outside the viewport. The narrow-screen
+   breakpoint repeats this rule below. */
+@media (hover: none) and (pointer: coarse) {
+    .config-hint--tip.is-open {
+        position: static;
+        width: auto;
+        max-width: none;
+        margin-top: 4px;
+        box-shadow: none;
+    }
 }
 
 /* Drive/image compatibility warning on the Storage page (amber, own line). */
@@ -4787,6 +4883,43 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     grid-row: 3;
     margin-top: 8px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* One centred row: Restore defaults, Apply and their shared info trigger. */
+.config-actions .config-field {
+    padding: 10px 0 0;
+    border-bottom: none;
+}
+
+.config-actions-row {
+    display: flex;
+    justify-content: center;
+}
+
+.config-actions-buttons {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.config-actions-buttons button.config-info {
+    margin-left: 0;
+}
+
+/* Anchor the popover to the right edge of the button group so it stays on
+   screen next to the info trigger. */
+.config-actions-buttons .config-hint--tip.is-open {
+    left: auto;
+    right: 0;
+}
+
+/* CONFIG fields no longer need a divider per row: tabs group the parameters
+   and the amber labels keep the rows apart. Storage keeps its own rules. */
+#page-config .config-field {
+    border-bottom: none;
 }
 
 /* The last field of a tab panel would otherwise double up with the action
@@ -5198,6 +5331,15 @@ button.action-more-hidden {
 
     .config-label {
         flex: 0 0 auto;
+    }
+
+    /* Collapsed CONFIG hints open inline under the control on phones. */
+    .config-hint--tip.is-open {
+        position: static;
+        width: auto;
+        max-width: none;
+        margin-top: 4px;
+        box-shadow: none;
     }
 
     /* The autoload toast (see .quickboot-balloon further up) is a row of
