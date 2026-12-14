@@ -161,6 +161,32 @@ function run() {
     "the floating key must declare its own line-height:\n" + keyRule);
   assert.ok(!/line-height:\s*0(?:[^.\d]|$)/.test(keyRule),
     "the floating key must not collapse to a zero-height box:\n" + keyRule);
+
+  // Optical vertical centring: the labels are uppercase Cyrillic, so the
+  // line box's descender space under the baseline stays empty and equal top
+  // and bottom padding read as top-aligned text. The key tightens its line
+  // box and pays that room back as TOP padding, keeping the vertical total
+  // (line-height + top + bottom) at the old 1.24em so the button does not grow.
+  const keyDecls = {};
+  for (const part of keyRule.split(";")) {
+    const colon = part.indexOf(":");
+    if (colon === -1) continue;
+    keyDecls[part.slice(0, colon).trim()] = part.slice(colon + 1).trim();
+  }
+  const keyLineHeight = parseFloat(keyDecls["line-height"]);
+  assert.ok(isFinite(keyLineHeight) && keyLineHeight > 0 && keyLineHeight < 1,
+    "the floating key must tighten its line box for optical centring:\n" + keyRule);
+  const keyPadParts = String(keyDecls.padding || "").split(/\s+/).filter(Boolean);
+  assert.strictEqual(keyPadParts.length, 3,
+    "the floating key must give top and bottom padding separately:\n" + keyRule);
+  const keyPadTop = parseFloat(keyPadParts[0]);
+  const keyPadBottom = parseFloat(keyPadParts[2]);
+  assert.ok(isFinite(keyPadTop) && isFinite(keyPadBottom) && keyPadTop > keyPadBottom,
+    "the floating key must push the label down with larger top padding:\n" + keyRule);
+  const keyVerticalTotal = keyLineHeight + keyPadTop + keyPadBottom;
+  assert.ok(Math.abs(keyVerticalTotal - 1.24) < 0.001,
+    "optical centring must keep the button height (vertical total 1.24em), got " +
+      keyVerticalTotal + ":\n" + keyRule);
   assert.ok(css.indexOf('.vt52-rig[data-kbd="rus"] .vt52-zoom-keys [data-ie15-shift="rus"]') !== -1,
     "the RUS lamp state must light the floating RUS key");
   assert.ok(css.indexOf('.vt52-rig[data-kbd="lat"] .vt52-zoom-keys [data-ie15-shift="lat"]') !== -1,
