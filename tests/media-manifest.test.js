@@ -92,6 +92,8 @@ function run() {
                 `media-metadata must use logical names, got ${name}`);
             assert.ok(FORMATS.has(entry.format),
                 `unsupported format for ${name}: ${entry.format}`);
+            assert.strictEqual(entry.bootable, true,
+                `a shipped medium must declare bootable: true (${name})`);
             if ("category" in entry) {
                 assert.ok(CATEGORIES.has(entry.category),
                     `unsupported category for ${name}: ${entry.category}`);
@@ -122,9 +124,13 @@ function run() {
                 "entries for images that do not exist must be dropped");
             assert.deepStrictEqual(withMetadata["media-metadata"]["rk1.dsk"], {
                 format: "RK05",
+                bootable: true,
                 category: "RT-11",
                 description: "RT-11 v4.0"
             });
+            assert.deepStrictEqual(Object.keys(withMetadata["media-metadata"]["rk1.dsk"]),
+                ["format", "bootable", "category", "description"],
+                "the generated bootable attribute sits right after format");
             assert.deepStrictEqual(withMetadata.media, Object.keys(withMetadata["media-metadata"]),
                 "metadata keys must match the media list");
 
@@ -134,6 +140,33 @@ function run() {
                 "a missing metadata file must not add the key");
             assert.deepStrictEqual(withoutMetadata.media, withMetadata.media,
                 "the media inventory must not depend on the metadata file");
+        } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    }
+
+    // --- "bootable" defaults to true and an explicit false is preserved.
+    {
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yapdp-bootable-"));
+        try {
+            fs.writeFileSync(path.join(tmp, "rk1.dsk"), "image");
+            fs.writeFileSync(path.join(tmp, "rl1.dsk"), "image");
+            fs.writeFileSync(path.join(tmp, "media-metadata.json"), JSON.stringify({
+                schema: 1,
+                "media-metadata": {
+                    "rk1.dsk": { format: "RK05", category: "RT-11" },
+                    "rl1.dsk": { format: "RL01/RL02", bootable: false, category: "RSX" }
+                }
+            }));
+            const built = Generator.buildManifest(tmp);
+            const metadata = built["media-metadata"];
+            assert.strictEqual(metadata["rk1.dsk"].bootable, true,
+                "an absent bootable attribute becomes true when generating the manifest");
+            assert.deepStrictEqual(Object.keys(metadata["rk1.dsk"]),
+                ["format", "bootable", "category"],
+                "the generated bootable attribute sits right after format");
+            assert.strictEqual(metadata["rl1.dsk"].bootable, false,
+                "an explicit bootable: false must survive regeneration");
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }

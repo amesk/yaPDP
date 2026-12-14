@@ -126,13 +126,15 @@ function settle() {
 
 // The media inventory the test manifest advertises.
 const MANIFEST = {
-    media: ["rk0.dsk", "rk1.dsk", "rl1.dsk", "tm0.tap", "ra0.dsk"],
+    media: ["rk0.dsk", "rk1.dsk", "rk2.dsk", "rl1.dsk", "tm0.tap", "ra0.dsk"],
     "media-metadata": {
-        "rk0.dsk": { format: "RK05", category: "UNIX", description: "Unix V5" },
-        "rk1.dsk": { format: "RK05", category: "RT-11", description: "RT-11 v4.0" },
-        "rl1.dsk": { format: "RL01/RL02", category: "RSX", description: "RSX-11M v3.2" },
-        "tm0.tap": { format: "TM11", category: "RSTS", description: "RSTS 4B-17" },
-        "ra0.dsk": { format: "RA81" }
+        "rk0.dsk": { format: "RK05", bootable: true, category: "UNIX", description: "Unix V5" },
+        "rk1.dsk": { format: "RK05", bootable: true, category: "RT-11", description: "RT-11 v4.0" },
+        // No bootable attribute: the Assignments row must treat it as NOT bootable.
+        "rk2.dsk": { format: "RK05", category: "RSTS", description: "RSTS V06C-03" },
+        "rl1.dsk": { format: "RL01/RL02", bootable: false, category: "RSX", description: "RSX-11M v3.2" },
+        "tm0.tap": { format: "TM11", bootable: true, category: "RSTS", description: "RSTS 4B-17" },
+        "ra0.dsk": { format: "RA81", bootable: true }
     }
 };
 
@@ -409,6 +411,69 @@ async function run() {
         fire(row1.image, "change");
         assert.strictEqual(row1.device.value, "rk1",
             "a second RK05 medium does not reuse rk0");
+    }
+
+    // =====================================================================
+    // 5. BOOT is gated by the selected medium's "bootable" attribute
+    // =====================================================================
+    {
+        assert.strictEqual(api.isBootableImage("rk0.dsk"), true,
+            "bootable: true allows BOOT");
+        assert.strictEqual(api.isBootableImage("rk2.dsk"), false,
+            "a metadata entry without bootable blocks BOOT");
+        assert.strictEqual(api.isBootableImage("rl1.dsk"), false,
+            "bootable: false blocks BOOT");
+        assert.strictEqual(api.isBootableImage("mine.dsk"), true,
+            "an operator's own import (no metadata entry) keeps BOOT");
+
+        // Clear the rows left by section 4 so no device clash masks the gate.
+        for (let n = 1; n <= 3; n++) {
+            page.el("assign-image-" + n).value = "";
+            page.el("assign-device-" + n).value = "";
+        }
+        page.api.refreshMountedList();
+
+        const image = page.el("assign-image-1");
+        const device = page.el("assign-device-1");
+        const boot = page.el("assign-boot-1");
+
+        // bootable: true -> BOOT allowed.
+        image.value = "rk0.dsk";
+        fire(image, "change");
+        device.value = "rk0";
+        fire(device, "change");
+        assert.strictEqual(boot.disabled, false,
+            "bootable: true keeps the BOOT button enabled");
+        assert.ok(boot.title.indexOf("RK0") !== -1,
+            "the enabled BOOT tooltip names the device: " + boot.title);
+
+        // Missing bootable -> BOOT blocked.
+        image.value = "rk2.dsk";
+        fire(image, "change");
+        device.value = "rk2";
+        fire(device, "change");
+        assert.strictEqual(boot.disabled, true,
+            "a medium without bootable must block BOOT");
+        assert.ok(boot.title.indexOf("not bootable") !== -1,
+            "the blocked BOOT tooltip explains why: " + boot.title);
+
+        // bootable: false -> BOOT blocked.
+        image.value = "rl1.dsk";
+        fire(image, "change");
+        device.value = "rl1";
+        fire(device, "change");
+        assert.strictEqual(boot.disabled, true,
+            "bootable: false must block BOOT");
+        assert.ok(boot.title.indexOf("not bootable") !== -1,
+            "the tooltip explains the false bootable value: " + boot.title);
+
+        // An operator's own import has no metadata entry: still bootable.
+        image.value = "mine.dsk";
+        fire(image, "change");
+        device.value = "rk4";
+        fire(device, "change");
+        assert.strictEqual(boot.disabled, false,
+            "an imported image with no metadata entry keeps BOOT enabled");
     }
 
     console.log("storage-media-assign: all checks passed");

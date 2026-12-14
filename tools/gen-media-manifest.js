@@ -60,8 +60,8 @@ function imageDigest(mediaDir, image) {
     return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
-// Optional per-image display metadata (format model, category, description).
-// A missing file is not an error: the manifest simply omits the key.
+// Optional per-image display metadata (format model, category, description,
+// bootable). A missing file is not an error: the manifest simply omits the key.
 function readMetadata(mediaDir) {
     const file = path.join(mediaDir, "media-metadata.json");
     if (!fs.existsSync(file)) return null;
@@ -69,6 +69,25 @@ function readMetadata(mediaDir) {
     const entries = parsed && parsed["media-metadata"];
     if (!entries || typeof entries !== "object") return null;
     return entries;
+}
+
+// A metadata entry always carries a boolean "bootable" right after "format":
+// an absent attribute defaults to true, so older hand-written metadata files
+// keep booting after regeneration, while an explicit false is preserved.
+function normalizeMetadataEntry(entry) {
+    const bootable = (typeof entry.bootable === "boolean") ? entry.bootable : true;
+    const normalized = {};
+    let placed = false;
+    for (const [key, value] of Object.entries(entry)) {
+        if (key === "bootable") continue;
+        normalized[key] = value;
+        if (key === "format") {
+            normalized.bootable = bootable;
+            placed = true;
+        }
+    }
+    if (!placed) normalized.bootable = bootable;
+    return normalized;
 }
 
 function cloneRegistry(registry) {
@@ -169,7 +188,7 @@ function buildManifest(mediaDir = MEDIA, previousManifest = null, metadata) {
         const filtered = {};
         for (const [logicalName, entry] of Object.entries(metadata)) {
             if (!available.has(logicalName) || !entry || typeof entry !== "object") continue;
-            filtered[logicalName] = { ...entry };
+            filtered[logicalName] = normalizeMetadataEntry(entry);
         }
         manifest["media-metadata"] = filtered;
     }
@@ -199,4 +218,10 @@ if (require.main === module) {
     }
 }
 
-module.exports = { parseImageFile, imageDigest, readMetadata, buildManifest };
+module.exports = {
+    parseImageFile,
+    imageDigest,
+    readMetadata,
+    normalizeMetadataEntry,
+    buildManifest
+};
