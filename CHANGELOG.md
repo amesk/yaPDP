@@ -497,6 +497,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   powered (including LOCK) keeps its key position.
   (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
+- **An explicit device boot is the medium `bootDevice: "last"` replays next.**
+  A boot from a Drive Assignments row (or any `boot({device})`) records its
+  device with `LastBoot.remember()` after the ROM boot-mailbox promotion, so a
+  manual `BOOT` typed at the `@` prompt no longer wins the "last" slot and the
+  next start with `bootDevice: "last"` boots the device the row named; a
+  scenario variant key (`rk1vt52`, `rk1tty`) resolves to its underlying device
+  before it is remembered. (`src/pdp11.js`, `tests/boot-explicit-last.test.js`)
+
 ### Removed
 
 - **The legacy emulation stack is gone; the core machine layer is the only one
