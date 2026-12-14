@@ -3668,6 +3668,44 @@ body {
         0 0 30px rgba(255, 255, 255, 0.06);
 }
 
+/* --- The 15IE-00-013's cabinet, for the rig that shows the Soviet artwork ---
+   Zoom builds its own case out of CSS rather than from the artwork, so without
+   this a maximised 15IE wore the DECscope's off-white moulding. The palette is
+   the VT11's dark cabinet (#4a4438 -> #3a352a -> #2b2822, outline #6a655a),
+   so the zoomed tube sits in the same dark frame as the VT11 display. The wall
+   variables (--vt52-case-wall / --vt52-bezel-wall / --vt52-tube-*) stay on
+   the generic .vt52-zoomed rule and the runtime script writes them inline.
+   This block sits AFTER the generic bezel and tube rules: the contract test
+   slices the generic `.vt52-zoomed .vt52-crt` rule with a plain indexOf. */
+.vt52-rig[data-dialect="ie15"].vt52-zoomed {
+    position: relative;
+    border: 1px solid #6a655a;
+    border-top-color: #7b756a;
+    border-radius: 16px 16px 12px 12px;
+    background: linear-gradient(180deg, #4a4438 0%, #3a352a 22%, #2b2822 100%);
+    /* No wide inset shadow here: it darkened the wall edges and made the case
+       read as a concave well. Only the 1px top catch and the outer drop shadows
+       stay, so the cabinet reads as a rounded solid body. */
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.10),
+        0 8px 32px rgba(0, 0, 0, 0.65),
+        0 0 0 1px #6a655a;
+}
+
+.vt52-rig[data-dialect="ie15"].vt52-zoomed .vt52-bezel {
+    background: linear-gradient(180deg, #3a352a 0%, #2b2822 100%);
+    border: 1px solid #6a655a;
+    border-radius: 12px;
+    box-shadow:
+        inset 0 4px 12px rgba(0, 0, 0, 0.55),
+        inset 0 -2px 8px rgba(255, 255, 255, 0.06),
+        0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.vt52-rig[data-dialect="ie15"].vt52-zoomed .vt52-crt {
+    border-color: #1a1a1a;
+}
+
 /* The canvas fills the tube: the artwork's marker is 4:3, exactly the canvas
    aspect, so it fits without stretching. The two are coupled by the test
    (tests/vt52-svg-backdrop.test.js). */

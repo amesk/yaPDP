@@ -300,6 +300,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/config-hints.test.js`, `assets/images/manual/`,
   `landing/public/assets/images/manual/`)
 
+- **A maximised 15IE-00-013 terminal wears the dark VT11 cabinet.** The case,
+  bezel and tube rim of the enlarged Soviet terminal are drawn in the same dark
+  shades as the VT11 display, so the two dark cabinets match.
+
 ### Fixed
 
 - **A launch with images kept in the Storage library is not frozen by their
