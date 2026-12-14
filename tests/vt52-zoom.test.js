@@ -191,6 +191,48 @@ function run() {
     assert.ok(/background\s*:/.test(vt100Bezel),
       "the VT100 bezel takes its own shade, not the DECscope's");
 
+    // The 15IE-00-013's dark cabinet. Zoom builds the case in CSS, so without
+    // these rules a maximised 15IE fell through to the DECscope's off-white
+    // moulding. The palette is the VT11's (#4a4438 / #3a352a / #2b2822 with the
+    // #6a655a outline), and the block must sit AFTER the generic .vt52-zoomed
+    // rule the way the VT100 override does.
+    const decIdx = css.indexOf(".vt52-zoomed {");
+    assert.ok(decIdx !== -1, "the generic DECscope zoom case rule must exist");
+    const ieIdx = css.indexOf(".vt52-rig[data-dialect=\"ie15\"].vt52-zoomed {");
+    assert.ok(ieIdx !== -1, "the 15IE zoom case rule must exist");
+    assert.ok(ieIdx > decIdx,
+      "the 15IE zoom block must come after the generic .vt52-zoomed rule");
+    const ieEnd = css.indexOf("\n}", ieIdx);
+    const ie15Case = css.slice(ieIdx, ieEnd + 2).replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.ok(/#4a4438/.test(ie15Case),
+      "the 15IE zoom case must use the VT11 cabinet gradient (top stop #4a4438)");
+    assert.ok(/#6a655a/.test(ie15Case),
+      "the 15IE zoom case must use the VT11 outline (#6a655a)");
+    assert.ok(/border-top-color\s*:\s*#7b756a/.test(ie15Case),
+      "the 15IE zoom case must keep the VT11's light top catch");
+    assert.ok(/position\s*:\s*relative/.test(ie15Case),
+      "the 15IE zoom case must keep position: relative");
+
+    const ieBezIdx = css.indexOf(
+      ".vt52-rig[data-dialect=\"ie15\"].vt52-zoomed .vt52-bezel {");
+    assert.ok(ieBezIdx !== -1, "the 15IE zoom bezel rule must exist");
+    const ie15Bezel = css.slice(ieBezIdx, css.indexOf("\n}", ieBezIdx) + 2)
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.ok(/#3a352a/.test(ie15Bezel) && /#2b2822/.test(ie15Bezel),
+      "the 15IE bezel must take the VT11's dark shades, not the DECscope's");
+    assert.ok(/border\s*:\s*1px solid #6a655a/.test(ie15Bezel),
+      "the 15IE bezel must carry the VT11 outline");
+    assert.ok(!/#e2dbc9|#d4ccb8|#c4bba5/.test(ie15Bezel),
+      "the 15IE bezel must not keep the light DECscope plastic");
+
+    const ieCrtIdx = css.indexOf(
+      ".vt52-rig[data-dialect=\"ie15\"].vt52-zoomed .vt52-crt {");
+    assert.ok(ieCrtIdx !== -1, "the 15IE zoom tube rule must exist");
+    const ie15Crt = css.slice(ieCrtIdx, css.indexOf("\n}", ieCrtIdx) + 2)
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.ok(/border-color\s*:\s*#1a1a1a/.test(ie15Crt),
+      "the 15IE tube rim must match the VT11 CRT (#1a1a1a)");
+
     // The DECscope bezel: its own block, matched by the selector WITHOUT the
     // data-artwork part (which would otherwise pick up the VT100 rule above).
     const bezIdx = css.indexOf("\n.vt52-zoomed .vt52-bezel");
