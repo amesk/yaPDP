@@ -2918,6 +2918,28 @@ function boot(opts) {
         if (/^[A-Z]{2}[0-7]?$/.test(explicit)) {
             bootToken = explicit.length === 2 ? explicit + "0" : explicit;
         }
+        // A caller-chosen device (Drive Assignments row, Quick Boot) is a real
+        // start too: remember its device key so CONFIG bootDevice 'last'
+        // replays THIS medium, not a stale manual BOOT that the mailbox
+        // promotion above may have just stored. A scenario variant key
+        // (rk1vt52, rk1tty) resolves to its underlying device, mirroring the
+        // normalisation of the 'last' branch below.
+        if (typeof LastBoot !== "undefined" && LastBoot.remember) {
+            var explicitKey = bootToken.toLowerCase();
+            if (!explicitKey && typeof OSBoot !== "undefined" &&
+                OSBoot.scenarioFor) {
+                var explicitScenario = OSBoot.scenarioFor(explicitDevice);
+                if (explicitScenario) {
+                    var scenarioDev = String(explicitScenario.bootDev ||
+                        explicitScenario.device).toUpperCase();
+                    if (/^[A-Z]{2}[0-7]?$/.test(scenarioDev)) {
+                        explicitKey = (scenarioDev.length === 2 ?
+                            scenarioDev + "0" : scenarioDev).toLowerCase();
+                    }
+                }
+            }
+            if (explicitKey) LastBoot.remember(explicitKey);
+        }
     }
     if (!bootToken && !forceInteractive &&
         typeof Config !== "undefined" && Config.get &&
