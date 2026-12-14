@@ -43,18 +43,23 @@
  *                    sends the raw lower case to the machine. On by default
  *                    (authentic). Ignored entirely on a VT52 console, which
  *                    does lower case. Applied live, no reboot.
- *   - vt100Phosphor: the VT100 tube's phosphor: 'p4' (white — the phosphor the
+ *   - vt100Phosphor: per-terminal VT100 tube phosphor, ordered
+ *                    [console TT0, TTY1, TTY2]: 'p4' (white — the phosphor the
  *                    VT100 was introduced on in 1978), 'p1' (green — the tube
  *                    1980s terminals are known for) or 'p3' (amber — a later
  *                    tube: the VT220 era and the DEC terminals that followed,
  *                    a factory option from the VT300 series on; a VT100 was
  *                    never sold in amber). The VT52 is NOT offered a choice: it
- *                    was never sold in another phosphor, and its dialect pins p4.
- *   - keyClick:      audible key-click feedback for VT100 terminals. The
+ *                    was never sold in another phosphor, and its dialect pins
+ *                    p4. A legacy scalar broadcasts to all three slots.
+ *   - keyClick:      per-terminal audible key-click feedback for VT100
+ *                    terminals, ordered [console TT0, TTY1, TTY2]. The
  *                    DECscope's keyboard was mechanical and had no such
- *                    setting; the click this project used to offer the VT52
- *                    was period flavour, and is retired now that the VT100 is
- *                    here.
+ *                    setting. A legacy scalar broadcasts to all three slots.
+ *   - vt52ReverseVideo: per-terminal historical reverse-video mode of the
+ *                    DECscope (black text on white), ordered
+ *                    [console TT0, TTY1, TTY2]. A legacy scalar broadcasts to
+ *                    all three slots.
  *   - hum:           ambient PDP-11 power-supply hum + fan noise while the
  *                    machine is powered on. Synthesized on a dedicated Web
  *                    Audio context so it never clashes with the teletype/
@@ -69,10 +74,12 @@
  *   - crtEffects:    pure-CSS CRT simulation on VT52 terminals: brightness
  *                    flicker, scanline shimmer and a vertical-hold roll band.
  *                    Applied immediately, no reboot needed.
- *   - ie15N2:        the 15IE-00-013 character set: false = the historical
- *                    SO/SI register pair, true = KOI-7 N2 (one register, no
- *                    shift codes, 0x60-0x7E in uppercase Cyrillic) as the
- *                    Soviet software expected. Applied immediately.
+ *   - ie15N2:        per-terminal 15IE-00-013 character set, ordered
+ *                    [console TT0, TTY1, TTY2]: false = the historical SO/SI
+ *                    register pair, true = KOI-7 N2 (one register, no shift
+ *                    codes, 0x60-0x7E in uppercase Cyrillic) as the Soviet
+ *                    software expected. A legacy scalar broadcasts to all
+ *                    three slots. Applied immediately.
  *   - vt52TextMode:  render VT52 terminals as a plain <textarea> instead of the
  *                    canvas CRT. Loses SGR attributes (bold/underline/blink/
  *                    reverse) but enables native text selection and Windows
@@ -118,16 +125,19 @@ var Config = (function () {
         upperCaseOnly: false,    // boolean (physical keyboard upper-case only)
         // boolean (print PDP output upper case; the punch keeps the raw code)
         forceUpperCaseOut: true,
-        keyClick: false,         // boolean (VT100 key click)
-        // The VT100's tube: 'p4' (white — the phosphor the VT100 was introduced
-        // on in 1978), 'p1' (green — what 1980s terminals are known for) or
-        // 'p3' (amber — the later VT220-era tube; DEC made it a factory option
-        // from the VT300 series on, never on a VT100). The VT52 has no such
-        // option: it was never offered in another phosphor, and its dialect pins
-        // p4 (see the dialect's powerOnState).
-        vt100Phosphor: "p4",
-        vt52ReverseVideo: false, // boolean (VT52 reverse video — black text on white)
-        ie15N2: false,           // boolean (15IE: KOI-7 N2 — no SO/SI shift codes)
+        // Per-terminal VT100 key click, ordered [console TT0, TTY1, TTY2].
+        keyClick: [false, false, false],
+        // Per-terminal VT100 tube phosphor, ordered [console TT0, TTY1, TTY2]:
+        // 'p4' (white), 'p1' (green) or 'p3' (the later VT220-era amber). A
+        // scalar in a stored config means "the same tube on every terminal" and
+        // is normalised to three entries.
+        vt100Phosphor: ["p4", "p4", "p4"],
+        // Per-terminal VT52-family reverse video (black text on white),
+        // ordered [console TT0, TTY1, TTY2].
+        vt52ReverseVideo: [false, false, false],
+        // Per-terminal 15IE character set (KOI-7 N2 — no SO/SI shift codes),
+        // ordered [console TT0, TTY1, TTY2].
+        ie15N2: [false, false, false],
         vt52TextMode: false,     // boolean (VT52 plain <textarea> instead of canvas)
         // Zoomed VT52 tube, PER TERMINAL: [console TT0, TTY1, TTY2]. In zoom mode
         // the cabinet is hidden and the tube grows to the largest 4:3 box the
@@ -219,6 +229,41 @@ var Config = (function () {
         return out;
     }
 
+    /**
+     * Normalize the per-terminal phosphor list into exactly three legal tubes.
+     * A legacy scalar (an old config, a hand-edited file) means "the same tube
+     * on every terminal" and broadcasts to all three slots; garbage or an
+     * absent key falls back to P4 white in the affected slot.
+     */
+    function normalizePhosphors(value) {
+        var out = ["p4", "p4", "p4"];
+        if (!Array.isArray(value)) {
+            return isOneOf(value, VT100_PHOSPHORS) ? [value, value, value] : out;
+        }
+        for (var i = 0; i < out.length; i++) {
+            out[i] = isOneOf(value[i], VT100_PHOSPHORS) ? value[i] : "p4";
+        }
+        return out;
+    }
+
+    /**
+     * Normalize the per-terminal key-click flags into exactly three booleans.
+     * A legacy scalar broadcasts to all three slots; an absent/garbage value
+     * means off everywhere.
+     */
+    function normalizeKeyClicks(value) {
+        if (!Array.isArray(value)) {
+            var single = Boolean(value);
+            return [single, single, single];
+        }
+        return [Boolean(value[0]), Boolean(value[1]), Boolean(value[2])];
+    }
+
+    // Mirror of normalizeKeyClicks for the DECscope reverse-video flags.
+    function normalizeReverseVideoFlags(value) {
+        return normalizeKeyClicks(value);
+    }
+
     function getStorage() {
         try {
             return window.localStorage;
@@ -278,15 +323,19 @@ var Config = (function () {
             forceUpperCaseOut: typeof o.forceUpperCaseOut === "undefined"
                 ? DEFAULTS.forceUpperCaseOut
                 : Boolean(o.forceUpperCaseOut),
-            keyClick: Boolean(o.keyClick),
-            // Only the three phosphors the project draws; anything else is p4.
-            vt100Phosphor: isOneOf(o.vt100Phosphor, VT100_PHOSPHORS)
-                ? o.vt100Phosphor
-                : DEFAULTS.vt100Phosphor,
-            vt52ReverseVideo: Boolean(o.vt52ReverseVideo),
-            // 15IE-00-013 character set: absent/garbage falls back to the
+            // Per-terminal VT100 key click. A legacy scalar is broadcast to all
+            // three slots; an array keeps each slot's value.
+            keyClick: normalizeKeyClicks(o.keyClick),
+            // Per-terminal VT100 phosphor: a legacy scalar broadcasts to all
+            // three slots; anything unrecognised is p4 in that slot.
+            vt100Phosphor: normalizePhosphors(o.vt100Phosphor),
+            // Per-terminal DECscope reverse video; a legacy scalar broadcasts
+            // to all three slots.
+            vt52ReverseVideo: normalizeReverseVideoFlags(o.vt52ReverseVideo),
+            // Per-terminal 15IE-00-013 character set: a legacy scalar
+            // broadcasts to all three slots; absent/garbage keeps the
             // historical SO/SI register pair, so old configs keep working.
-            ie15N2: Boolean(o.ie15N2),
+            ie15N2: normalizeKeyClicks(o.ie15N2),
             // Absent key falls back to the default (keeps the authentic canvas
             // CRT for old configs saved before the option existed).
             vt52TextMode: typeof o.vt52TextMode === "undefined"
@@ -385,6 +434,7 @@ var Config = (function () {
         TELETYPE_SPEEDS: TELETYPE_SPEEDS,
         SERIAL_BAUDS: SERIAL_BAUDS,
         BOOT_DEVICES: BOOT_DEVICES,
+        VT100_PHOSPHORS: VT100_PHOSPHORS,
         getStorage: getStorage,
         validate: validate,
         load: load,

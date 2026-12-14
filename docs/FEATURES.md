@@ -387,11 +387,12 @@ them `None | VT52 | VT100` — the number of terminals is read off them, and TT2
 can only be filled once TT1 is), the presence of the LP11
 line printer and the
 VT11 graphics display, the teletype print width (72/80 — a Model 33 ASR is at
-most 80 columns), the printer print width (72/80/100/132), the VT100 key-click
-sound, the historical VT52 reverse-video mode
-(black text on white, the DECscope's own switch — a VT100 has no such control),
-the VT100 tube's phosphor (P4 white, P1 green or P3 amber), a pure-CSS CRT simulation
-(brightness flicker, scanline
+most 80 columns), the printer print width (72/80/100/132), the per-terminal
+VT100 key-click sound, the VT100 tube's phosphor (P4 white, P1 green or P3 amber)
+the historical VT52 reverse-video mode (black text on white, the DECscope's
+own switch — a VT100 has no such control) and the 15IE-00-013 KOI-7 N2 switch —
+each stored per terminal slot (Console, TTY1, TTY2) and shown only while that
+slot holds a matching terminal type — a pure-CSS CRT simulation (brightness flicker, scanline
 shimmer and a vertical-hold roll band), an optional VT52 **text mode** (plain
 text field with native Windows Clipboard — Ctrl+C/Ctrl+V/right-click paste — for
 fast source-code entry), the ambient PDP-11 power-supply hum and fan noise while
@@ -399,21 +400,23 @@ the machine is on, and the PDP-11 machine-room photo backdrop behind the pages.
 The LP11 line printer defaults to the authentic 132-column width.
 The form is split into four tabs — **Equipment** (console terminal, user
 terminals, LP11 printer, VT11 display, print widths, teletype speed, the
-per-channel DL11 line speeds, the Upper Case Only keyboard flag and the Force
-PDP Output Uppercase teletype flag),
-**Look & sound** (the VT100 phosphor and key click, the DECscope reverse video,
-CRT effects, machine hum, photo
+per-channel DL11 line speeds, the Upper Case Only keyboard flag, the Force
+PDP Output Uppercase teletype flag and the per-terminal VT100 key click, VT100
+phosphor and DECscope reverse-video options in the Console / TTY1 / TTY2 device
+tabs),
+**Look & sound** (CRT effects, machine hum, photo
 backdrop), **Behaviour** (reboot confirmation, the Help Me! sticker, machine
 power, the three-way **Boot device** — None / Interactive loader / Last medium —
 and the first-run hint) and **Development** (VT52 text mode) — with the
-**Apply** and **Restore defaults** actions in a bar below the tabs. Fields that
-belong to a terminal which is not installed are dimmed, so an
-unavailable option never looks like an active one.
+**Apply** and **Restore defaults** actions in a bar below the tabs. A field that
+belongs to a terminal type or slot that is not installed is hidden, so each
+device tab shows only what that device uses (the printer width stays dimmed
+while no LP11 printer is installed).
 Structural changes (console type, terminals, printer, VT11 display) are
 committed with the **Apply** button, which restarts the machine so the emulated
 hardware matches the configuration; print widths, the teletype speed, the
 per-channel DL11 line speeds, the Upper Case Only and Force PDP Output Uppercase
-flags, the key click, the reverse
+flags, the per-terminal key click, phosphor and reverse
 video, the CRT effects, the VT52 text
 mode, the machine hum and the photo backdrop apply immediately. A **Restore defaults** button fills the
 form with factory values (committed by **Apply**).

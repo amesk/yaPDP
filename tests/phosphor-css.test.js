@@ -90,7 +90,9 @@ function run() {
     "body --vt52-bg must be the p4 background");
 
   for (const name of ["p1", "p3"]) {
-    const sel = 'body[data-phosphor="' + name + '"] .vt52-rig[data-dialect="vt100"]';
+    // Per-rig phosphor: each terminal's rig carries its own data-phosphor, so
+    // one VT100 can be green while the next stays white or amber.
+    const sel = '.vt52-rig[data-dialect="vt100"][data-phosphor="' + name + '"]';
     const body = ruleBody(css, sel);
     assert.strictEqual((decl(body, "--vt52-fg") || "").toLowerCase(), pal[name].fg.toLowerCase(),
       sel + " --vt52-fg must match PHOSPHORS." + name + ".fg");
@@ -101,6 +103,10 @@ function run() {
     assert.strictEqual((decl(rev, "--vt52-bg") || "").toLowerCase(), pal[name].fg.toLowerCase(),
       sel + ".reverse-video must swap fg/bg");
   }
+  // The global body[data-phosphor] selectors must be gone: they could only
+  // paint one tube for every terminal in the machine.
+  assert.ok(!/body\[data-phosphor/.test(css),
+    "phosphor rules must be per rig (data-phosphor on .vt52-rig), not body-wide");
 
   // --- 2b. the 15IE-00-013's tube is green, and only green --------------
   // The Soviet terminal borrows the DECscope artwork, so before this it lit
@@ -149,19 +155,29 @@ function run() {
     "contour of every letter (measured, not guessed: see the note by PHOSPHORS)");
 
   // --- 4. the CONFIG control ---------------------------------------------
+  // The phosphor pick now lives per terminal in the Equipment tabs: Console
+  // (slot 0), TTY1 (1), TTY2 (2), each with its own radio group name.
   const html = read(HTML_PATH);
-  const at = html.indexOf('id="config-field-vt100Phosphor"');
-  assert.ok(at !== -1, "pdp11.html must keep the phosphor field");
-  const field = html.slice(at, at + 1400);
+  const at = html.indexOf('id="config-field-vt100Phosphor0"');
+  assert.ok(at !== -1, "pdp11.html must keep the Console phosphor field (slot 0)");
+  const field = html.slice(at, at + 1600);
   assert.ok(/class="config-control config-segmented"/.test(field),
     "the phosphor pick must be the segmented button row");
   for (const v of ["p4", "p1", "p3"]) {
-    assert.ok(new RegExp('type="radio" name="vt100Phosphor" value="' + v + '"').test(field),
-      "value=" + v + " must stay a RADIO in the vt100Phosphor group — the form " +
-      "code, setFieldDisabled and the e2e suite all read that group");
+    assert.ok(new RegExp('type="radio" name="vt100Phosphor0" value="' + v + '"').test(field),
+      "value=" + v + " must stay a RADIO in the vt100Phosphor0 group — the form " +
+      "code, setRadioChecked and the e2e suite all read that group");
   }
   assert.ok(/VT220|VT300/.test(field),
     "the hint must say amber belongs to the LATER (VT220-era) tubes, not to a VT100");
+  for (const slot of [1, 2]) {
+    assert.ok(html.indexOf('id="config-field-vt100Phosphor' + slot + '"') !== -1,
+      "pdp11.html must carry the phosphor field for slot " + slot);
+    for (const v of ["p4", "p1", "p3"]) {
+      assert.ok(new RegExp('type="radio" name="vt100Phosphor' + slot + '" value="' + v + '"').test(html),
+        "slot " + slot + " must keep value=" + v + " in its own radio group");
+    }
+  }
 
   // --- 4b. the authored glass plate follows the tube ---------------------
   // The artwork's plate fill is inline (#141914), so a phosphor rule alone left

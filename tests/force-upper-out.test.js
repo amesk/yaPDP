@@ -170,13 +170,32 @@ function run() {
         assert.ok(app.indexOf("config-forceUpperCaseOut") !== -1,
             "the form must look up the checkbox");
 
-        // The VT52 console never reaches the teletype printer, and the field is
-        // dimmed with the other teletype-only options.
-        const ttyFields = extractBlock(app, "var ttyFields = [");
-        assert.ok(ttyFields.indexOf("config-field-forceUpperCaseOut") !== -1,
-            "the field must be dimmed when the console is not a teletype");
-        assert.ok(ttyFields.indexOf("config-field-upperCaseOnly") !== -1,
-            "the field must sit next to Upper Case Only");
+        // The VT52 console never reaches the teletype printer, so the field is
+        // not part of the form for it. The Equipment tabs decide that with one
+        // pure table (equipmentVisibleFields, module scope in pdp11-app.js), so
+        // run the PRODUCTION function instead of matching marker text: it is
+        // the same predicate updateEquipmentVisibility() applies to the markup.
+        const sandbox = {};
+        vm.createContext(sandbox);
+        vm.runInContext(
+            extractBlock(app, "function equipmentVisibleFields") +
+            "\nthis.equipmentVisibleFields = equipmentVisibleFields;",
+            sandbox);
+        const teletype = sandbox.equipmentVisibleFields("teletype", "none", "none");
+        assert.strictEqual(teletype["config-field-forceUpperCaseOut"], true,
+            "the field must be shown for a teletype console");
+        assert.strictEqual(teletype["config-field-upperCaseOnly"], true,
+            "Upper Case Only must be shown with it");
+        const vt52 = sandbox.equipmentVisibleFields("vt52", "none", "none");
+        assert.strictEqual(vt52["config-field-forceUpperCaseOut"], false,
+            "the field must be hidden when the console is not a teletype");
+        assert.strictEqual(vt52["config-field-upperCaseOnly"], false,
+            "Upper Case Only must be hidden with it");
+        const ie15 = sandbox.equipmentVisibleFields("ie15", "none", "none");
+        assert.strictEqual(ie15["config-field-ie15N2"], true,
+            "the 15IE charset switch must be shown for a 15IE console");
+        assert.strictEqual(ie15["config-field-forceUpperCaseOut"], false,
+            "the teletype output fold must be hidden for a 15IE console");
     }
 
     // ---- 4. Markup + config defaults ------------------------------------

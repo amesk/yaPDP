@@ -168,6 +168,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CONFIG → Equipment has five device tabs: Console, TTY1, TTY2, Printer and
+  Vector display.** Console, TTY1 and TTY2 open with the terminal-type dropdown
+  on top and the form for the chosen type below it, and a parameter that does
+  not belong to the selected terminal type is hidden instead of greyed out (the
+  printer width keeps its dimmed look). All control ids, the single Reset/Apply
+  bar below the tabs and the Apply semantics (type switches reload, line speeds
+  and widths apply live) are unchanged.
+  (`pdp11.html`, `src/pdp11-app.js`, `css/pdp11.css`, `docs/manual/config.md`,
+  `docs/manual/ru/config.md`, `assets/images/manual/config-equipment.png`,
+  `tests/config-equipment-tabs.test.js`, `tests/force-upper-out.test.js`)
+
 - **The storage image menu names its first group "Imported/Changed".** The Drive
   Assignment rows used to put the operator's own media under "Library", although
   the group holds both imported files and images changed locally; the label now
@@ -263,6 +274,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dropped the same way imports into the reader list and the page opens Paper
   Tapes, where the new tape is listed. (`src/dragdrop.js`, `pdp11.html`,
   `docs/manual/`, `docs/FEATURES.md`, `tests/storage-library.test.js`)
+
+- **The tube and keyboard options belong to each terminal slot.** VT100 key
+  click, VT100 phosphor and VT52/15IE reverse video are set on the Console,
+  TTY1 and TTY2 tabs of CONFIG → Equipment, one group of fields per slot, and a
+  group appears only when that slot holds a terminal that supports it (key
+  click and phosphor for a VT100, reverse video for a VT52 or 15IE, the
+  15IE-00-013 KOI-7 N2 switch for a 15IE). CONFIG → Look & sound keeps the CRT
+  effects, machine hum and photo backdrop. The four options are stored per slot
+  (`[console, TTY1, TTY2]`); a saved config or snapshot carrying a single value
+  for one of them applies that value to every slot and keeps working.
+  (`src/config.js`, `src/pdp11-app.js`, `pdp11.html`, `css/pdp11.css`,
+  `tests/config.test.js`, `tests/config-equipment-tabs.test.js`,
+  `tests/snapshot-config.test.js`, `docs/manual/config.md`,
+  `docs/manual/ru/config.md`)
 
 ### Fixed
 
