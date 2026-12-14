@@ -268,6 +268,21 @@
         return shippedMetadata[key];
     }
 
+    // Whether the Assignments row may boot the selected medium. A medium
+    // described by the shipped metadata is bootable only when it declares
+    // "bootable": true — a missing or false attribute blocks BOOT. A shipped
+    // medium with no metadata has no bootable claim either, while an operator's
+    // own import keeps the historical "boot it and see" behaviour.
+    function isBootableImage(url) {
+        var meta = imageMetadata(url);
+        if (meta) return meta.bootable === true;
+        var key = canonicalName(url);
+        if (!key) return true;
+        if (shippedImages.indexOf(key) !== -1 &&
+            !userImages[key] && !userImages[url]) return false;
+        return true;
+    }
+
     // What the Storage lists call an image. A shipped medium with metadata
     // reads as what it IS — "Unix V5 · RK05" tells the operator which guest
     // system the cartridge carries, which the file name does not. Everything
@@ -1056,9 +1071,12 @@
             }
 
             if (row.boot) {
-                row.boot.disabled = !(url && drive && !blocked);
-                row.boot.title = row.boot.disabled
-                    ? (blocked || "Select an image and a device first")
+                var bootBlocked = (url && !isBootableImage(url))
+                    ? "This medium is not bootable." : "";
+                var bootDisabled = !(url && drive && !blocked && !bootBlocked);
+                row.boot.disabled = bootDisabled;
+                row.boot.title = bootDisabled
+                    ? (blocked || bootBlocked || "Select an image and a device first")
                     : "Restart the machine from " + drive.toUpperCase();
             }
 
@@ -1164,6 +1182,9 @@
         if (!row.image || !row.device) return;
         var drive = row.device.value || "";
         if (!drive || !row.image.value) return;
+        // The button is disabled for a non-bootable medium; guard the click
+        // path too so a synthetic click cannot bypass it.
+        if (!isBootableImage(row.image.value)) return;
         applyAssignment(n, false).then(function () {
             // A Drive Assignment boot is a power-on: a machine left switched OFF
             // must not run a guest behind a dead panel. Same contract as the
@@ -2021,6 +2042,9 @@
             //   drivePrefixForFormat / pickAutoDrive — format → free drive
             mediaDisplayName: mediaDisplayName,
             imageDisplayName: imageDisplayName,
+            // BOOT gate of the Drive Assignments rows (pure policy):
+            // "bootable": true on the medium's metadata is required.
+            isBootableImage: isBootableImage,
             groupShippedByCategory: groupShippedByCategory,
             drivePrefixForFormat: drivePrefixForFormat,
             pickAutoDrive: pickAutoDrive,

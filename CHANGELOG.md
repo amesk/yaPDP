@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Drives only offer BOOT for media that can actually boot.** A `"bootable"`
+  flag beside `"format"` in `media/media-metadata.json` decides whether a Drive
+  Assignments row keeps its **Boot** button: an image with the flag missing or
+  `false` shows **Boot** disabled with the hint "This medium is not bootable.",
+  and every bundled image is marked `"bootable": true`. The flag is carried into
+  `media/manifest.json` by `tools/gen-media-manifest.js` and read by the Drive
+  Assignments panel. (`media/media-metadata.json`,
+  `tools/gen-media-manifest.js`, `media/manifest.json`, `src/dragdrop.js`,
+  `tests/media-manifest.test.js`, `tests/storage-media-assign.test.js`)
+
 - **A kiosk launch can drop the fullscreen button.** `?fullscreen-button=off`
   removes the floating fullscreen toggle for that page load — the switch for a
   host that already owns the window chrome, where the button would only offer an
