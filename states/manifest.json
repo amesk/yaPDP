@@ -16,6 +16,22 @@
     "screenshotFull": "previews/lunar-lander-full.png"
   },
   {
+    "device": "rafos",
+    "label": "RAFOS+",
+    "description": "Soviet RAFOS+ (SJ) monitor OS with games on the 15IE-00-013 console using the KOI-7 N2 character set.",
+    "file": "rafos-ready.state.zst",
+    "screenshot": "previews/rafos-ready-small.png",
+    "screenshotFull": "previews/rafos-ready-full.png"
+  },
+  {
+    "device": "rafos",
+    "label": "RAFOS+ Tetris",
+    "description": "Tetris under RAFOS+ — pick a level.",
+    "file": "rafos-tetris.state.zst",
+    "screenshot": "previews/rafos-tetris-small.png",
+    "screenshotFull": "previews/rafos-tetris-full.png"
+  },
+  {
     "device": "rk0",
     "label": "Unix V5",
     "description": "Ken Thompson and Dennis Ritchie's Research Unix V5 (1974) with early C compiler, sh, and roff.",

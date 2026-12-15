@@ -139,6 +139,7 @@ function run() {
                 s.device + " hardware.forceUpperCaseOut");
             assert.ok(s.hardware.console === "teletype" ||
                       s.hardware.console === "vt52" ||
+                      s.hardware.console === "ie15" ||
                       s.hardware.console === "vt100",
                 s.device + " must declare an explicit console type, got " +
                 JSON.stringify(s.hardware.console));
@@ -191,6 +192,30 @@ function run() {
             "XXDP on a teletype console should force upper-case output");
         assert.strictEqual(OSBoot.scenarioFor("rl0").hardware.forceUpperCaseOut, true,
             "BSD 2.9 on a teletype console should force upper-case output");
+
+        // RAFOS+ (SJ): Soviet monitor/OS on the 15IE-00-013 console with the
+        // KOI-7 N2 character set. It boots the free RK05 drive rk5 and mounts
+        // rafos.dsk through an explicit url/bootDev pair; no typed steps.
+        const rafos = OSBoot.scenarioFor("rafos");
+        assert.ok(rafos, "rafos (RAFOS+) scenario should exist");
+        assert.strictEqual(rafos.label, "RAFOS");
+        assert.strictEqual(rafos.bootDev, "rk5",
+            "RAFOS should boot the free RK05 drive rk5");
+        assert.strictEqual(rafos.url, "rafos.dsk",
+            "RAFOS should mount rafos.dsk");
+        assert.strictEqual(rafos.boot, "BOOT RK5");
+        assert.deepStrictEqual(plain(rafos.steps), [],
+            "RAFOS boots only to its own prompt");
+        assert.strictEqual(rafos.autoLogin, false);
+        assert.strictEqual(rafos.hardware.console, "ie15",
+            "RAFOS needs the 15IE-00-013 Cyrillic console");
+        assert.strictEqual(rafos.hardware.printer, false);
+        assert.strictEqual(rafos.hardware.vt11, false);
+        assert.strictEqual(rafos.hardware.forceUpperCaseOut, null,
+            "a CRT console prints both cases");
+        assert.deepStrictEqual(plain(rafos.hardware.ie15N2),
+            [true, true, true],
+            "RAFOS expects KOI-7 N2, not the SO/SI register pair");
 
         // Paper tapes: boot via "BOOT PR" (upper-case only, like the real ASR-33)
         // and select the tape in "#ptr".
@@ -254,6 +279,12 @@ function run() {
         assert.deepStrictEqual(plain(shared.map((s) => s.device).sort()),
             ["basic", "ed11", "lander", "odt11", "rk1", "rk1tty", "rk1vt52"],
             "manifest should keep al three RT-11 variants for the shared rk1.dsk");
+
+        // RAFOS ships as its own rafos.dsk image on the rk5 drive.
+        const rafos = OSBoot.filterAvailable(["rafos.dsk"], []);
+        assert.deepStrictEqual(plain(rafos.map((s) => s.device).sort()),
+            ["basic", "ed11", "lander", "odt11", "rafos"],
+            "rafos.dsk should expose only the RAFOS scenario");
 
         // filterMounted stays a special case of filterAvailable.
         assert.deepStrictEqual(
@@ -349,6 +380,31 @@ function run() {
                 { userTerminals: 2, userTerminalTypes: ["vt52", "vt52"] }), true,
             "a differing terminal dialect should be dirty");
 
+        // ie15N2 is the per-terminal 15IE KOI-7 N2 flag (Config.ie15N2). It
+        // mirrors the Config field name and is a LIVE option: merged into the
+        // config, reported by liveProfile(), never dirty for the layout.
+        const ie15 = { consoleType: "ie15", printer: false, vt11: false,
+            ie15N2: [false, false, false] };
+        assert.deepStrictEqual(plain(QuickBoot.mergeHardware(ie15,
+            { console: "ie15", printer: false, vt11: false,
+              forceUpperCaseOut: null, ie15N2: [true, true, true] })),
+            { consoleType: "ie15", printer: false, vt11: false,
+              ie15N2: [true, true, true] },
+            "mergeHardware should carry the 15IE N2 triple");
+        assert.strictEqual(QuickBoot.hardwareDirty(ie15,
+            { console: "ie15", printer: false, vt11: false,
+              ie15N2: [true, true, true] }), false,
+            "a differing ie15N2 alone must not be dirty (live option)");
+        assert.deepStrictEqual(plain(QuickBoot.liveProfile(ie15,
+            { console: "ie15", printer: false, vt11: false,
+              ie15N2: [true, true, true] })),
+            { changed: true, ie15N2: [true, true, true] },
+            "liveProfile should report the N2 change without a layout reload");
+        assert.deepStrictEqual(plain(QuickBoot.liveProfile(ie15,
+            { console: "ie15", ie15N2: [false, false, false] })),
+            { changed: false, ie15N2: [false, false, false] },
+            "matching N2 flags should report no change");
+
         // forceUpperCaseOut is a LIVE option: it is merged into the config but
         // must never mark the layout as dirty (a reload would be pointless —
         // the console printer reads the flag per printed character).
@@ -392,6 +448,16 @@ function run() {
             { console: "vt52", printer: false, vt11: false }),
             "VT52 console · no printer",
             "a disabled VT11 should not add a badge");
+        assert.strictEqual(QuickBoot.requirementText(
+            { console: "ie15", printer: false, vt11: false,
+              ie15N2: [true, true, true] }),
+            "15IE-00-013 console (KOI-7 N2) · no printer",
+            "the 15IE console should mention KOI-7 N2 when it is enabled");
+        assert.strictEqual(QuickBoot.requirementText(
+            { console: "ie15", printer: false, vt11: false,
+              ie15N2: [false, false, false] }),
+            "15IE-00-013 console · no printer",
+            "without N2 the 15IE badge stays plain");
         // The description ALWAYS states the console type and the printer
         // state; null profile keys keep the user's current setting, and
         // without a config the fallback is a teletype console, no printer.

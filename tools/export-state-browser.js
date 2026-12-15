@@ -114,6 +114,16 @@ async function launchDevice(page, device) {
     // Let the dialog render its list (it may filter against the manifest).
     await new Promise((r) => setTimeout(r, 800));
 
+    // The dialog opens on the Scenario tab whenever the state manifest
+    // resolved, leaving the Boot pane (where the OS scenarios live)
+    // display:none — Puppeteer refuses to click a node inside it. Switch the
+    // tab first, exactly as a user would.
+    await page.evaluate(() => {
+        const tab = document.querySelector('.quickboot-tab[data-tab="boot"]');
+        if (tab) tab.click();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+
     const sel = '.quickboot-option[data-quickboot-device="' + device + '"]';
     const found = await page.evaluate((s) => !!document.querySelector(s), sel);
     if (!found) {

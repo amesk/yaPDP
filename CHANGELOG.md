@@ -182,6 +182,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   available to mount on the Drive Assignments tab. Creation waits for the
   shipped-media inventory so a local image never shadows a shipped name.
 
+- **QuickBoot lists RAFOS as a ready-to-boot scenario.** The `rafos` scenario
+  boots `rafos.dsk` on the free RK05 drive `rk5` (`BOOT RK5`) straight to the
+  RAFOS prompt, opens the machine with a 15IE-00-013 console and switches the
+  KOI-7 N2 character set (`ie15N2`) on by default for all three terminal slots,
+  since RAFOS writes Cyrillic with no SO/SI shift codes. No typed steps and no
+  auto-login. (`src/osboot.js`, `tests/osboot.test.js`,
+  `tests/quickboot-console.test.js`)
+
+- **The RAFOS pack carries the original Tetris and seven Elektronika games.**
+  `media/rafos.dsk.zst` (built from `goodies/rafos.dsk`) includes Alexey
+  Pazhitnov's Russian `TETRIS.SAV` together with `KLOP.SAV`, `STALK.SAV`,
+  `TROPA.SAV`, `MARS.SAV`, `TIMUR.SAV`, `KOSMD.SAV` and `SPCINV.SAV`, copied
+  from `goodies/rt11_symbol_games.dsk`. (`media/rafos.dsk.zst`,
+  `goodies/rafos.dsk`, `goodies/rafos.md`)
+
+- **RAFOS+ is one click away as a saved machine.** `states/rafos-ready.state.zst`
+  restores RAFOS+ at its prompt on the 15IE-00-013 console with KOI-7 N2
+  selected; the Scenario tab of the quick-boot picker offers it under the
+  **RAFOS+** label with a preview thumbnail, and the guest-OS carousel shows the
+  matching RAFOS screenshot. (`states/rafos-ready.state.zst`,
+  `tools/state-annotations.json`, `states/manifest.json`, `states/previews/`,
+  `tools/screenshots-os.js`)
+
+- **RAFOS+ Tetris is a saved machine too.** `states/rafos-tetris.state.zst`
+  restores the Elektronika TETRIS under RAFOS+ on the 15IE-00-013 console at its
+  level-selection screen, where the player picks a level from 0 to 9 before the
+  game starts, with KOI-7 N2 selected; the Scenario tab of the quick-boot
+  picker offers it under the **RAFOS+ Tetris** label (`rafos` device) with a
+  preview thumbnail, and the games gallery on the landing page carries a
+  matching card with its screenshot. (`states/rafos-tetris.state.zst`,
+  `tools/state-annotations.json`, `states/manifest.json`, `states/previews/`,
+  `landing/src/data.ts`, `landing/index.html`,
+  `assets/images/games/rafos-tetris.png`,
+  `landing/public/assets/images/games/rafos-tetris.png`)
+
 ### Changed
 
 - **CONFIG → Equipment has five device tabs: Console, TTY1, TTY2, Printer and

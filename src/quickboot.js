@@ -169,6 +169,17 @@ var QuickBoot = (function () {
         return (scenario && scenario.hardware) || {};
     }
 
+    // Element-wise equality for a per-terminal triple (e.g. Config.ie15N2).
+    function sameTriple(a, b) {
+        if (a === b) return true;
+        if (!Array.isArray(a) || !Array.isArray(b) ||
+            a.length !== b.length) return false;
+        for (var i = 0; i < a.length; i++) {
+            if (a[i] !== b[i]) return false;
+        }
+        return true;
+    }
+
     // Merge a scenario's hardware profile over the current config. Keys set
     // to null in the profile are left untouched. Pure — unit-testable.
     function mergeHardware(cfg, profile) {
@@ -188,14 +199,21 @@ var QuickBoot = (function () {
         if (typeof profile.forceUpperCaseOut === "boolean") {
             out.forceUpperCaseOut = profile.forceUpperCaseOut;
         }
+        // Per-terminal 15IE KOI-7 N2 character-set flags (Config.ie15N2).
+        // A LIVE option: the terminal reads it when built/re-tuned, so a
+        // change needs no page reload (see liveProfile()/launch()).
+        if (Array.isArray(profile.ie15N2)) {
+            out.ie15N2 = profile.ie15N2.slice();
+        }
         return out;
     }
 
     // True when the current config differs from the profile's requirements.
     // Only LAYOUT keys count: they are registered at load time, so a change
-    // needs a page reload. forceUpperCaseOut is a live option (the console
-    // printer reads it per printed character), so it must NOT force a reload —
-    // see liveProfile()/launch().
+    // needs a page reload. forceUpperCaseOut and ie15N2 are live options (the
+    // console printer reads the flag per printed character; the 15IE reads
+    // N2 when its terminal is built/re-tuned), so they must NOT force a
+    // reload — see liveProfile()/launch().
     function hardwareDirty(cfg, profile) {
         if (!profile) return false;
         if (profile.console && cfg.consoleType !== profile.console) return true;
@@ -220,8 +238,14 @@ var QuickBoot = (function () {
     // report whether any of them actually changed. Pure — unit-testable.
     function liveProfile(cfg, profile) {
         var next = mergeHardware(cfg, profile);
-        var changed = !!cfg && next.forceUpperCaseOut !== cfg.forceUpperCaseOut;
-        return { changed: changed, forceUpperCaseOut: next.forceUpperCaseOut };
+        var forceChanged = !!cfg &&
+            next.forceUpperCaseOut !== cfg.forceUpperCaseOut;
+        var n2Changed = !!cfg && !sameTriple(next.ie15N2, cfg.ie15N2);
+        return {
+            changed: forceChanged || n2Changed,
+            forceUpperCaseOut: next.forceUpperCaseOut,
+            ie15N2: next.ie15N2
+        };
     }
 
     // Human-readable summary of the hardware the machine will actually boot
@@ -233,7 +257,11 @@ var QuickBoot = (function () {
         var merged = mergeHardware(cfg, profile);
         var parts = [];
         if (merged.consoleType === "vt100") parts.push("VT100 console");
-        else if (merged.consoleType === "ie15") parts.push("15IE-00-013 console");
+        else if (merged.consoleType === "ie15") {
+            parts.push("15IE-00-013 console" +
+                (Array.isArray(merged.ie15N2) && merged.ie15N2[0]
+                    ? " (KOI-7 N2)" : ""));
+        }
         else if (merged.consoleType === "vt52") parts.push("VT52 console");
         else parts.push("teletype console");
         parts.push(merged.printer ? "LP11 printer" : "no printer");
@@ -1515,12 +1543,19 @@ var QuickBoot = (function () {
             ? Config.get() : null;
         var profile = profileOf(scenario);
 
-        // Live option first: the force-upper flag needs no reload (the console
-        // printer reads it per character), so it is applied straight away and
-        // can never trigger the layout reload below on its own.
+        // Live options first: the force-upper flag (read per printed console
+        // character) and the 15IE KOI-7 N2 switch need no reload, so they are
+        // applied straight away and can never trigger the layout reload below
+        // on their own.
         var live = liveProfile(cfg, profile);
         if (live.changed && typeof Config.set === "function") {
-            Config.set({ forceUpperCaseOut: live.forceUpperCaseOut });
+            if (!cfg || live.forceUpperCaseOut !== cfg.forceUpperCaseOut) {
+                Config.set({ forceUpperCaseOut: live.forceUpperCaseOut });
+            }
+            if (live.ie15N2 !== undefined &&
+                    !sameTriple(live.ie15N2, cfg && cfg.ie15N2)) {
+                Config.set({ ie15N2: live.ie15N2 });
+            }
         }
 
         // Apply the machine profile if the current config differs. Device

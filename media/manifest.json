@@ -7,6 +7,7 @@
     "ra0.dsk",
     "ra1.dsk",
     "ra2.dsk",
+    "rafos.dsk",
     "rk0.dsk",
     "rk1.dsk",
     "rk2.dsk",
@@ -87,6 +88,15 @@
           "version": 1,
           "sha256": "e2ba0a29367f5fb8a21e04f46e9283803a6caaa36ff33c0680a23073253bf1d4",
           "url": "media/ra2.dsk.zst"
+        }
+      }
+    },
+    "rafos.dsk": {
+      "versions": {
+        "1": {
+          "version": 1,
+          "sha256": "2a5ca9185c447b620e525b98d7ab42e7f9260c2dd8eac7193ce72b64f3ef10e6",
+          "url": "media/rafos.dsk.zst"
         }
       }
     },
@@ -402,6 +412,12 @@
       "bootable": true,
       "category": "Paper tapes",
       "description": "Lunar Lander"
+    },
+    "rafos.dsk": {
+      "format": "RK05",
+      "bootable": true,
+      "category": "RAFOS",
+      "description": "RAFOS+ (SJ) V2.1/4.00 with games"
     }
   }
 }

@@ -354,6 +354,17 @@ function testLaunchBootPath() {
       "a console variant must preset the drive it boots (bootDev)");
   }
 
+  // RAFOS is a scenario key for the free RK05 drive rk5: launch() presets
+  // rk5 and binds its own rafos.dsk image there.
+  {
+    const rec = launchSandbox("rafos");
+    rec.quickboot.launch("rafos", true);
+    assert.strictEqual(rec.boots[0].device, "rk5",
+      "RAFOS must preset the drive it boots (bootDev rk5)");
+    assert.strictEqual(rec.bindings.get("rk5"), "rafos.dsk",
+      "RAFOS must mount rafos.dsk in rk5");
+  }
+
   // Paper tapes keep the interactive loader and the typed BOOT PR.
   {
     const rec = launchSandbox("basic");
@@ -497,8 +508,50 @@ function testScenarioMediumBinding() {
   console.log("quickboot-medium-binding: OK (the scenario's image wins)");
 }
 
+// ie15N2 is a LIVE per-terminal option (Config.ie15N2): the quick-boot
+// profile carries it, hardwareDirty() never asks for a reload because of it,
+// and liveProfile() reports the change so launch() can Config.set() it.
+function testIe15N2LiveProfile() {
+  const sandbox = { console, window: {}, setTimeout };
+  vm.createContext(sandbox);
+  for (const file of [OSBOOT_PATH, SOURCE_PATH, QB_SOURCE_PATH]) {
+    vm.runInContext(fs.readFileSync(file, "utf8"), sandbox);
+  }
+  const QuickBoot = sandbox.QuickBoot;
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const base = { consoleType: "ie15", printer: false, vt11: false,
+    ie15N2: [false, false, false] };
+  const profile = { console: "ie15", printer: false, vt11: false,
+    forceUpperCaseOut: null, ie15N2: [true, true, true] };
+
+  assert.deepStrictEqual(plain(QuickBoot.mergeHardware(base, profile)),
+    { consoleType: "ie15", printer: false, vt11: false,
+      ie15N2: [true, true, true] },
+    "mergeHardware must copy the ie15N2 triple into Config's field name");
+  assert.strictEqual(QuickBoot.hardwareDirty(base, profile), false,
+    "ie15N2 is live and must not force a layout reload");
+  assert.deepStrictEqual(plain(QuickBoot.liveProfile(base, profile)),
+    { changed: true, ie15N2: [true, true, true] },
+    "liveProfile must report the N2 change");
+  assert.deepStrictEqual(plain(QuickBoot.liveProfile(base,
+    { ie15N2: [false, false, false] })),
+    { changed: false, ie15N2: [false, false, false] },
+    "matching N2 slots must report no change");
+  assert.strictEqual(QuickBoot.requirementText(profile),
+    "15IE-00-013 console (KOI-7 N2) · no printer",
+    "the requirement badge should name KOI-7 N2");
+
+  const rafos = OSBOOT.scenarioFor("rafos");
+  assert.ok(rafos, "the RAFOS scenario must exist");
+  assert.deepStrictEqual(plain(rafos.hardware.ie15N2), [true, true, true],
+    "RAFOS must request KOI-7 N2 on the 15IE console");
+
+  console.log("quickboot-ie15-n2: OK (N2 is applied live, no reload)");
+}
+
 testConsoleWorkingState();
 testLaunchWiring();
 testLaunchBootPath();
 testAssignmentConflict();
 testScenarioMediumBinding();
+testIe15N2LiveProfile();

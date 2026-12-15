@@ -124,6 +124,17 @@ function run() {
         assert.strictEqual(!!seed.vt11, hw.vt11 === true,
             `OS_CFG['${device}'].vt11 must mirror the scenario's ` +
             `vt11 (${hw.vt11})`);
+
+        // ie15N2 is a live option, but the seeded profile must still carry
+        // the same per-terminal triple when the scenario declares one.
+        if (Array.isArray(hw.ie15N2)) {
+            // The scenario array comes from the VM realm, so compare plain
+            // JSON values rather than realm-specific Array prototypes.
+            assert.deepStrictEqual(seed.ie15N2,
+                JSON.parse(JSON.stringify(hw.ie15N2)),
+                `OS_CFG['${device}'].ie15N2 must mirror the scenario's ` +
+                `ie15N2 (${JSON.stringify(hw.ie15N2)})`);
+        }
     }
 
     // ---- and no dead entries ----------------------------------------

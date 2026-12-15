@@ -50,6 +50,7 @@
         { resource: "rk3.dsk.zst", url: "rk3.dsk", zst: true },
         { resource: "rk4.dsk.zst", url: "rk4.dsk", zst: true },
         { resource: "rk5.dsk.zst", url: "rk5.dsk", zst: true },
+        { resource: "rafos.dsk.zst", url: "rafos.dsk", zst: true },
 
         // RL02 disk images (BSD 2.9, RSX-11M 3.2, RSTS/E 7.0, XXDP ext.)
         { resource: "rl0.dsk.zst", url: "rl0.dsk", zst: true },
