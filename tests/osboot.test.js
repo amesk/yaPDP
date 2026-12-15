@@ -198,7 +198,7 @@ function run() {
         // rafos.dsk through an explicit url/bootDev pair; no typed steps.
         const rafos = OSBoot.scenarioFor("rafos");
         assert.ok(rafos, "rafos (RAFOS+) scenario should exist");
-        assert.strictEqual(rafos.label, "RAFOS");
+        assert.strictEqual(rafos.label, "RAFOS+");
         assert.strictEqual(rafos.bootDev, "rk5",
             "RAFOS should boot the free RK05 drive rk5");
         assert.strictEqual(rafos.url, "rafos.dsk",

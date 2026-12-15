@@ -157,7 +157,7 @@ var OSBoot = (function () {
         // drive (rk0-rk4 host other scenarios); the scenario key stays "rafos"
         // while bootDev/url name the drive and its image. No typed steps: boot
         // only up to the RAFOS prompt.
-        { device: "rafos", label: "RAFOS", boot: "BOOT RK5",
+        { device: "rafos", label: "RAFOS+", boot: "BOOT RK5",
             bootDev: "rk5", url: "rafos.dsk", steps: [], autoLogin: false,
             upperCase: true,
             hardware: { console: "ie15", printer: false, vt11: false,
