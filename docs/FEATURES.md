@@ -337,8 +337,8 @@ Use the sidebar to switch between:
 - **TTY 1 / TTY 2** — user terminals (DECscope or VT100), shown only when configured
 - **Printer** — the LP11 line printer page, shown only when configured
 - **Display** — the VT11 vector-graphics CRT page, shown only when configured
-- **Storage** — storage media in three tabs: Images (the image library — import, selection, Delete,
-  Download, Reset image / Reset all; the default tab), Drive Assignments (the mount / unmount / boot
+- **Storage** — storage media in three tabs: Images (import, selection, Delete,
+  Download, Reset image / Reset all on the image library; the default tab), Drive Assignments (the mount / unmount / boot
   rows) and Paper Tapes (reader, punch export)
 - **Config** — configure the emulated peripherals (persisted between sessions)
 - **Info** — detailed instructions, OS reference and the About block
@@ -434,7 +434,7 @@ byte, and punching an empty byte (NUL — only the feed hole) gives the same
 quiet ratchet with no solenoid strike.
 
 The **Storage** page manages the storage media in three tabs: **Images** (the
-drag & drop disk/tape image drop zone, the image-library list and the disk
+drag & drop disk/tape image drop zone, the image library list and the disk
 download/reset actions), **Drive Assignments** (three compact slots that mount
 an image into an emulated drive, unmount it or boot from it) and **Paper Tapes**
 (the paper-tape reader file selector, a

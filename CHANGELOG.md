@@ -176,6 +176,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/quickboot.js`, `tests/media-manifest.test.js`,
   `tests/desktop-manifests.test.js`, `tests/storage-media-assign.test.js`)
 
+- **Storage → Images can create a new empty disk image.** Pick a drive type —
+  RK05, RL01, RL02, RP04, RP06, RA81 — and a flat zero-filled disk sized exactly
+  to its geometry is written; the new image lands in the Image Library and is
+  available to mount on the Drive Assignments tab. Creation waits for the
+  shipped-media inventory so a local image never shadows a shipped name.
+
 ### Changed
 
 - **CONFIG → Equipment has five device tabs: Console, TTY1, TTY2, Printer and

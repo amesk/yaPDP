@@ -103,6 +103,32 @@
         });
     }
 
+    // Strict variant used by image creation: resolves only on commit and
+    // REJECTS on tx.onerror / tx.onabort, so a quota failure is visible and
+    // the caller leaves no half-created library entry (dbPut swallows errors).
+    function dbPutStrict(key, buffer) {
+        return openDB().then(function (db) {
+            if (!db) return Promise.reject(new Error("Browser storage is unavailable"));
+            return new Promise(function (resolve, reject) {
+                var tx;
+                try {
+                    tx = db.transaction(DB_STORE, "readwrite");
+                } catch (err) {
+                    reject(err);
+                    return;
+                }
+                tx.objectStore(DB_STORE).put(buffer, key);
+                tx.oncomplete = function () { resolve(); };
+                tx.onerror = function () {
+                    reject(tx.error || new Error("Failed to store the image"));
+                };
+                tx.onabort = function () {
+                    reject(tx.error || new Error("The image storage transaction was aborted"));
+                };
+            });
+        });
+    }
+
     function dbGetAll() {
         return openDB().then(function (db) {
             if (!db) return [];
@@ -501,6 +527,185 @@
                 if (++done === list.length) finish();
             });
         });
+    }
+
+    // ------------------------------------------------------------------
+    // Create empty image (STORAGE | IMAGES)
+    // ------------------------------------------------------------------
+    // Promise settled once the shipped-media inventory is known (loaded or
+    // absent). Creating an image must wait for it: occupiedImageNames() is the
+    // guard that keeps a local copy from shadowing a published resource, and
+    // an empty inventory would let a shipped name slip through.
+    var shippedReady = null;
+
+    function loadShippedMedia() {
+        if (shippedReady) return shippedReady;
+        shippedReady = new Promise(function (resolve) {
+            var settled = false;
+            function finish() {
+                if (settled) return;
+                settled = true;
+                resolve();
+            }
+            function apply(list, metadata) {
+                if (Array.isArray(list)) {
+                    shippedImages = list.filter(function (u) { return !isPtap(u); }).sort();
+                    // The display metadata travels with the inventory: the label and
+                    // the automatic drive of a shipped medium come from here.
+                    shippedMetadata = (metadata && typeof metadata === "object")
+                        ? metadata : {};
+                    refreshMountedList();
+                }
+                finish();
+            }
+            if (typeof window === "undefined") { finish(); return; }
+            if (Array.isArray(window.__yapdpShippedMedia)) {
+                apply(window.__yapdpShippedMedia, window.__yapdpShippedMetadata);
+                return;
+            }
+            if (window.QuickBoot && typeof window.QuickBoot.manifest === "function") {
+                // manifest() resolves to the image-url list, mediaManifest() to
+                // the document that also carries the per-image metadata. Fall
+                // back to the list alone (labels then read as bare file names).
+                var doc = (typeof window.QuickBoot.mediaManifest === "function")
+                    ? window.QuickBoot.mediaManifest()
+                    : Promise.resolve(window.QuickBoot.manifest());
+                Promise.resolve(doc).then(function (m) {
+                    if (Array.isArray(m)) apply(m, null);
+                    else apply(m && m.media, m && m["media-metadata"]);
+                }).catch(function () { /* no manifest: no Shipped group */ })
+                    .then(finish, finish);
+                return;
+            }
+            finish();
+        });
+        return shippedReady;
+    }
+
+    // Names a new image must not take: everything already in the library
+    // (imports, dirty images, mounted media), the shipped inventory and the
+    // shipped metadata. A local copy must not shadow a published resource.
+    function occupiedImageNames() {
+        var set = {};
+        libraryUrls().forEach(function (u) { set[u] = true; });
+        shippedImages.forEach(function (u) { set[u] = true; });
+        Object.keys(shippedMetadata).forEach(function (u) { set[u] = true; });
+        return set;
+    }
+
+    // Browser quota guard: refuse BEFORE allocating the (up to 456 MB) array.
+    // Hosts without navigator.storage.estimate proceed; the strict put is the
+    // final guard when the estimate is wrong.
+    function estimateFits(size) {
+        if (typeof navigator === "undefined" || !navigator.storage ||
+            typeof navigator.storage.estimate !== "function") {
+            return Promise.resolve(true);
+        }
+        try {
+            return Promise.resolve(navigator.storage.estimate()).then(function (est) {
+                if (!est || typeof est.quota !== "number" || typeof est.usage !== "number") {
+                    return true;
+                }
+                return (est.quota - est.usage) >= size;
+            }, function () { return true; });
+        } catch (err) {
+            return Promise.resolve(true);
+        }
+    }
+
+    /**
+     * createEmptyImage({ typeId, name }) ->
+     * Promise<{ ok, url, size } | { ok:false, reason }>.
+     *
+     * Mirrors the import path's final state: the bytes are persisted in
+     * IndexedDB and listed in the Image Library, but NOT mounted and NOT bound
+     * to a drive (MountMap is untouched). Mounting stays a Drive Assignments
+     * action.
+     */
+    function createEmptyImage(options) {
+        var opts = options || {};
+        var F = (typeof ImageFactory !== "undefined") ? ImageFactory : null;
+        if (!F) {
+            return Promise.resolve({ ok: false, reason: "Image creation is unavailable." });
+        }
+        // Wait for the shipped inventory before validating the name, so the
+        // taken set always includes the published resources.
+        return Promise.resolve(loadShippedMedia()).then(function () {
+            return openDB().then(function (db) {
+            if (!db) {
+                return {
+                    ok: false,
+                    reason: "Browser storage is unavailable; the image cannot be kept."
+                };
+            }
+            var made = F.plan({
+                typeId: opts.typeId,
+                name: opts.name,
+                taken: occupiedImageNames()
+            });
+            if (!made.ok) return made;
+            return estimateFits(made.size).then(function (fits) {
+                if (!fits) {
+                    return {
+                        ok: false,
+                        reason: "Not enough browser storage for " + made.url +
+                            " (" + made.size + " bytes)."
+                    };
+                }
+                var bytes;
+                try {
+                    bytes = F.buildBytes(opts.typeId);
+                } catch (err) {
+                    return {
+                        ok: false,
+                        reason: "Could not allocate the image: " +
+                            (err && err.message ? err.message : "out of memory") + "."
+                    };
+                }
+                if (!bytes) {
+                    return { ok: false, reason: "Unknown image type: " + String(opts.typeId || "") + "." };
+                }
+                var payload = (bytes.byteOffset === 0 &&
+                    bytes.byteLength === bytes.buffer.byteLength)
+                    ? bytes.buffer : bytes.slice().buffer;
+                return dbPutStrict(made.url, payload).then(function () {
+                    catalog[made.url] = bytes;
+                    userImages[made.url] = true;
+                    // Two blank disks of one type share the same SHA-256; drop
+                    // any old write-back overlay saved under this URL, exactly
+                    // as a re-import does (import path above).
+                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
+                        try { DiskStore.clear(made.url); } catch (err) { /* non-fatal */ }
+                    }
+                    refreshMountedList();
+                    // Select the new image in the Image Library so the operator
+                    // sees what was just created (second rebuild keeps it).
+                    var libSelect = document.getElementById("mounted-select");
+                    if (libSelect) {
+                        libSelect.value = made.url;
+                        refreshMountedList();
+                    }
+                    return { ok: true, url: made.url, size: made.size };
+                }, function (err) {
+                    return {
+                        ok: false,
+                        reason: "Could not store the image: " +
+                            (err && err.message ? err.message : "storage error") + "."
+                    };
+                });
+            });
+            });
+        });
+    }
+
+    // Human geometry line of the create form, e.g.
+    // "RP06 — 815 cylinders x 19 surfaces x 22 sectors x 512 B = 166.4 MB".
+    function createGeometryText(typeId) {
+        var DG = (typeof DriveGeometry !== "undefined") ? DriveGeometry : null;
+        var model = (DG && typeof DG.modelOf === "function") ? DG.modelOf(typeId) : null;
+        if (!model) return "";
+        return model.label + " \u2014 " + model.geometry + " = " +
+            (model.bytes / (1024 * 1024)).toFixed(1) + " MB";
     }
 
     // ------------------------------------------------------------------
@@ -1705,6 +1910,118 @@
       });
     }
 
+    // Wire the "New image…" button and its inline create form (the form is a
+    // library action: it never touches MountMap or DataLoader directly).
+    function wireCreateImageForm() {
+        var btn = document.getElementById("create-image-btn");
+        var form = document.getElementById("create-image-form");
+        var typeSelect = document.getElementById("create-image-type");
+        var nameInput = document.getElementById("create-image-name");
+        var geom = document.getElementById("create-image-geometry");
+        var okBtn = document.getElementById("create-image-ok");
+        var cancelBtn = document.getElementById("create-image-cancel");
+        var warning = document.getElementById("create-image-warning");
+        if (!btn || !form) return;
+
+        var F = (typeof ImageFactory !== "undefined") ? ImageFactory : null;
+        var nameTouched = false;
+        // A create is in flight: the button is locked so a second click cannot
+        // allocate another (up to ~435 MiB) blank buffer concurrently.
+        var creating = false;
+
+        function setCreating(on) {
+            creating = !!on;
+            if (okBtn) okBtn.disabled = creating;
+            if (typeSelect) typeSelect.disabled = creating;
+            if (nameInput) nameInput.disabled = creating;
+            if (cancelBtn) cancelBtn.disabled = creating;
+        }
+
+        if (typeSelect && F) {
+            F.models().forEach(function (m) {
+                var opt = document.createElement("option");
+                opt.value = m.id;
+                opt.textContent = m.label;
+                typeSelect.appendChild(opt);
+            });
+            if (!typeSelect.value && typeSelect.options && typeSelect.options.length) {
+                typeSelect.value = typeSelect.options[0].value;
+            }
+        }
+
+        function showWarning(text) {
+            if (warning) warning.textContent = text || "";
+        }
+
+        function updateModelUi(resuggestName) {
+            var typeId = typeSelect ? typeSelect.value : "";
+            if (geom) geom.textContent = createGeometryText(typeId);
+            if (warning && F) {
+                var size = F.sizeOf(typeId);
+                if (typeof size === "number" && size > 100 * 1024 * 1024) {
+                    warning.textContent = "The whole zeroed pack (" +
+                        (size / (1024 * 1024)).toFixed(1) + " MB) is stored in " +
+                        "browser storage and is not sparse.";
+                } else {
+                    warning.textContent = "";
+                }
+            }
+            if (resuggestName && nameInput && F) {
+                nameInput.value = F.defaultName(typeId, occupiedImageNames());
+                nameTouched = false;
+            }
+        }
+
+        if (nameInput) {
+            nameInput.addEventListener("input", function () { nameTouched = true; });
+        }
+        if (typeSelect) {
+            typeSelect.addEventListener("change", function () {
+                if (creating) return;
+                updateModelUi(!nameTouched);
+            });
+        }
+        btn.addEventListener("click", function () {
+            if (creating) return;
+            form.hidden = false;
+            showWarning("");
+            if (typeSelect && F) {
+                var list = F.models();
+                if (list.length) typeSelect.value = list[0].id;
+            }
+            updateModelUi(true);
+        });
+        if (cancelBtn) {
+            cancelBtn.addEventListener("click", function () {
+                if (creating) return;
+                form.hidden = true;
+                showWarning("");
+                nameTouched = false;
+            });
+        }
+        if (okBtn) {
+            okBtn.addEventListener("click", function () {
+                if (creating) return;
+                var typeId = typeSelect ? typeSelect.value : "";
+                var name = nameInput ? nameInput.value : "";
+                setCreating(true);
+                Promise.resolve(createEmptyImage({ typeId: typeId, name: name }))
+                    .then(function (result) {
+                        if (result && result.ok) {
+                            form.hidden = true;
+                            showWarning("");
+                            nameTouched = false;
+                        } else {
+                            showWarning((result && result.reason) || "Could not create the image.");
+                        }
+                    }, function (err) {
+                        showWarning((err && err.message) || "Could not create the image.");
+                    })
+                    .then(function () { setCreating(false); });
+            });
+        }
+    }
+
     function init() {
         var zone = document.getElementById("drop-zone");
         var overlay = document.getElementById("drop-overlay");
@@ -1810,6 +2127,9 @@
         var downloadBtn = document.getElementById("download-btn");
         if (downloadBtn) downloadBtn.addEventListener("click", exportSelectedImage);
 
+        // "New image…": the inline create-empty-image form on the Images tab.
+        wireCreateImageForm();
+
         // Clicking the small control-bar zone opens the file picker.
         wireZone(zone, input);
         // The Paper Tapes tab has its own small zone restricted to .ptap.
@@ -1855,35 +2175,9 @@
         buildAssignDeviceLists();
         // Load the shipped-media inventory once (media/manifest.json, read by
         // QuickBoot) so the row dropdowns gain their separate "Shipped" group.
-        // Until it resolves the rows simply show the Library group.
-        (function loadShippedMedia() {
-            function apply(list, metadata) {
-                if (!Array.isArray(list)) return;
-                shippedImages = list.filter(function (u) { return !isPtap(u); }).sort();
-                // The display metadata travels with the inventory: the label and
-                // the automatic drive of a shipped medium come from here.
-                shippedMetadata = (metadata && typeof metadata === "object")
-                    ? metadata : {};
-                refreshMountedList();
-            }
-            if (typeof window === "undefined") return;
-            if (Array.isArray(window.__yapdpShippedMedia)) {
-                apply(window.__yapdpShippedMedia, window.__yapdpShippedMetadata);
-                return;
-            }
-            if (window.QuickBoot && typeof window.QuickBoot.manifest === "function") {
-                // manifest() resolves to the image-url list, mediaManifest() to
-                // the document that also carries the per-image metadata. Fall
-                // back to the list alone (labels then read as bare file names).
-                var doc = (typeof window.QuickBoot.mediaManifest === "function")
-                    ? window.QuickBoot.mediaManifest()
-                    : Promise.resolve(window.QuickBoot.manifest());
-                Promise.resolve(doc).then(function (m) {
-                    if (Array.isArray(m)) apply(m, null);
-                    else apply(m && m.media, m && m["media-metadata"]);
-                }).catch(function () { /* no manifest: no Shipped group */ });
-            }
-        })();
+        // Until it resolves the rows simply show the Library group; creating an
+        // image waits for the same promise (see loadShippedMedia).
+        loadShippedMedia();
         for (var slot = 1; slot <= ASSIGN_SLOTS; slot++) {
             (function (n) {
                 var row = assignRow(n);
@@ -2029,6 +2323,9 @@
                 ]);
             }
         };
+        // Create a blank disk/tape image (same scope as an import: library
+        // only, never a mount). Published for the VM/e2e harnesses.
+        window.__yapdpCreateEmptyImage = createEmptyImage;
         window.yapdpExportList = {
             exportableUrls: exportableUrls,
             diskImageUrls: diskImageUrls,

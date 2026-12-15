@@ -1866,8 +1866,6 @@
         <div class="config-tab-panel active" id="storage-panel-images" role="tabpanel"
           aria-labelledby="storage-tab-images">
           <div class="config-form">
-            <h3 class="storage-section-title">Image Library</h3>
-
             <div class="config-field">
               <span class="config-label">Import image</span>
               <div class="config-control">
@@ -1880,6 +1878,29 @@
                 </span>
                 <span class="config-hint">A dropped disk or tape image is stored and listed in the
                   library; a .ptap goes straight to the reader list on the Paper Tapes tab.</span>
+              </div>
+            </div>
+
+            <div class="config-field">
+              <span class="config-label">Create empty image</span>
+              <div class="config-control">
+                <span class="config-inline">
+                  <button type="button" id="create-image-btn"
+                    title="Create a blank disk image">New image&hellip;</button>
+                </span>
+                <div id="create-image-form" hidden>
+                  <span class="config-inline">
+                    <select id="create-image-type" title="Image type"></select>
+                    <input type="text" id="create-image-name" maxlength="64" spellcheck="false"
+                      autocomplete="off" title="Image name (.dsk)">
+                    <button type="button" id="create-image-ok">Create</button>
+                    <button type="button" id="create-image-cancel">Cancel</button>
+                  </span>
+                  <span id="create-image-geometry" class="config-hint"></span>
+                  <span id="create-image-warning" class="config-warning"></span>
+                </div>
+                <span class="config-hint">Creates a blank disk pack (flat, zero-filled) and stores it
+                  in this browser's image library; mounting it is a Drive Assignments action.</span>
               </div>
             </div>
 
@@ -2620,6 +2641,7 @@ Hello world
   <script src='src/navactivity.js'></script>
   <script src='src/mountmap.js'></script>
   <script src='src/drive-geometry.js'></script>
+  <script src='src/image-factory.js'></script>
   <script src='src/dataloader.js'></script>
   <script src='src/imagefingerprint.js'></script>
   <script src='src/media-registry.js'></script>

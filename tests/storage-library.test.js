@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Storage page after the Image Library / Drive Assignments refactor.
+ * Storage page after the Images / Drive Assignments refactor.
  *
  * src/dragdrop.js is a page script with no exports, so it is loaded into a VM
  * whose document is already "complete" (init() runs). Unlike the older storage
@@ -431,7 +431,7 @@ async function run() {
     await settlePage(page);
 
     assert.deepStrictEqual(page.libraryUrls(), ["mine.dsk", "rk5.dsk"],
-        "an imported disk image is listed in the Image Library");
+        "an imported disk image is listed in the library");
     assert.deepStrictEqual(page.loader().list(), ["tape.ptap"],
         "import must NOT auto-mount a disk image into DataLoader (the bytes " +
         "enter the machine when a Drive Assignment row mounts it); a .ptap " +
@@ -808,7 +808,7 @@ async function run() {
         assert.ok(shippedOpt,
             "a shipped bundle image (rk1.dsk) is offered in the row's image list");
         assert.ok(page.libraryUrls().indexOf("rk1.dsk") === -1,
-            "the Image Library is unchanged: rk1.dsk appears only in Shipped");
+            "the library is unchanged: rk1.dsk appears only in Shipped");
         const picked = page.pick(1, "rk1.dsk", "rk1");
         assert.strictEqual(picked.image.value, "rk1.dsk",
             "the shipped image can be selected for an assignment");
@@ -1159,7 +1159,7 @@ async function run() {
         "persist-reset-all", "persist-count", "drop-zone", "drop-file-input",
         "image-info"]) {
         assert.ok(html.indexOf('id="' + id + '"') !== -1,
-            "pdp11.html must carry #" + id + " in the Image Library");
+            "pdp11.html must carry #" + id + " in the Images panel");
     }
     for (let n = 1; n <= 3; n++) {
         for (const prefix of ["assign-image-", "assign-device-",

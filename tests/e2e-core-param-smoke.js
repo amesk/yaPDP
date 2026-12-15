@@ -11,7 +11,7 @@
  *
  *   1. pdp11.html?core=1 loads and publishes the app seams;
  *   2. the Storage page opens, is active, and carries the refactored IDs
- *      (Image Library + three Drive Assignment rows);
+ *      (Images tab + three Drive Assignment rows);
  *   3. the page produced no uncaught error while doing it;
  *   4. the hidden #downLoadSelect compatibility seam is present but hidden.
  *
@@ -79,18 +79,20 @@ async function main() {
             window.switchPage("storage");
             const pageEl = document.getElementById("page-storage");
             const missing = required.filter((id) => !document.getElementById(id));
-            const headings = Array.from(document.querySelectorAll(".storage-section-title"))
-                .map((el) => String(el.textContent).trim());
+            const imagesTab = !!document.getElementById("storage-tab-images");
+            const imagesPanel = document.getElementById("storage-panel-images");
             const legacy = document.getElementById("downLoadSelect");
             const select = document.getElementById("mounted-select");
             return {
                 active: !!(pageEl && pageEl.classList.contains("active")),
                 missing: missing,
-                headings: headings,
+                imagesTab: imagesTab,
+                imagesPanel: !!imagesPanel,
                 assignTab: !!document.getElementById("storage-tab-assign"),
                 assignPanel: !!document.getElementById("storage-panel-assign"),
                 legacyHidden: !!(legacy && legacy.hidden),
-                librarySelect: !!(select && typeof select.options.length === "number"),
+                librarySelect: !!(imagesPanel && select && imagesPanel.contains(select) &&
+                    typeof select.options.length === "number"),
                 anywaySlots: [1, 2, 3].filter((n) => document.getElementById(
                     n === 1 ? "assign-anyway-btn" : "assign-anyway-btn-" + n)).length
             };
@@ -100,13 +102,13 @@ async function main() {
             JSON.stringify(storage));
         h.check("every refactored Storage control is present",
             storage.missing.length === 0, "missing: " + storage.missing.join(", "));
-        h.check("the Image Library is rendered and Drive Assignments has its own tab",
-            storage.headings.indexOf("Image Library") !== -1 &&
+        h.check("the Images tab is rendered and Drive Assignments has its own tab",
+            storage.imagesTab && storage.imagesPanel &&
             storage.assignTab && storage.assignPanel,
             JSON.stringify(storage));
         h.check("the three assignment rows carry their 'Assign anyway' buttons",
             storage.anywaySlots === 3, JSON.stringify(storage));
-        h.check("the Image Library select is a real list (it may be empty)",
+        h.check("the Images tab select is a real list (it may be empty)",
             storage.librarySelect === true, JSON.stringify(storage));
         h.check("#downLoadSelect survives only as a hidden compatibility seam",
             storage.legacyHidden === true, JSON.stringify(storage));
