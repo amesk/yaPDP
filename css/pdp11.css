@@ -4532,6 +4532,16 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     font-size: 14px;
 }
 
+.config-control input[type="text"] {
+    background: #2a2722;
+    color: #e0d8c8;
+    border: 1px solid #5a554a;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 14px;
+    max-width: 180px;
+}
+
 .config-control button {
     /* Base look comes from the shared action-button recipe above;
        this rule only carries the form-specific sizing. */
@@ -4718,24 +4728,6 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
 }
 
 /* --- Storage → Image Library / Drive Assignments ------------------------- */
-/* Section headings split the Images tab into two tasks without turning each
-   slot into a card: the library on top, three compact assignment rows below. */
-.storage-section-title {
-    margin: 16px 0 0;
-    padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
-    font-size: 13px;
-    font-weight: bold;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    color: #c8a860;
-}
-
-.storage-section-title:first-child {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: none;
-}
 
 /* Filename · size · changed blocks of the library selection. */
 #image-info {

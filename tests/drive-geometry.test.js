@@ -25,6 +25,7 @@ const RL01 = 512 * 40 * 256;             // rl11.js: 512 tracks x 40 sectors x 2
 const RL02 = 1024 * 40 * 256;            // rl11.js: 1024 tracks x 40 sectors x 256 B
 const RP04 = 411 * 19 * 22 * 512;        // rp11.js: 411 cylinders x 19 surfaces x 22 x 512 B
 const RP06 = 815 * 19 * 22 * 512;        // rp11.js: 815 cylinders x 19 surfaces x 22 x 512 B
+const RA81 = 891072 * 512;               // uda50.js: 891072 MSCP logical blocks x 512 B
 
 let passed = 0;
 let failures = 0;
@@ -90,6 +91,49 @@ test("sizesFor returns a copy (callers cannot mutate the table)", () => {
     const a = DriveGeometry.sizesFor("rk0");
     a.push(1);
     assert.strictEqual(DriveGeometry.sizesFor("rk0").length, 1);
+});
+
+test("models() lists the disk table in order and matches the device arithmetic", () => {
+    const ids = DriveGeometry.models().map((m) => m.id);
+    assert.deepStrictEqual(ids,
+        ["rk05", "rl01", "rl02", "rp04", "rp06", "ra81"],
+        "models() is the ordered UI list: " + JSON.stringify(ids));
+    const byId = {};
+    DriveGeometry.models().forEach((m) => { byId[m.id] = m; });
+    assert.strictEqual(byId.rk05.bytes, RK05);
+    assert.strictEqual(byId.rl01.bytes, RL01);
+    assert.strictEqual(byId.rl02.bytes, RL02);
+    assert.strictEqual(byId.rp04.bytes, RP04);
+    assert.strictEqual(byId.rp06.bytes, RP06);
+    assert.strictEqual(byId.ra81.bytes, RA81);
+    assert.deepStrictEqual(Object.keys(byId).indexOf("ra80"), -1,
+        "RA80 is deliberately absent: UDA50 always reports RA81 geometry");
+    assert.deepStrictEqual(Object.keys(byId).indexOf("tm11"), -1,
+        "TM11 is not a blank-image target: magtape has no fixed geometry");
+});
+
+test("the derived controller table matches the model sizes", () => {
+    assert.deepStrictEqual(DriveGeometry.sizesFor("rk0"), [RK05]);
+    assert.deepStrictEqual(DriveGeometry.sizesFor("rl0"), [RL01, RL02]);
+    assert.deepStrictEqual(DriveGeometry.sizesFor("rp0"), [RP04, RP06]);
+    assert.strictEqual(DriveGeometry.sizesFor("ra0"), null);
+    assert.strictEqual(DriveGeometry.sizesFor("tm0"), null);
+});
+
+test("modelOf() returns a model copy or null", () => {
+    const rp06 = DriveGeometry.modelOf("rp06");
+    assert.ok(rp06, "modelOf finds a known model");
+    assert.strictEqual(rp06.label, "RP06");
+    assert.strictEqual(rp06.family, "rp");
+    assert.strictEqual(rp06.bytes, RP06);
+    assert.ok(typeof rp06.geometry === "string" && rp06.geometry.length > 0);
+    assert.strictEqual(DriveGeometry.modelOf("nope"), null);
+    assert.strictEqual(DriveGeometry.modelOf("tm11"), null,
+        "tape types have no model: STORAGE | IMAGES creates only disks");
+    assert.strictEqual(DriveGeometry.modelOf(""), null);
+    rp06.bytes = 1;
+    assert.strictEqual(DriveGeometry.modelOf("rp06").bytes, RP06,
+        "modelOf returns a copy: callers cannot mutate the table");
 });
 
 console.log("\n" + passed + " passed, " + failures + " failed");
