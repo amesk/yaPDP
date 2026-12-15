@@ -37,5 +37,10 @@
         "label": "BSD 2.11",
         "description": "Berkeley Software Distribution 2.11 in full multiuser mode, featuring vi, cc, TCP/IP networking stack.",
         "screenshot": "landing/public/assets/images/os/bsd.png"
+    },
+    "rafos-ready.state.zst": {
+        "label": "RAFOS+",
+        "description": "Soviet RAFOS+ (SJ) monitor OS with games on the 15IE-00-013 console using the KOI-7 N2 character set.",
+        "screenshot": "landing/public/assets/images/os/rafos.png"
     }
 }

@@ -109,6 +109,10 @@ const OS_SHOTS = [
     { device: "rk3",    file: "xxdp.png",         width: WIDTH, height: HEIGHT,
         readyWhen: "ENTER DATE", extra: ["09-SEP-78"],
         stableAfterExtra: 2500, settle: 1500 },
+    // RAFOS+ (SJ): Soviet monitor/OS with games on RK05, shown on the
+    // 15IE-00-013 console with the KOI-7 N2 character set active.
+    { device: "rafos",  file: "rafos.png",        width: WIDTH, height: HEIGHT,
+        readyWhen: "RAFOS+/SJ", extra: [], settle: 2500 },
     // BASIC-11: engage the punch before boot so the program and its RUN
     // output are duplicated onto the paper tape, making the tape visible.
     { device: "basic",  file: "basic.png",        width: WIDTH, height: HEIGHT,
@@ -133,6 +137,8 @@ const OS_CFG = {
     rk1:    { consoleType: "vt100",    printer: true,  vt11: false },
     rk1vt52: { consoleType: "vt52",    printer: true,  vt11: false },
     rk3:    { consoleType: "teletype", printer: false, vt11: false },
+    rafos:  { consoleType: "ie15",     printer: false, vt11: false,
+              ie15N2: [true, true, true] },
     basic:  { consoleType: "teletype", printer: false, vt11: false },
     lander: { consoleType: "teletype", printer: false, vt11: true }
 };

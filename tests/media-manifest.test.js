@@ -84,7 +84,7 @@ function run() {
             'manifest should carry a non-empty "media-metadata"');
         const advertised = new Set(manifest.media);
         const FORMATS = new Set(["RK05", "RL01/RL02", "RP04/RP06", "RA81", "TM11", "PTR11"]);
-        const CATEGORIES = new Set(["UNIX", "RT-11", "RSX", "RSTS", "XXDP", "Paper tapes"]);
+        const CATEGORIES = new Set(["UNIX", "RT-11", "RSX", "RSTS", "XXDP", "RAFOS", "Paper tapes"]);
         for (const [name, entry] of Object.entries(metadata)) {
             assert.ok(advertised.has(name),
                 `media-metadata names an image media/ does not list: ${name}`);

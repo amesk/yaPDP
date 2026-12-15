@@ -67,6 +67,18 @@ export const GUEST_OS_SLIDES: SlideItem[] = [
     alt: 'XXDP+ diagnostics running on yaPDP',
     description: 'DEC field diagnostic operating system used to test CPU instructions, memory management, and peripherals.',
   },
+  {
+    id: 'rafos',
+    bootKey: 'rafos',
+    stateUrl: 'states/rafos-ready.state.zst',
+    stateReady: 'at the RAFOS+ prompt',
+    title: 'RAFOS+',
+    caption: 'RAFOS+',
+    image: 'assets/images/os/rafos.png',
+    alt: 'RAFOS+ running on yaPDP',
+    description: 'RAFOS+ — a Soviet-era real-time operating system for the SM-3/SM-4 (PDP-11 compatible) machines, booted from the RK05 disk pack.',
+    descriptionRu: 'РАФОС+ — советская операционная система реального времени для СМ-3/СМ-4 (PDP-11-совместимых) машин, загружаемая с дискового пакета RK05.',
+  },
 ];
 
 // Games that run on the emulated PDP-11 — the "Play!" gallery beside the
@@ -140,6 +152,17 @@ export const GAME_SLIDES: SlideItem[] = [
     alt: 'Coguar ASCII-art on LP11 printer',
     description: 'Print the "COUGAR" ASCII art banner on an LP11 line printer. Originating in the 1970s, ASCII art was a vital technique in early computing, allowing standard alphanumeric printers to function as makeshift graphic devices',
     descriptionRu: 'Вывести ASCII-арт «Пума» (COUGAR) на АЦПУ LP11. На раннем этапе развития вычислительной техники ASCII-арт был важнейшим методом, позволявшим использовать обычные текстовые принтеры в качестве графических устройств',
+  },
+  {
+    id: 'rafos-tetris',
+    stateUrl: 'states/rafos-tetris.state.zst',
+    stateReady: 'Elektronika TETRIS under RAFOS+, waiting for a level',
+    title: 'RAFOS+ Tetris',
+    caption: 'Tetris on 15IE-00-013',
+    image: 'assets/images/games/rafos-tetris.png',
+    alt: 'Elektronika TETRIS running under RAFOS+ on the 15IE-00-013 console in yaPDP',
+    description: 'Elektronika TETRIS under RAFOS+ on the 15IE-00-013 console with KOI-7 N2 — pick a level 0-9 and play.',
+    descriptionRu: 'Советский «Тетрис» (Электроника) под управлением RAFOS+ на дисплее 15ИЭ-00-013 с КОИ-7 N2 — выберите уровень 0–9 и играйте.',
   },
 ];
 

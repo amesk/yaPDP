@@ -24,14 +24,18 @@
  *               before booting. Every scenario lists ALL keys explicitly so
  *               the profile is easy to edit, and the console type is ALWAYS
  *               explicit so a boot can never be ambiguous:
- *                 console: "teletype" | "vt52"       (never null)
+ *                 console: "teletype" | "vt52" | "ie15" | "vt100"
+ *                                                    (never null)
  *                 printer: true | false | null       (null = keep current)
  *                 vt11:    true | false              (never null — see below)
  *                 forceUpperCaseOut: true for a teletype console — a real
  *                 Model 33 ASR has no lower-case type, so a loader that writes
  *                 lower case cannot put those letters on the paper (see
- *                 Config.forceUpperCaseOut); null for a VT52 console, which
+ *                 Config.forceUpperCaseOut); null for a CRT console, which
  *                 prints both cases (null = leave the user's setting alone).
+ *                 ie15N2:  [bool, bool, bool] (optional, Config.ie15N2) —
+ *                 per-terminal 15IE KOI-7 N2 character set; only the RAFOS
+ *                 scenario needs it, and it is applied live.
  *               false means "the OS does not use this device, turn it off";
  *               null (printer) means "the OS does not care, leave the user's
  *               choice".
@@ -147,6 +151,17 @@ var OSBoot = (function () {
             upperCase: true,
             hardware: { console: "teletype", printer: true, vt11: false,
                 forceUpperCaseOut: true } },
+        // RAFOS+ (SJ) — Soviet monitor/OS with games on RK05, run on the
+        // 15IE-00-013 console with KOI-7 N2 (the character set Soviet software
+        // expected: one register, no SO/SI shift codes). rk5 is the free RK05
+        // drive (rk0-rk4 host other scenarios); the scenario key stays "rafos"
+        // while bootDev/url name the drive and its image. No typed steps: boot
+        // only up to the RAFOS prompt.
+        { device: "rafos", label: "RAFOS", boot: "BOOT RK5",
+            bootDev: "rk5", url: "rafos.dsk", steps: [], autoLogin: false,
+            upperCase: true,
+            hardware: { console: "ie15", printer: false, vt11: false,
+                forceUpperCaseOut: null, ie15N2: [true, true, true] } },
         // RSTS 4B-17 rollin tape — historically a teletype console; LP11
         // printer. The restore procedure is manual.
         { device: "tm0", label: "RSTS 4B-17 (tape)", boot: "BOOT TM0",

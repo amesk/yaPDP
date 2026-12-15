@@ -149,6 +149,12 @@
       "bootable": true,
       "category": "Paper tapes",
       "description": "Lunar Lander"
+    },
+    "rafos.dsk": {
+      "format": "RK05",
+      "bootable": true,
+      "category": "RAFOS",
+      "description": "RAFOS+ (SJ) V2.1/4.00 with games"
     }
   }
 }

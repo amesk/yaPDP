@@ -498,7 +498,7 @@ async function seededPage(browser, errors) {
       // The classic gallery offers the same guest OSes as the SPA's
       // GUEST_OS_SLIDES (Lunar Lander now lives in the Games carousel), so
       // pin the exact key set rather than a bare count.
-      const EXPECTED_KEYS = ["rk0", "rp1", "rk1", "rk1vt52", "basic", "rk3"];
+      const EXPECTED_KEYS = ["rk0", "rp1", "rk1", "rk1vt52", "basic", "rk3", "rafos"];
       check("classic gallery: every card carries a ?boot= link",
         uniqueHrefs.length === EXPECTED_KEYS.length &&
         hrefs.every((h) => /^pdp11\.html\?boot=[a-z0-9]+$/.test(h)) &&
@@ -530,7 +530,7 @@ async function seededPage(browser, errors) {
         (els) => els.map((e) => e.getAttribute("href")));
       const uniquePlay = Array.from(new Set(playHrefs));
       check("classic gallery: Instant Run and Games tiles carry ?state= links",
-        uniquePlay.length === 12 &&
+        uniquePlay.length === 14 &&
         uniquePlay.every((h) => /^pdp11\.html\?state=states%2F[a-z0-9.-]+$/.test(h)),
         uniquePlay.join(", "));
       await page.close();
