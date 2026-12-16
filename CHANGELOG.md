@@ -357,6 +357,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Copying a paper tape from the guest no longer adds a NUL byte at the
+  start.** The PTR11 raised its interrupt as soon as the guest enabled the
+  interrupt-enable bit while the reader was still busy, so the Unix V5 `pc`
+  driver took its reset-value data register as the first byte: `cat /dev/pc >
+  file` produced a file one byte longer than the tape, and Research Unix V5's
+  C compiler (NUL ends its input) saw an empty source, leaving `un: _main` at
+  link. The reader and punch request an interrupt only when DONE or ERR is
+  already set; a transfer in progress raises it on completion.
+  (`src/devices/ptr11.js`, `tests/core.test.js`)
+
 - **A guest reading the paper tape reaches end-of-tape in the browser.** The
   browser image provider exposed the tape size as a method while the disk
   service reads `provider.length` as a number, so the PC11 never raised `ERR`:

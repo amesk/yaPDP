@@ -768,6 +768,38 @@ const p11 = (async () => {
         assert.strictEqual(p3.ptControlblock.position, tape3.length);
         ok("ptr: a getter-length provider (browser provider shape) reaches EOT");
     }
+
+    // --- Enabling IE while the reader is BUSY must not raise an interrupt ---
+    // Regression: V5's PC11 driver pcopen() arms the reader with IE|GO and
+    // sleeps; pcrint() treats any interrupt as a completed byte. An interrupt
+    // raised merely because IE was set arrived before the first byte was read,
+    // so the driver pushed the reset-value PTRDB (0) into the input queue:
+    // `cat /dev/pc > file` gained a leading NUL byte and the V5 C compiler
+    // (NUL ends its input) saw an empty source, leaving `un: _main` at link.
+    {
+        const m4 = new Machine({}, host);
+        const p4 = new PtrPtp(m4, "ptr", {
+            regions: [{ address: 0o17777550, count: 4 }],
+        });
+        m4.addDevice(p4);
+        p4.install();
+        const tape4 = new Uint8Array([0x2f, 0x2a]); // "/*"
+        m4.mountDrive("v5.ptap", {
+            readBlock: async (n) => (n === 0 ? tape4 : new Uint8Array(0)),
+            writeBlock: async () => {},
+            length: tape4.length,
+        });
+        p4.loadTape("v5.ptap");
+        p4.access(0o17777550, 0x41, 0); // V5 pcopen: PCRCS = IE|RDRENB
+        assert.strictEqual(p4.iMask, 0,
+            "enabling IE while BUSY must not request the reader interrupt");
+        await sleep(20);
+        assert.ok(p4.ptrcs & 0x80, "DONE is set when the byte has arrived");
+        assert.strictEqual(p4.iMask, 1,
+            "the completion raises the reader interrupt when IE is set");
+        assert.strictEqual(p4.access(0o17777552, -1, 0), 0x2f);
+        ok("ptr: IE while BUSY defers the interrupt until DONE (V5 pcopen)");
+    }
 })();
 
 // ----------------------------------------------------------------------
