@@ -357,6 +357,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A guest reading the paper tape reaches end-of-tape in the browser.** The
+  browser image provider exposed the tape size as a method while the disk
+  service reads `provider.length` as a number, so the PC11 never raised `ERR`:
+  `cat /dev/pc` printed the source and then looped over an endless zero stream
+  without returning to the shell, and the Storage indicator stayed at
+  "Partially read". The provider now exposes the size as a numeric getter.
+  (`src/browser-machine.js`, `tests/core.test.js`)
+
 - **A launch with images kept in the Storage library is not frozen by their
   digests.** An image persisted by an import is re-mounted with the platform
   SHA-256 instead of a main-thread JavaScript digest, so a stored disk no longer
