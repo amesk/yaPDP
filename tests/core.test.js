@@ -726,6 +726,48 @@ const p11 = (async () => {
         assert.strictEqual(p2.tapeState, "none");
         ok("ptr: EJECT (None) is the only path that leaves the reader empty");
     }
+
+    // --- A browser-shaped provider exposes its size as a numeric getter ---
+    // Regression: browser-machine.js dataLoaderProvider used to expose length
+    // as a method, DiskService.tapeLength() saw a function and returned
+    // undefined, so the PC11 never raised ERR at the end of the tape: the
+    // guest read zeros forever and `cat /dev/pc` never returned to the shell.
+    {
+        const states3 = [];
+        const m3 = new Machine({}, host);
+        const p3 = new PtrPtp(m3, "ptr", {
+            regions: [{ address: 0o17777550, count: 4 }],
+            onTapeState: (s) => states3.push(s),
+        });
+        m3.addDevice(p3);
+        p3.install();
+        const tape3 = new Uint8Array([0x41, 0x42]);
+        const provider3 = {
+            readBlock: async (n) => (n === 0 ? tape3 : new Uint8Array(0)),
+            writeBlock: async () => {},
+            get length() { return tape3.length; },
+        };
+        m3.mountDrive("browser.ptap", provider3);
+        assert.strictEqual(typeof provider3.length, "number",
+            "the provider size must read as a number");
+        assert.strictEqual(m3.disk.tapeLength("browser.ptap"), tape3.length);
+        p3.loadTape("browser.ptap");
+
+        // Read both bytes, then the third GO must hit end-of-tape.
+        p3.access(0o17777550, 0x41, 0);
+        await sleep(20);
+        assert.strictEqual(p3.access(0o17777552, -1, 0), 0x41);
+        p3.access(0o17777550, 0x41, 0);
+        await sleep(20);
+        assert.strictEqual(p3.access(0o17777552, -1, 0), 0x42);
+        p3.access(0o17777550, 0x41, 0);
+        const csr3 = p3.access(0o17777550, -1, 0);
+        assert.ok(csr3 & 0x8000,
+            "end-of-tape sets PTR_ERR for a getter-length provider");
+        assert.strictEqual(p3.tapeState, "consumed");
+        assert.strictEqual(p3.ptControlblock.position, tape3.length);
+        ok("ptr: a getter-length provider (browser provider shape) reaches EOT");
+    }
 })();
 
 // ----------------------------------------------------------------------

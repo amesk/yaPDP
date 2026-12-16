@@ -518,7 +518,9 @@
                     DiskStore.markDirty(controlBlock, n);
                 }
             },
-            length: function () {
+            // Numeric size exposed as a getter: DiskService.tapeLength()
+            // reads provider.length as a number for the paper-tape EOT check.
+            get length() {
                 if (typeof DataLoader === 'undefined') return undefined;
                 var local = DataLoader.get(url);
                 return local ? local.length : undefined;
