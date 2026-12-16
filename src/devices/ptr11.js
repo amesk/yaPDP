@@ -219,8 +219,17 @@
                     if (result >= 0 && data >= 0) {
                         if ((result ^ this.ptrcs) & PTR_IE) {
                             if (result & PTR_IE) {
-                                this.iMask = 1;
-                                this._requestInterrupt();
+                                // Enabling IE is only an interrupt request when
+                                // the reader already has a completion pending
+                                // (DONE/ERR). While BUSY the request waits for
+                                // ptCallback: V5's pcopen() sleeps on the first
+                                // interrupt and pcrint() treats it as a byte, so
+                                // an early interrupt reads the reset-value PTRDB
+                                // (0) and prepends a NUL to the tape stream.
+                                if (this.ptrcs & (PTR_DONE | PTR_ERR)) {
+                                    this.iMask = 1;
+                                    this._requestInterrupt();
+                                }
                             } else {
                                 this.iMask = 0;
                             }
@@ -276,8 +285,12 @@
                     if (result >= 0 && data >= 0) {
                         if ((result ^ this.ptpcs) & PTP_IE) {
                             if (result & PTP_IE) {
-                                this.ptpIMask = 1;
-                                this._requestInterrupt();
+                                // Same completion rule as the reader: enabling
+                                // IE while the punch is BUSY waits for DONE/ERR.
+                                if (this.ptpcs & (PTP_DONE | PTP_ERR)) {
+                                    this.ptpIMask = 1;
+                                    this._requestInterrupt();
+                                }
                             } else {
                                 this.ptpIMask = 0;
                             }
