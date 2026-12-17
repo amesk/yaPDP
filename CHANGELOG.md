@@ -217,6 +217,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `assets/images/games/rafos-tetris.png`,
   `landing/public/assets/images/games/rafos-tetris.png`)
 
+- **A paper-tape image can be saved as a file, and an imported one erased.**
+  The Paper Tapes tab gains two actions for the tape selected in the reader
+  list: **Download tape** saves its whole image as a `.ptap` named after the
+  tape — shipped and imported tapes alike, the pristine image rather than the
+  reader position — and **Delete tape** erases an operator-imported tape from
+  IndexedDB after a confirmation whose **Export first** button saves the file
+  first. Shipped tapes stay downloadable and never deletable: **Delete tape**
+  remains disabled for them. Erasing the tape the reader is holding ejects it,
+  and the clear-all action does the same for every removed tape.
+  (`pdp11.html`, `src/dragdrop.js`, `src/browser-machine.js`,
+  `src/devices/disk-service.js`, `tests/storage-library.test.js`,
+  `docs/manual/storage.md`, `docs/manual/ru/storage.md`,
+  `docs/manual/controls.md`, `docs/manual/ru/controls.md`, `docs/FEATURES.md`)
+
 ### Changed
 
 - **CONFIG → Equipment has five device tabs: Console, TTY1, TTY2, Printer and

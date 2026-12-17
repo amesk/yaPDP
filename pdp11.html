@@ -1849,8 +1849,8 @@
         Manage storage media in three sections. <strong>Images</strong> holds the image
         library &mdash; import disk or tape images by drag & drop, download them or reset
         their saved writes; <strong>Drive Assignments</strong> mounts an image into an
-        emulated drive, unmounts it or boots from it; <strong>Paper Tapes</strong> loads and
-        rewinds the paper-tape reader and exports the punch tape.
+        emulated drive, unmounts it or boots from it; <strong>Paper Tapes</strong> loads,
+        rewinds, downloads or deletes paper-tape images and exports the punch tape.
       </p>
 
       <div class="config-tabs">
@@ -2062,6 +2062,22 @@
                 </span>
                 <span class="config-hint">Loaded as <code>name.ptap</code> from the media directory. Dropped
                   <code>.ptap</code> files also appear here. Rewind restarts the tape.</span>
+              </div>
+            </div>
+
+            <div class="config-field">
+              <span class="config-label">Paper tape image</span>
+              <div class="config-control">
+                <span class="config-inline">
+                  <button type="button" id="ptr-download" disabled
+                    title="Download the selected tape image (.ptap)">Download tape</button>
+                  <button type="button" id="ptr-delete" disabled
+                    title="Erase an imported tape from browser storage">Delete tape</button>
+                </span>
+                <span class="config-hint">Download saves the selected tape image as a
+                  <code>.ptap</code> file &mdash; shipped tapes included. Delete erases a tape
+                  you imported from this browser; tapes shipped with the emulator cannot be
+                  deleted.</span>
               </div>
             </div>
 

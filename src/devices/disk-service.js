@@ -80,6 +80,11 @@
             };
         }
 
+        /** unmountDrive(url) — forget a drive record (deleted paper tape). */
+        unmountDrive(url) {
+            delete this.drives[url];
+        }
+
         /** hasDrive(url) */
         hasDrive(url) {
             return Object.prototype.hasOwnProperty.call(this.drives, url);

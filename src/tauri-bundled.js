@@ -191,6 +191,27 @@
             });
     }
 
+    // The BUNDLED entry for a logical url (case-insensitive), or null. Pure —
+    // published for the unit tests and used by the remount seam below.
+    function bundledEntryFor(url, items) {
+        var target = String(url || "").toLowerCase();
+        if (!target) return null;
+        var list = items || BUNDLED;
+        for (var i = 0; i < list.length; i++) {
+            if (String(list[i].url).toLowerCase() === target) return list[i];
+        }
+        return null;
+    }
+
+    // Re-mount a bundled image after an imported copy that shadowed its
+    // logical url was deleted. Desktop only: the browser re-fetches media/.
+    function remountBundled(url) {
+        if (!isTauri()) return Promise.resolve(false);
+        var item = bundledEntryFor(url);
+        if (!item) return Promise.resolve(false);
+        return loadOne(item).then(function (mounted) { return !!mounted; });
+    }
+
     function init() {
         if (!isTauri()) return; // regular browser — nothing to do
 
@@ -233,7 +254,13 @@
     // the filter is what decides whether the Minimal installer asks for images
     // it does not contain, and that decision must be pinned.
     if (typeof window !== "undefined") {
-        window.__yapdpBundledPure = { BUNDLED: BUNDLED, shippedItems: shippedItems };
+        window.__yapdpBundledPure = {
+            BUNDLED: BUNDLED,
+            shippedItems: shippedItems,
+            bundledEntryFor: bundledEntryFor
+        };
+        // Storage delete seam: bring a shadowed shipped tape back on desktop.
+        window.__yapdpRemountBundled = remountBundled;
         // Public surface for the rest of the page: the ONE way to read a
         // bundled resource (states, manifests) without knowing the deployment.
         window.BundledFs = BundledFs;

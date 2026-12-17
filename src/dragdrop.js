@@ -190,6 +190,9 @@
     // on the next boot, so it is deliberately left alone.
     function clearAllImages() {
         var urls = Object.keys(userImages);
+        // Paper tapes live in the reader list (#ptr) as well: remember which
+        // of the removed images were tapes so the reader side can be reset.
+        var removedTapes = urls.filter(function (u) { return isPtap(u); });
         return dbClear().then(function () {
             urls.forEach(function (url) { DataLoader.unmount(url); });
             // Cleared IN PLACE: window.yapdpExportList.userImages hands this
@@ -199,6 +202,18 @@
             // The library is built from the catalog as well: forget the stored
             // bytes too, or a cleared image would stay listed after a reset.
             urls.forEach(function (url) { delete catalog[url]; });
+            var select = document.getElementById("ptr");
+            if (select && removedTapes.indexOf(tapeUrlForValue(select.value)) !== -1) {
+                select.value = "";
+            }
+            // Reader seam: eject a tape the reader holds and drop its drive
+            // record, the same cleanup a single tape deletion performs.
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpTapeRemoved === "function") {
+                removedTapes.forEach(function (u) { window.__yapdpTapeRemoved(u); });
+            }
+            refreshPtrList();
+            refreshTapeButtons();
             refreshMountedList();
             refreshExportList();
             return urls.length;
@@ -1490,6 +1505,65 @@
             select.appendChild(opt);
         });
         syncSelectTitle(select);
+        // A rebuilt list must never leave the tape buttons describing a stale
+        // selection (the dynamic option may just have disappeared).
+        refreshTapeButtons();
+    }
+
+    // Paper-tape images share the <select id="ptr"> list with the punch export
+    // but are a different resource: a tape image is a whole .ptap file
+    // (bundled or imported), while the punch buffer is a separate export.
+    // Static options are the shipped tapes and carry base names ("lander");
+    // dynamic options (data-drop="1") carry the full imported url ("tape.ptap").
+    function tapeUrlForValue(value) {
+        var v = String(value || "");
+        if (!v) return "";
+        return /\.ptap$/i.test(v) ? v : v + ".ptap";
+    }
+
+    function selectedTapeUrl() {
+        var select = document.getElementById("ptr");
+        return select ? tapeUrlForValue(select.value) : "";
+    }
+
+    // Same ownership rule as canDeleteImage(): only bytes the operator
+    // imported live in IndexedDB. A shipped tape has no userImages entry and
+    // therefore can never be deleted; it can still be downloaded.
+    function canDeleteTape(url) {
+        return !!url && !!userImages[url];
+    }
+
+    // A shipped reader entry is a static option in #ptr (no data-drop mark);
+    // an imported tape is always a dynamic option.
+    function isShippedTapeUrl(url) {
+        var select = document.getElementById("ptr");
+        if (!select || !select.options) return false;
+        for (var i = 0; i < select.options.length; i++) {
+            var opt = select.options[i];
+            if (opt.getAttribute && opt.getAttribute("data-drop") === "1") continue;
+            if (opt.value && tapeUrlForValue(opt.value) === url) return true;
+        }
+        return false;
+    }
+
+    function refreshTapeButtons() {
+        var download = document.getElementById("ptr-download");
+        var del = document.getElementById("ptr-delete");
+        var url = selectedTapeUrl();
+        var ok = canDeleteTape(url);
+        if (download) {
+            download.disabled = !url;
+            download.title = url
+                ? "Download " + url + " (.ptap)"
+                : "Select a paper tape first";
+        }
+        if (del) {
+            del.disabled = !ok;
+            del.title = !url
+                ? "Select a paper tape first"
+                : (ok ? "Erase " + url + " from browser storage"
+                      : "This tape ships with the emulator and cannot be deleted");
+        }
     }
 
     // Unmount is "pull the cartridge out of the drive", not "throw it away":
@@ -1546,6 +1620,9 @@
 
     var deleteDialog = null;
     var deleteTarget = "";
+    // "image" (Images tab) or "tape" (Paper Tapes tab): the dialog wording
+    // and the confirmed action follow the resource being deleted.
+    var deleteTargetKind = "image";
 
     function buildDeleteDialog() {
         if (deleteDialog) return deleteDialog;
@@ -1554,7 +1631,7 @@
         deleteDialog.className = "modal-overlay";
         deleteDialog.innerHTML =
             '<div class="modal-box">' +
-              '<span class="modal-title">Delete this image?</span>' +
+              '<span class="modal-title" id="imagedelete-title">Delete this image?</span>' +
               '<p class="modal-intro">The image <code id="imagedelete-url"></code> will be ' +
                 'erased from the storage. This cannot be undone.</p>' +
               '<p class="modal-intro" id="imagedelete-warn"></p>' +
@@ -1578,33 +1655,51 @@
                 downloadImage(deleteTarget);
             } else if (action === "delete") {
                 var url = deleteTarget;
+                var kind = deleteTargetKind;
                 closeDeleteDialog();
-                deleteImage(url);
+                if (kind === "tape") {
+                    deleteTape(url);
+                } else {
+                    deleteImage(url);
+                }
             }
         });
         document.body.appendChild(deleteDialog);
         return deleteDialog;
     }
 
-    function openDeleteDialog(url) {
+    function openDeleteDialog(url, kind) {
         deleteTarget = url;
+        deleteTargetKind = kind === "tape" ? "tape" : "image";
         var box = buildDeleteDialog();
         var code = box.querySelector("#imagedelete-url");
         if (code) code.textContent = url;
-        var dirty = 0;
-        try {
-            if (typeof DiskStore !== "undefined" &&
-                typeof DiskStore.dirtyBlockCount === "function") {
-                dirty = DiskStore.dirtyBlockCount(url) || 0;
-            }
-        } catch (err) { dirty = 0; }
+        var title = box.querySelector("#imagedelete-title");
+        if (title) {
+            title.textContent = deleteTargetKind === "tape"
+                ? "Delete this paper tape?"
+                : "Delete this image?";
+        }
         var warn = box.querySelector("#imagedelete-warn");
         if (warn) {
-            warn.textContent = dirty > 0
-                ? "Guest writes saved for this image (" + dirty + " block" +
-                  (dirty === 1 ? "" : "s") + ") go with it. \u201cExport first\u201d " +
-                  "saves everything to your computer."
-                : "\u201cExport first\u201d saves a copy to your computer before it goes.";
+            if (deleteTargetKind === "tape") {
+                warn.textContent = "The tape image is erased from this browser's storage. " +
+                    "If the paper-tape reader holds it, the reader is unloaded. " +
+                    "\u201cExport first\u201d saves a copy (.ptap) to your computer before it goes.";
+            } else {
+                var dirty = 0;
+                try {
+                    if (typeof DiskStore !== "undefined" &&
+                        typeof DiskStore.dirtyBlockCount === "function") {
+                        dirty = DiskStore.dirtyBlockCount(url) || 0;
+                    }
+                } catch (err) { dirty = 0; }
+                warn.textContent = dirty > 0
+                    ? "Guest writes saved for this image (" + dirty + " block" +
+                      (dirty === 1 ? "" : "s") + ") go with it. \u201cExport first\u201d " +
+                      "saves everything to your computer."
+                    : "\u201cExport first\u201d saves a copy to your computer before it goes.";
+            }
         }
         box.classList.add("visible");
         var primary = box.querySelector("#imagedelete-confirm");
@@ -1614,6 +1709,7 @@
     function closeDeleteDialog() {
         if (deleteDialog) deleteDialog.classList.remove("visible");
         deleteTarget = "";
+        deleteTargetKind = "image";
     }
 
     // Erase one image from this browser: the guest's saved writes, the stored
@@ -1634,6 +1730,43 @@
                 if (MountMap.save) MountMap.save(window.localStorage);
             }
             refreshMountedList();
+        });
+    }
+
+    // Erase one imported tape image: the stored bytes, the ownership mark and
+    // the reader side. A shipped tape is refused here (the UI keeps the button
+    // disabled; the guard makes the function safe on its own).
+    function deleteTape(url) {
+        if (!canDeleteTape(url)) return Promise.resolve();
+        var work = [];
+        if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
+            work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+        }
+        work.push(dbDelete(url).catch(function () { /* ignore */ }));
+        return Promise.all(work).then(function () {
+            // Read the static option list before the reader list is rebuilt.
+            var shipped = isShippedTapeUrl(url);
+            if (typeof DataLoader !== "undefined") DataLoader.unmount(url);
+            delete userImages[url];
+            delete catalog[url];
+            var select = document.getElementById("ptr");
+            if (select && tapeUrlForValue(select.value) === url) select.value = "";
+            // Reader seam: eject if the deleted tape is in the reader and drop
+            // the DiskService drive record for the url.
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpTapeRemoved === "function") {
+                window.__yapdpTapeRemoved(url);
+            }
+            refreshPtrList();          // drops the dynamic option, keeps shipped ones
+            refreshTapeButtons();
+            // Desktop: a deleted import that shadowed a shipped tape must bring
+            // the bundled resource back (the browser re-fetches media/).
+            if (shipped && typeof window !== "undefined" &&
+                typeof window.__yapdpRemountBundled === "function") {
+                window.__yapdpRemountBundled(url);
+            }
+            refreshMountedList();
+            refreshExportList();
         });
     }
 
@@ -1821,6 +1954,16 @@
             document.body.removeChild(a);
             URL.revokeObjectURL(href);
         });
+    }
+
+    // Download the selected tape IMAGE (not the punch buffer): the same
+    // exportDiskImage path as an image, which fetches a bundled tape from
+    // media/<url>[.zst] and reads an imported one from the library. A paper
+    // tape receives no guest writes, so the downloaded bytes are the pristine
+    // tape image, named after its logical url.
+    function downloadTapeImage() {
+        var url = selectedTapeUrl();
+        if (url) downloadImage(url);
     }
 
     // Download the image selected in the Image Library.
@@ -2127,6 +2270,19 @@
         var downloadBtn = document.getElementById("download-btn");
         if (downloadBtn) downloadBtn.addEventListener("click", exportSelectedImage);
 
+        // Paper-tape image controls: Download saves the selected tape image
+        // (.ptap); Delete erases only an imported tape, after confirmation.
+        var ptrDownload = document.getElementById("ptr-download");
+        if (ptrDownload) ptrDownload.addEventListener("click", downloadTapeImage);
+        var ptrDelete = document.getElementById("ptr-delete");
+        if (ptrDelete) ptrDelete.addEventListener("click", function () {
+            var url = selectedTapeUrl();
+            if (canDeleteTape(url)) openDeleteDialog(url, "tape");
+        });
+        var ptrSelect = document.getElementById("ptr");
+        if (ptrSelect) ptrSelect.addEventListener("change", refreshTapeButtons);
+        refreshTapeButtons();
+
         // "New image…": the inline create-empty-image form on the Images tab.
         wireCreateImageForm();
 
@@ -2351,6 +2507,14 @@
             // the list, so the page would otherwise show none of them.
             refreshMountedList: refreshMountedList,
             userImages: userImages,
+            // Paper-tape image controls (STORAGE | PAPER TAPES): ownership
+            // rule, button state and the download/delete actions.
+            tapeUrlForValue: tapeUrlForValue,
+            selectedTapeUrl: selectedTapeUrl,
+            canDeleteTape: canDeleteTape,
+            refreshTapeButtons: refreshTapeButtons,
+            downloadTapeImage: downloadTapeImage,
+            deleteTape: deleteTape,
             // Service mode: erase the operator's stored images (see
             // clearAllImages above). Resolves with how many were unmounted.
             clearAll: clearAllImages
