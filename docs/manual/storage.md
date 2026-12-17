@@ -38,13 +38,14 @@ The Storage page, Drive Assignments tab: the mount, unmount and boot rows.{.shot
 
 ![The Storage page — Paper Tapes tab](assets/images/manual/storage-tapes.png){.shot}
 
-The Storage page, Paper Tapes tab: the reader file selector, a `.ptap`
-drop zone and the punch-tape export.{.shot-caption}
+The Storage page, Paper Tapes tab: the reader file selector, the tape-image
+actions, a `.ptap` drop zone and the punch-tape export.{.shot-caption}
 
 **Paper Tapes tab:**
 
 - **Paper tape reader file.** A selector for the reader (`#ptr`) holding the tapes this build ships — BASIC-11 V007A, ODT-11X-V004A, ED-11-V004B, [Lunar Lander](#vt11) and the bootstrap loader — plus any.ptap you dropped. Load one and boot it with `BOOT PR`.
 - **Rewind tape and the tape state.** The indicator beside the button says whether a tape is loaded and how far the reader has moved through it; **Rewind tape** puts it back to the first frame, which is what a guest does when it restarts a read.
+- **Paper tape image.** Two actions for the tape selected in the reader file list. **Download tape** saves its whole image as a `.ptap` file named after the tape — a tape shipped with the build is fetched fresh and a tape you imported is saved byte for byte as it was stored; the image is the pristine tape, not the reader position. **Delete tape** erases a tape you imported from this browser's storage after a confirmation whose **Export first** button saves the `.ptap` first; it is offered only for imported tapes, so on a tape shipped with the build the button stays disabled and its tooltip says the tape cannot be deleted. Erasing a tape that is currently loaded in the reader unloads the reader. This image action is separate from the punch buffer: **Export paper tape** below saves what the punch produced, not a tape from the reader list.
 - **Import paper tape.** A small drop zone accepting `.ptap` and `.ptap.zst` — dropped tapes are added to the reader file selector.
 - **Export paper tape.** The punch buffer is filled by the bytes the console echoes, and the counter shows how much is on the tape. **Download** saves it as a.ptap; **Clear** empties the buffer for the next tape.
 

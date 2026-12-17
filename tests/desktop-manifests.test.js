@@ -374,6 +374,16 @@ defineTest("tauri-bundled: the BUNDLED table is filtered by the staged manifest"
             seen[item.url] = true;
         }
 
+        // The R1 remount seam resolves a logical url back to its resource
+        // entry (used when a deleted import shadowed a shipped tape).
+        const lander = pure.bundledEntryFor("lander.ptap");
+        assert.ok(lander && lander.resource === "lander.ptap" && lander.zst === false,
+            "bundledEntryFor must map lander.ptap to its resource entry");
+        assert.strictEqual(pure.bundledEntryFor("LANDER.PTAP"), lander,
+            "the lookup is case-insensitive, like canonicalName()");
+        assert.strictEqual(pure.bundledEntryFor("no-such.ptap"), null,
+            "an unknown url has no bundled entry");
+
         // The full variant ships everything the table knows about.
         const fullMedia = DM.filterMediaManifest(readJson(MEDIA_MANIFEST),
             DM.shippedNames(readJson(CONFIGS.full))).media;

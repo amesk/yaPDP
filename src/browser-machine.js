@@ -808,6 +808,22 @@
         ptrSelect.addEventListener("change", mountSelectedTape);
     }
 
+    // Called by the Storage delete path after the bytes are gone: take the
+    // tape out of the reader when it is the deleted one and forget the
+    // DiskService drive record (the provider closure and its cached block).
+    window.__yapdpTapeRemoved = function (url) {
+        if (!url) return;
+        if (ptr.ptControlblock && ptr.ptControlblock.url === url) ptr.eject();
+        if (ptrSelect && ptrSelect.value &&
+            ptrUrlFor(ptrSelect.value) === url) {
+            ptrSelect.value = "";
+            ptr.eject();
+        }
+        if (machine.disk && typeof machine.disk.unmountDrive === "function") {
+            machine.disk.unmountDrive(url);
+        }
+    };
+
     // DataLoader (dragdrop.js) loads after this script: mount drives and
     // the initially selected tape once the DOM is ready.
     function initDataSources() {

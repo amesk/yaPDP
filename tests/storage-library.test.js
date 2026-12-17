@@ -1151,6 +1151,248 @@ async function run() {
     }
 
     // =====================================================================
+    // 20. Paper-tape images: Download and Delete in STORAGE | PAPER TAPES
+    // =====================================================================
+    // A paper-tape image is the whole .ptap file (shipped or imported), not
+    // the punch buffer. Shipped tapes are download-only; an imported tape is
+    // owned by the operator (userImages) and can be deleted after confirming.
+    {
+        const tapeBackends = {};
+        const page = makePage({ backends: tapeBackends, storage: makeStorage() });
+        await settlePage(page);
+
+        const ptr = page.el("ptr");
+        const addStatic = (value, text) => {
+            const opt = makeElement("option");
+            opt.value = value;
+            opt.textContent = text;
+            ptr.appendChild(opt);
+        };
+        addStatic("", "--none--");
+        addStatic("lander", "Lunar Lander");
+        addStatic("bootcode", "Bootcode");
+
+        const removedCalls = [];
+        const remountCalls = [];
+        page.sandbox.window.__yapdpTapeRemoved = (u) => {
+            removedCalls.push(String(u));
+        };
+        page.sandbox.window.__yapdpRemountBundled = (u) => {
+            remountCalls.push(String(u));
+        };
+
+        const selectTape = (value) => {
+            ptr.value = value;
+            fire(ptr, "change");
+        };
+
+        // --- pure helpers ------------------------------------------------
+        assert.strictEqual(page.api.tapeUrlForValue("lander"), "lander.ptap",
+            "a static base name resolves to its logical .ptap url");
+        assert.strictEqual(page.api.tapeUrlForValue("tape.ptap"), "tape.ptap",
+            "an imported url is already canonical and stays unchanged");
+        assert.strictEqual(page.api.tapeUrlForValue(""), "",
+            "no selection yields no url");
+        assert.strictEqual(page.api.canDeleteTape("lander.ptap"), false,
+            "a shipped tape is not owned by the operator and cannot be deleted");
+
+        // --- button states ------------------------------------------------
+        selectTape("lander");
+        const downloadBtn = page.el("ptr-download");
+        const deleteBtn = page.el("ptr-delete");
+        assert.strictEqual(downloadBtn.disabled, false,
+            "Download is enabled for a shipped tape (it is still downloadable)");
+        assert.ok(downloadBtn.title.indexOf("lander.ptap") !== -1,
+            "the tooltip names the resolved tape image: " + downloadBtn.title);
+        assert.strictEqual(deleteBtn.disabled, true,
+            "Delete is disabled for a shipped tape");
+        assert.ok(deleteBtn.title.indexOf("ships with the emulator") !== -1,
+            "the tooltip explains why a shipped tape cannot be deleted: " +
+            deleteBtn.title);
+
+        selectTape("");
+        assert.strictEqual(downloadBtn.disabled, true,
+            "Download is disabled while --none-- is selected");
+        assert.strictEqual(deleteBtn.disabled, true,
+            "both tape actions wait for a selection");
+
+        // Import an operator tape: it becomes a dynamic option and owned.
+        page.importTapeFiles([importFile("tape.ptap", 64)]);
+        await settlePage(page);
+        const importedOpt = ptr.options.filter((o) => o.value === "tape.ptap")[0];
+        assert.ok(importedOpt && importedOpt.getAttribute("data-drop") === "1",
+            "an imported tape is added to #ptr as a dynamic option");
+
+        selectTape("tape.ptap");
+        assert.strictEqual(downloadBtn.disabled, false,
+            "Download is enabled for an imported tape");
+        assert.strictEqual(deleteBtn.disabled, false,
+            "Delete is enabled for an imported tape");
+        assert.ok(deleteBtn.title.indexOf("Erase tape.ptap") !== -1,
+            "the tooltip names the tape it will erase: " + deleteBtn.title);
+
+        // --- download goes through exportDiskImage -------------------------
+        const anchors = [];
+        const doc = page.sandbox.document;
+        const origCreate = doc.createElement;
+        doc.createElement = function (tag) {
+            const el = origCreate(tag);
+            if (tag === "a") anchors.push(el);
+            return el;
+        };
+
+        page.calls.exportDiskImage.length = 0;
+        selectTape("lander");
+        fire(downloadBtn, "click");
+        await settlePage(page, 8);
+        assert.strictEqual(page.calls.exportDiskImage.length, 1,
+            "Download tape exports exactly one image");
+        assert.strictEqual(page.calls.exportDiskImage[0].url, "lander.ptap",
+            "a shipped tape maps from its base name to lander.ptap");
+        assert.ok(anchors.some((a) => a.download === "lander.ptap"),
+            "the download anchor is named after the tape image");
+
+        page.calls.exportDiskImage.length = 0;
+        anchors.length = 0;
+        selectTape("tape.ptap");
+        fire(downloadBtn, "click");
+        await settlePage(page, 8);
+        assert.strictEqual(page.calls.exportDiskImage[0].url, "tape.ptap",
+            "an imported tape downloads under its logical url");
+
+        // --- delete: confirmation, Export first, then erase ----------------
+        selectTape("tape.ptap");
+        page.calls.exportDiskImage.length = 0;
+        fire(deleteBtn, "click");
+        const dialog = page.sandbox.document.body.children
+            .filter((c) => c.id === "imagedelete-overlay")[0];
+        assert.ok(dialog && dialog.classList.contains("visible"),
+            "Delete tape opens the confirmation dialog");
+
+        fire(dialog, "click", { target: { getAttribute: () => "export" } });
+        await settlePage(page, 8);
+        assert.strictEqual(page.calls.exportDiskImage[0].url, "tape.ptap",
+            "Export first saves the tape image before it goes");
+        assert.strictEqual(page.api.userImages["tape.ptap"], true,
+            "Export first keeps the tape until the operator confirms Delete");
+        assert.strictEqual(tapeBackends["yapdp-images"].has("tape.ptap"), true,
+            "the stored tape is still in IndexedDB after Export first");
+
+        fire(dialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(page, 10);
+        assert.strictEqual(dialog.classList.contains("visible"), false,
+            "the dialog closes after the confirmed delete");
+        assert.strictEqual(tapeBackends["yapdp-images"].has("tape.ptap"), false,
+            "the deleted tape is erased from IndexedDB");
+        assert.strictEqual(page.api.userImages["tape.ptap"], undefined,
+            "its ownership mark is dropped");
+        assert.strictEqual(page.loader().has("tape.ptap"), false,
+            "and its bytes are removed from DataLoader");
+        assert.strictEqual(ptr.options.filter((o) => o.value === "tape.ptap").length, 0,
+            "the dynamic option is gone from the reader list");
+        assert.strictEqual(ptr.value, "",
+            "the reader selection resets when its tape was deleted");
+        assert.deepStrictEqual(removedCalls, ["tape.ptap"],
+            "the reader seam is told about the removed tape");
+        assert.ok(remountCalls.indexOf("tape.ptap") === -1,
+            "an imported tape is not a shipped resource: no desktop remount");
+        assert.strictEqual(downloadBtn.disabled, true,
+            "Download is disabled again after the selection reset");
+        assert.strictEqual(deleteBtn.disabled, true,
+            "and Delete is disabled as well");
+
+        // --- bundled protection --------------------------------------------
+        selectTape("lander");
+        fire(deleteBtn, "click");
+        assert.strictEqual(dialog.classList.contains("visible"), false,
+            "the Delete handler refuses a shipped tape even when fired directly");
+        await page.api.deleteTape("lander.ptap");
+        assert.strictEqual(tapeBackends["yapdp-images"].has("lander.ptap"), false,
+            "deleteTape on a shipped url is a no-op: nothing is in IndexedDB");
+        assert.deepStrictEqual(removedCalls, ["tape.ptap"],
+            "and the reader seam is not called for a shipped tape");
+
+        // --- a shadowing import of a shipped name is deletable --------------
+        page.importTapeFiles([importFile("lander.ptap", 64)]);
+        await settlePage(page);
+        selectTape("lander");
+        assert.strictEqual(deleteBtn.disabled, false,
+            "an imported lander.ptap shadows the shipped tape and is deletable");
+        fire(deleteBtn, "click");
+        fire(dialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(page, 10);
+        assert.strictEqual(page.api.userImages["lander.ptap"], undefined,
+            "the shadowing import is erased");
+        assert.ok(ptr.options.some((o) => o.value === "lander"),
+            "the static shipped option survives the delete");
+        assert.ok(remountCalls.indexOf("lander.ptap") !== -1,
+            "the desktop bundle remount seam restores the shadowed shipped tape");
+        assert.ok(removedCalls.indexOf("lander.ptap") !== -1,
+            "the reader seam ejects the shadowed tape as well");
+
+        // --- a fresh page on the same storage does not list the tapes ------
+        assert.strictEqual((tapeBackends["yapdp-images"] || new Map()).size, 0,
+            "both deleted tapes left IndexedDB empty");
+        const reloadedTape = makePage({ backends: tapeBackends, storage: makeStorage() });
+        await settlePage(reloadedTape);
+        assert.strictEqual(reloadedTape.api.userImages["tape.ptap"], undefined,
+            "a reloaded page does not restore a deleted tape");
+        assert.strictEqual(reloadedTape.loader().has("tape.ptap"), false,
+            "nor re-mount its bytes");
+        assert.strictEqual(
+            reloadedTape.el("ptr").options.filter((o) => o.value === "tape.ptap").length, 0,
+            "the deleted tape is not offered in #ptr after a reload");
+
+        // --- clear-all drops imported tapes and resets the reader -----------
+        const clearBackends = {};
+        const clearPage = makePage({ backends: clearBackends, storage: makeStorage() });
+        await settlePage(clearPage);
+        const cptr = clearPage.el("ptr");
+        const addClearStatic = (value, text) => {
+            const opt = makeElement("option");
+            opt.value = value;
+            opt.textContent = text;
+            cptr.appendChild(opt);
+        };
+        addClearStatic("", "--none--");
+        addClearStatic("lander", "Lunar Lander");
+        clearPage.importTapeFiles([importFile("clear.ptap", 64)]);
+        await settlePage(clearPage);
+        cptr.value = "clear.ptap";
+        fire(cptr, "change");
+        assert.strictEqual(clearPage.el("ptr-delete").disabled, false,
+            "the imported tape is deletable before the reset");
+        const clearRemoved = [];
+        clearPage.sandbox.window.__yapdpTapeRemoved = (u) => {
+            clearRemoved.push(String(u));
+        };
+        const cleared = await clearPage.api.clearAll();
+        await settlePage(clearPage, 8);
+        assert.strictEqual(cleared, 1,
+            "clear-all reports the one stored tape it removed");
+        assert.strictEqual((clearBackends["yapdp-images"] || new Map()).size, 0,
+            "clear-all empties the IndexedDB image store");
+        assert.strictEqual(clearPage.api.userImages["clear.ptap"], undefined,
+            "the ownership mark is dropped");
+        assert.strictEqual(clearPage.loader().has("clear.ptap"), false,
+            "the tape leaves DataLoader");
+        assert.strictEqual(cptr.value, "",
+            "the reader selection resets when its tape was cleared");
+        assert.strictEqual(cptr.options.filter((o) => o.value === "clear.ptap").length, 0,
+            "the dynamic tape option is gone");
+        assert.ok(cptr.options.some((o) => o.value === "lander"),
+            "shipped static options are kept by clear-all");
+        assert.deepStrictEqual(clearRemoved, ["clear.ptap"],
+            "clear-all runs the reader seam for every removed tape");
+        assert.strictEqual(clearPage.el("ptr-download").disabled, true,
+            "tape actions return to disabled after clear-all");
+        assert.strictEqual(clearPage.el("ptr-delete").disabled, true,
+            "including Delete");
+    }
+    console.log("PASS 20: paper-tape images can be downloaded, and imported " +
+        "tapes deleted with confirmation");
+
+    // =====================================================================
     // 13. The refactored markup: new IDs present, removed IDs gone
     // =====================================================================
     const html = fs.readFileSync(HTML, "utf8");

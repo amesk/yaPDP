@@ -235,6 +235,38 @@ async function gotoStorage(page) {
     await sleep(800);
 }
 
+// Storage | Paper Tapes controls: the reader select, its state label and the
+// Download/Delete tape buttons.
+function tapeState(page) {
+    return page.evaluate(() => {
+        const sel = document.getElementById("ptr");
+        const state = document.getElementById("ptr-state");
+        const dl = document.getElementById("ptr-download");
+        const del = document.getElementById("ptr-delete");
+        return {
+            options: sel ? Array.from(sel.options).map((o) => o.value) : [],
+            value: sel ? sel.value : "",
+            state: state ? state.textContent : "",
+            downloadDisabled: dl ? dl.disabled : true,
+            deleteDisabled: del ? del.disabled : true,
+            deleteTitle: del ? del.title : ""
+        };
+    });
+}
+
+async function selectTapeOption(page, value) {
+    return page.evaluate((v) => {
+        const sel = document.getElementById("ptr");
+        if (!sel) return "no ptr select";
+        if (!Array.from(sel.options).some((o) => o.value === v)) {
+            return "not listed: " + v;
+        }
+        sel.value = v;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return "ok";
+    }, value);
+}
+
 // --- the suite -------------------------------------------------------------
 
 async function main() {
@@ -244,6 +276,8 @@ async function main() {
     });
     const tmpFile = path.join(os.tmpdir(), LOCAL_IMAGE + ".zst");
     fs.copyFileSync(path.join(h.ROOT, "media", "rk1.dsk.zst"), tmpFile);
+    const tmpTape = path.join(os.tmpdir(), "mytap.ptap");
+    fs.writeFileSync(tmpTape, Buffer.alloc(64, 0x55));
 
     try {
         const page = await openTestPage(browser);
@@ -403,10 +437,82 @@ async function main() {
         st = await machineState(page);
         h.check("a deleted image does not come back after a reload",
             st.libraryOptions.indexOf(LOCAL_IMAGE) === -1, JSON.stringify(st));
+
+        // ---- 8. Paper-tape image: Download and Delete ----------------------
+        await gotoStorage(page);
+        let tape = await tapeState(page);
+        h.check("Paper Tapes offers Download tape and Delete tape",
+            tape.downloadDisabled === true && tape.deleteDisabled === true,
+            JSON.stringify(tape));
+        h.check("a shipped tape can be selected in the reader",
+            (await selectTapeOption(page, "lander")) === "ok");
+        h.check("loading the shipped tape puts it in the reader",
+            await h.waitFor(async () => (await tapeState(page)).state !== "No tape", 10000),
+            JSON.stringify(await tapeState(page)));
+        tape = await tapeState(page);
+        h.check("a shipped tape is downloadable but not deletable",
+            tape.downloadDisabled === false && tape.deleteDisabled === true &&
+                /ships with the emulator/.test(tape.deleteTitle),
+            JSON.stringify(tape));
+
+        await page.evaluate(() => {
+            window.__capturedDownload = null;
+            const proto = HTMLAnchorElement.prototype;
+            if (!proto.__yapdpCapture) {
+                const orig = proto.click;
+                proto.click = function () {
+                    if (this.download) window.__capturedDownload = this.download;
+                    return orig.apply(this, arguments);
+                };
+                proto.__yapdpCapture = true;
+            }
+        });
+        await page.evaluate(() => document.getElementById("ptr-download").click());
+        h.check("Download tape saves the shipped image as lander.ptap",
+            await h.waitFor(async () =>
+                (await page.evaluate(() => window.__capturedDownload)) === "lander.ptap", 20000),
+            "captured: " + await page.evaluate(() => window.__capturedDownload));
+
+        const tinput = await page.$("#drop-file-input-ptap");
+        if (!tinput) throw new Error("paper-tape input is missing on Storage");
+        await tinput.uploadFile(tmpTape);
+        h.check("a dropped tape appears in the reader list",
+            await h.waitFor(async () =>
+                (await tapeState(page)).options.indexOf("mytap.ptap") !== -1, 15000),
+            JSON.stringify(await tapeState(page)));
+        h.check("the imported tape can be selected and loaded",
+            (await selectTapeOption(page, "mytap.ptap")) === "ok" &&
+                await h.waitFor(async () => (await tapeState(page)).state !== "No tape", 10000),
+            JSON.stringify(await tapeState(page)));
+        tape = await tapeState(page);
+        h.check("an imported tape is deletable", tape.deleteDisabled === false,
+            JSON.stringify(tape));
+        await page.evaluate(() => document.getElementById("ptr-delete").click());
+        h.check("Delete tape asks for confirmation",
+            await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
+            JSON.stringify(await machineState(page)));
+        await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
+        h.check("deleting the loaded tape unloads the reader and drops the option",
+            await h.waitFor(async () => {
+                const t = await tapeState(page);
+                return t.options.indexOf("mytap.ptap") === -1 &&
+                    t.value === "" && t.state === "No tape";
+            }, 15000),
+            JSON.stringify(await tapeState(page)));
+
+        await page.reload({ waitUntil: "load", timeout: 90000 });
+        await page.waitForFunction(() => typeof window.switchPage === "function",
+            { timeout: 30000 });
+        await h.installHooks(page);
+        await gotoStorage(page);
+        tape = await tapeState(page);
+        h.check("a deleted tape does not come back after a reload",
+            tape.options.indexOf("mytap.ptap") === -1, JSON.stringify(tape));
     } finally {
         await browser.close();
         if (server) server.kill();
         try { fs.unlinkSync(tmpFile); } catch (err) { /* ignore */ }
+        try { fs.unlinkSync(tmpTape); } catch (err) { /* ignore */ }
     }
 
     const failures = h.failureCount();
