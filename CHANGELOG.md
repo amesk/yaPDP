@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Unix V5 ships a working VT52 tetris.** The rebuilt `rk0.dsk` image carries
+  `/H/tetris-v5.c` and the compiled `/H/tetris-v5`. A reader child drains the
+  tty into a queue file, which the game polls with a non-blocking read at EOF:
+  no signal can abort `ttwrite()` or be dropped before delivery, and `TTYHOG`
+  / `flushtty()` no longer tear the screen output under fast typing. The
+  image's free list also no longer lists `/etc/utmp`'s block 3538 twice, so new
+  allocations cannot collide with utmp. (`media/rk0.dsk.zst`,
+  `media/manifest.json`)
+
 - **Drives only offer BOOT for media that can actually boot.** A `"bootable"`
   flag beside `"format"` in `media/media-metadata.json` decides whether a Drive
   Assignments row keeps its **Boot** button: an image with the flag missing or
@@ -356,6 +365,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shades as the VT11 display, so the two dark cabinets match.
 
 ### Fixed
+
+- **An echoed terminal device-attributes reply no longer answers itself.** The
+  VT52/VT100 parser answered every `CSI … c`, including the device-attributes
+  reply `CSI ? 1 ; 4 c` the terminal itself sends; on a guest that echoes
+  input (Unix V5 has ECHO on) each echoed reply triggered another reply, and
+  the endless loop wedged escape bytes into the guest's screen output (e.g.
+  `Keys` rendered as `eys`). Only the request form without the `?` private
+  prefix is answered now; an echoed reply is consumed silently.
+  (`src/vt52.js`, `tests/vt52.test.js`)
 
 - **Copying a paper tape from the guest no longer adds a NUL byte at the
   start.** The PTR11 raised its interrupt as soon as the guest enabled the
