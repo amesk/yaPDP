@@ -931,6 +931,35 @@ function run() {
         assert.strictEqual(term.cursorCol, 19, "the next sequence still addresses col 19");
     }
 
+    // ---- CSI c is a DA request; its private reply is not a request ---------
+    // A VT100/VT52 hybrid answers CSI c with CSI ? 1 ; 4 c. A guest with ECHO
+    // on (Unix V5) echoes that reply back; the parser used to answer it AGAIN,
+    // feeding a fresh reply into the guest on every echo - an endless loop
+    // whose interleaved escape bytes corrupted the guest's screen output.
+    // Only the request form (no '?' private prefix) may be answered.
+    {
+        const { term, sent, write } = makeCapturingTerminal();
+        write(ESC + "[c");
+        assert.deepStrictEqual(sent, [27, 91, 63, 49, 59, 52, 99],
+            "CSI c (DA request) answers CSI ? 1 ; 4 c");
+
+        sent.length = 0;
+        term.cursorRow = 3;
+        term.cursorCol = 7;
+        write(ESC + "[?1;4c");
+        assert.deepStrictEqual(sent, [],
+            "the echoed DA reply is consumed and does not answer again");
+        assert.strictEqual(term.cursorRow, 3, "the echoed DA reply leaves the row alone");
+        assert.strictEqual(term.cursorCol, 7, "the echoed DA reply leaves the column alone");
+        assert.strictEqual(term.parser.state, 0, "the parser returns to the initial state");
+        assert.strictEqual(term.parser.buffer.length, 0, "the parser buffer is emptied");
+
+        // The stream keeps parsing after the swallowed reply.
+        write(ESC + "[10;20H");
+        assert.strictEqual(term.cursorRow, 9, "the next CSI still addresses row 9");
+        assert.strictEqual(term.cursorCol, 19, "the next CSI still addresses col 19");
+    }
+
     console.log("vt52.test.js: all overstrike tests passed");
 }
 

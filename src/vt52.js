@@ -899,10 +899,23 @@
 
                 // ---------------------------------------------------------------
                 // Device Attributes  - Fixed response: ESC [?1;4c
+                //
+                // Only a DA REQUEST (CSI c / CSI 0 c, no private prefix) is
+                // answered. The reply we send carries the '?' private prefix;
+                // a guest with ECHO on (Unix V5) echoes it back to this
+                // parser, and answering THAT would feed a fresh reply into the
+                // guest on every echo - an endless reply loop whose interleaved
+                // escape bytes ate characters from the guest's own output
+                // (e.g. "Keys" rendered as "eys"). Consume the echoed reply
+                // silently, exactly like the CPR answer below.
                 // ---------------------------------------------------------------
-                case 'c': //
-                    this.receiveRoutine(this.unit, [ESC, 91, 63, 49, 59, 52, 99]);
+                case 'c': {
+                    const hasPrivate = (this.parser.buffer[this.parser.state] === CSI_PRIVATE);
+                    if (!hasPrivate) {
+                        this.receiveRoutine(this.unit, [ESC, 91, 63, 49, 59, 52, 99]);
+                    }
                     break;
+                }
 
                 // ---------------------------------------------------------------
                 // Mode set/reset
