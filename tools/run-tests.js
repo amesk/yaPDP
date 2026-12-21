@@ -106,6 +106,7 @@ const ORDER = [
     "screenshots-os-config.test.js",
     "tape-archive.test.js",
     "media-zst.test.js",
+    "v5fs-util.test.js",
     "state-frame.test.js",
     "state-pack-digests.test.js",
     "share-busy.test.js",
