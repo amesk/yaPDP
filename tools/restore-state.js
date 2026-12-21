@@ -64,20 +64,47 @@ function applyMountMap(manifest) {
     Object.keys(table || {}).forEach((drive) => MountMap.set(drive, table[drive]));
 }
 
+// The image the scaffold should mount under its logical url. A state names
+// its mounted images; using the first one that exists in media/ makes the
+// restored guest's disk I/O hit the same bytes (identity still verified by the
+// caller). Falls back to rk1.dsk, the historical scaffold.
+function pickBootImage(mounted) {
+    for (const url of mounted || []) {
+        if (typeof url !== "string" || !url) continue;
+        for (const rel of ["media/" + url + ".zst", "media/" + url]) {
+            if (fs.existsSync(path.join(ROOT, rel))) return { image: rel, urlName: url };
+        }
+    }
+    return { image: "media/rk1.dsk.zst", urlName: "rk1.dsk" };
+}
+
 async function restoreState(file) {
     const parsed = readContainer(file);
-    applyMountMap(parsed.manifest);
+    const manifest = parsed.manifest || {};
+    applyMountMap(manifest);
+
+    // Create the SCAFFOLD with the device set the state was taken on: the
+    // extra DL11 lines (tty1/tty2) and the LP11 must exist before their saved
+    // registers can be restored, exactly as a page launched with the state's
+    // profile registers them at load time.
+    const profile = manifest.profile || {};
+    const { image, urlName } = pickBootImage(manifest.mounted);
+    log("scaffold: image=" + image + " urlName=" + urlName +
+        " userTerminals=" + (Number(profile.userTerminals) || 0) +
+        " printer=" + (profile.printer === true));
 
     // The machine must exist before a state can be applied to it: boot it to
     // the bootloader prompt, exactly as a user's page would, then overwrite
     // everything the state carries.
     const t0 = Date.now();
     const booted = await bootHeadless({
-        image: "media/rk1.dsk.zst",   // only to get a live machine; the image
-        urlName: "rk1.dsk",           // is irrelevant, the state overwrites it
+        image,                        // the state's own image (or the scaffold)
+        urlName,                      // logical url its controllers resolve
         bootCmd: "",
         waitFor: "@",
         timeoutMs: 60000,
+        userTerminals: Number(profile.userTerminals) || 0,
+        printer: profile.printer === true,
     });
     log("machine up in " + (Date.now() - t0) + "ms");
 
@@ -122,10 +149,18 @@ async function restoreState(file) {
         ? savedRunState : "0"));
     log("resumed (runState=" + savedRunState + ") after " + applyMs + "ms");
 
+    // Report the device set the restored machine actually carries (console +
+    // extra DL11 lines + LP11), so a multi-terminal state can be verified
+    // headlessly. The terminal DIALECTS (vt52/vt100) are a browser-side
+    // property of the profile, not of the DL11 hardware.
+    const devices = ["console", "tty1", "tty2", "lp11"]
+        .filter((id) => booted.machine.findDevice(id));
+    log("devices installed: " + (devices.length ? devices.join(", ") : "(none)"));
+
     // 5. Is the guest alive? Feed it a newline and see if the console grows.
     const before = booted.getOut().length;
     booted.evalIn("window.dlReceiveQueue")(0, [13]);
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 2500));
     const after = booted.getOut().length;
     const grew = after > before;
     log("liveness: console " + (grew ? "GREW" : "did not grow") +
@@ -135,7 +170,8 @@ async function restoreState(file) {
             .filter(Boolean).slice(-3).join(" / "));
     }
 
-    return { bootMs: Date.now() - t0 - applyMs, applyMs, alive: grew, booted };
+    return { bootMs: Date.now() - t0 - applyMs, applyMs, alive: grew,
+             devices, booted };
 }
 
 if (require.main === module) {
@@ -147,6 +183,7 @@ if (require.main === module) {
     }
     restoreState(file).then((r) => {
         log("RESULT restore=" + r.applyMs + "ms alive=" + r.alive +
+            " devices=" + r.devices.join(",") +
             " total=" + (r.bootMs + r.applyMs) + "ms");
         log("EXIT 0 (ok)");
         process.exit(0);
@@ -158,4 +195,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { restoreState, readContainer };
+module.exports = { restoreState, readContainer, pickBootImage };

@@ -38,6 +38,11 @@
         "description": "Berkeley Software Distribution 2.11 in full multiuser mode, featuring vi, cc, TCP/IP networking stack.",
         "screenshot": "landing/public/assets/images/os/bsd.png"
     },
+    "unix-v5-ttys-ready.state.zst": {
+        "label": "Unix V5 (2 DL11 + LP11)",
+        "description": "Unix V5 with two extra DL11 user terminals (VT52 and VT100) and the LP11 line printer — logged in as root.",
+        "screenshot": "landing/public/assets/images/os/unix-v5-ttys.png"
+    },
     "rafos-ready.state.zst": {
         "label": "RAFOS+",
         "description": "Soviet RAFOS+ (SJ) monitor OS with games on the 15IE-00-013 console using the KOI-7 N2 character set.",

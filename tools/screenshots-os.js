@@ -104,6 +104,11 @@ const OS_SHOTS = [
     // look, so the carousel shows every console type the emulator has.
     { device: "rk1vt52", file: "rt11-vt52.png",   width: WIDTH, height: HEIGHT,
         readyWhen: null, stable: 2500, extra: [], settle: 1500 },
+    // Unix V5 with the 2dl kernel — a VT52 console plus a VT52 and a VT100
+    // user terminal and the LP11 line printer. The wizard logs in as root, so
+    // the console VT52 shows the shell "#" prompt.
+    { device: "unix-v5-ttys", file: "unix-v5-ttys.png", width: WIDTH, height: HEIGHT,
+        readyWhen: "#", readyAfter: "login:", extra: [], settle: 4000 },
     // XXDP+ diagnostics: answer the date prompt with 09-SEP-78, then wait
     // for the "." monitor prompt (console output stability).
     { device: "rk3",    file: "xxdp.png",         width: WIDTH, height: HEIGHT,
@@ -136,6 +141,8 @@ const OS_CFG = {
     rp1:    { consoleType: "vt100",    printer: true,  vt11: false },
     rk1:    { consoleType: "vt100",    printer: true,  vt11: false },
     rk1vt52: { consoleType: "vt52",    printer: true,  vt11: false },
+    "unix-v5-ttys": { consoleType: "vt52", printer: true, vt11: false,
+              userTerminals: 2, userTerminalTypes: ["vt52", "vt100"] },
     rk3:    { consoleType: "teletype", printer: false, vt11: false },
     rafos:  { consoleType: "ie15",     printer: false, vt11: false,
               ie15N2: [true, true, true] },

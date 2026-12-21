@@ -29,6 +29,8 @@ const vm = require("vm");
 const ROOT = path.join(__dirname, "..");
 const { bootHeadless } = require("./headless-machine.js");
 const { StateFormat } = require(path.join(ROOT, "src", "state-format.js"));
+const { MountMap } = require(path.join(ROOT, "src", "mountmap.js"));
+const { ImageFingerprint } = require(path.join(ROOT, "src", "imagefingerprint.js"));
 const StateIO = require("./state-io.js");
 const statesAnnotate = require("./states-annotate.js");
 
@@ -66,7 +68,91 @@ function scenarioFor(osboot, device) {
 
 function profileKey(sc) {
     const h = sc.hardware || {};
-    return [h.console, h.printer, h.vt11].map(String).join("|");
+    const types = Array.isArray(h.userTerminalTypes)
+        ? h.userTerminalTypes.join("/") : "";
+    return [h.console, h.printer, h.vt11,
+        Number(h.userTerminals) || 0, types].map(String).join("|");
+}
+
+// The machine profile in the Config key space (the names restore applies),
+// so a restored browser gets the same device set the headless boot ran with:
+// console type, the extra DL11 user terminals and the LP11 printer. A null
+// printer in a scenario means "no preference" and stays off here, the same
+// default the headless scaffold has.
+function hardwareProfile(sc) {
+    const h = (sc && sc.hardware) || {};
+    const profile = {
+        consoleType: h.console || "teletype",
+        userTerminals: Math.max(0, Math.min(2, Number(h.userTerminals) || 0)),
+        userTerminalTypes: Array.isArray(h.userTerminalTypes)
+            ? h.userTerminalTypes.slice() : ["vt52", "vt52"],
+        printer: h.printer === true,
+        vt11: h.vt11 === true,
+        // Full Config shape for the per-terminal zoom flags. Headless exports
+        // have no DOM to zoom anything, but a profile without the key would
+        // let a stale vt52Zoom[0] flag in the operator's localStorage survive
+        // the restore and maximize the console.
+        vt52Zoom: [false, false, false],
+    };
+    if (typeof h.forceUpperCaseOut === "boolean") {
+        profile.forceUpperCaseOut = h.forceUpperCaseOut;
+    }
+    return profile;
+}
+
+// The console page a restored state opens on (mirrors
+// QuickBoot.consolePageFor): the video terminals share the VT52 console page.
+function consolePage(sc) {
+    const t = (sc && sc.hardware && sc.hardware.console) || "";
+    return (t === "vt52" || t === "ie15" || t === "vt100")
+        ? "vt52-console" : "teletype";
+}
+
+// Drive → image bindings the SCENARIO itself requires: a scenario that boots
+// its own image on a stock drive (unix-v5-ttys on rk0) must bind that drive,
+// otherwise RK11 reads the default rk0.dsk and the guest never loads. A
+// binding that equals the drive's default template is omitted, so the state
+// keeps an empty mountmap for the common case. Paper tapes are selected in
+// the reader, not drive-bound.
+function scenarioMountMap(sc, osboot) {
+    if (!sc || sc.paperTape) return {};
+    const drive = String(sc.bootDev || sc.device || "").toLowerCase();
+    const url = sc.url || osboot.urlFor(sc.device);
+    if (!drive || !url) return {};
+    const isTape = /\.(ptap|tap)$/.test(url);
+    const fallback = drive + (isTape ? ".tap" : ".dsk");
+    return (url !== fallback) ? { [drive]: url } : {};
+}
+
+// SHA-256 of the decompressed boot image plus the published registry version
+// whose digest matches it. This pins the exact bytes the state rests on
+// (docs/STATE-FORMAT.md: imageFingerprints / imageVersions / mounted) so a
+// restore refuses a different image of the same name.
+function imageIdentity(imageRel, urlName) {
+    const compressed = fs.readFileSync(path.join(ROOT, imageRel));
+    const raw = /\.zst$/.test(imageRel)
+        ? StateIO.zstdDecode(compressed)
+        : new Uint8Array(compressed);
+    const sha256 = ImageFingerprint.ofBytes(raw);
+    const fingerprints = {};
+    const versions = {};
+    if (sha256) {
+        fingerprints[urlName] = sha256;
+        try {
+            const doc = JSON.parse(fs.readFileSync(
+                path.join(ROOT, "media", "manifest.json"), "utf8"));
+            const entry = doc && doc["media-versioned"] && doc["media-versioned"][urlName];
+            const table = (entry && entry.versions) || {};
+            for (const key of Object.keys(table)) {
+                const v = table[key];
+                if (v && v.sha256 === sha256) {
+                    versions[urlName] = { version: v.version, sha256: v.sha256 };
+                    break;
+                }
+            }
+        } catch (e) { /* registry unavailable: the fingerprint still identifies the bytes */ }
+    }
+    return { fingerprints, versions, mounted: [urlName], sha256 };
 }
 
 // The front panel the headless machine was left in. The harness loads the real
@@ -273,29 +359,37 @@ function positionalArgs(argv) {
 async function captureState(booted, sc, ann, opts) {
     const CPU = booted.evalIn("CPU");
     const a = ann || {};
+    const identity = (opts && opts.identity) ||
+        { fingerprints: {}, versions: {}, mounted: [] };
     const manifest = {
         schemaVersion: (StateFormat.SCHEMA_VERSION || "1.0.0"),
         yaPDPVersion: YA_PDP_VERSION,
         base: null,                       // rests directly on the disk image
         device: sc.device,
         label: a.label || sc.label || sc.device,
-        profile: {
-            console: (sc.hardware || {}).console,
-            printer: (sc.hardware || {}).printer,
-            vt11: (sc.hardware || {}).vt11,
-        },
         createdAt: new Date().toISOString(),
+        // Config-compatible device set (console, DL11 terminals, LP11), so a
+        // browser restore applies the same machine this boot ran on.
+        profile: hardwareProfile(sc),
+        // The image this state rests on, identified by content and by the
+        // published registry version that carries those exact bytes.
+        imageFingerprints: identity.fingerprints || {},
+        imageVersions: identity.versions || {},
         cpu: StateFormat.captureCPU(CPU),
         devices: booted.machine.bus.snapshotDevices(),
         // The operator's side of the machine (POWER LOCK, rotary switches,
         // toggles) — see src/pdp11-panel.js.
         panel: capturePanel(booted),
-        // The description the wizard shows while restoring (and the Scenario
-        // card lists). Same slot tools/gen-state-manifest.js reads.
-        stepsMessage: a.description || null,
+        // What the machine had mounted and which drive held it.
+        mounted: identity.mounted || [],
         // Always written ({} = no remapped drives), so a reader can tell this
         // state from a legacy one without the field.
         mountmap: (opts && opts.mountmap) || {},
+        // The page a restored browser opens on (the console, printer, ...).
+        page: consolePage(sc),
+        // The description the wizard shows while restoring (and the Scenario
+        // card lists). Same slot tools/gen-state-manifest.js reads.
+        stepsMessage: a.description || null,
     };
     if (a.screenshot) {
         try {
@@ -312,6 +406,24 @@ async function exportState(device, outPath, opts) {
     const osboot = loadScenarios();
     const sc = scenarioFor(osboot, device);
     const { image, urlName } = imageFor(osboot, sc);
+    const hw = hardwareProfile(sc);
+    // The headless harness has no terminal renderer, so its states carry no
+    // vt52 screen snapshots: a CRT console or extra DL11 terminals restored
+    // from such a state would show blank screens. Use the browser exporter
+    // for CRT/terminal guests.
+    if (hw.consoleType !== "teletype" || hw.userTerminals > 0) {
+        err("WARN: headless export does not save vt52 screens; use " +
+            "tools/export-state-browser.js for CRT/terminal guests");
+    }
+    const bindings = scenarioMountMap(sc, osboot);
+    const mountmap = Object.assign({}, bindings, (opts && opts.mountmap) || {});
+    const identity = imageIdentity(image, urlName);
+
+    // Bind the scenario's own drive before the machine starts, exactly as
+    // QuickBoot does: the controllers resolve their url through MountMap at
+    // their first I/O, and the boot command names the DRIVE, not the image.
+    MountMap.clear();
+    Object.keys(bindings).forEach((drive) => MountMap.set(drive, bindings[drive]));
 
     const timeoutMs = (opts && opts.timeoutMs) || 180000;
     log("=== export " + sc.device + " (" + (sc.label || "") + ") ===");
@@ -319,6 +431,9 @@ async function exportState(device, outPath, opts) {
     log("urlName: " + urlName);
     log("profile: " + profileKey(sc));
     log("boot cmd: " + JSON.stringify(sc.boot));
+    log("mountmap: " + JSON.stringify(mountmap));
+    log("image sha256: " + identity.sha256 +
+        (identity.versions[urlName] ? " (published v" + identity.versions[urlName].version + ")" : ""));
 
     const t0 = Date.now();
     const booted = await bootHeadless({
@@ -327,6 +442,11 @@ async function exportState(device, outPath, opts) {
         bootCmd: "",
         waitFor: "@",
         timeoutMs,
+        // Same device set the scenario asks for in the browser: the extra DL11
+        // lines and the LP11 printer must exist or a guest whose /etc/ttys
+        // opens them traps on the missing CSR.
+        userTerminals: hw.userTerminals,
+        printer: hw.printer,
     });
     const bootMs = Date.now() - t0;
     log("bootloader prompt after " + bootMs + "ms");
@@ -339,7 +459,8 @@ async function exportState(device, outPath, opts) {
     const stepsMs = Date.now() - t1;
     log("steps finished in " + stepsMs + "ms");
 
-    const packed = await captureState(booted, sc, annotationFor(sc.device), opts);
+    const capOpts = Object.assign({}, opts, { mountmap, identity });
+    const packed = await captureState(booted, sc, annotationFor(sc.device), capOpts);
     log("container packed: " + packed.length + " bytes");
     const out = outPath || path.join(ROOT, "states", sc.device + "-ready.state.zst");
     fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -401,5 +522,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-    exportState, scenarioFor, profileKey, runSteps, parseMountMap, positionalArgs
+    exportState, scenarioFor, profileKey, hardwareProfile, consolePage,
+    scenarioMountMap, imageIdentity, runSteps, parseMountMap, positionalArgs
 };
