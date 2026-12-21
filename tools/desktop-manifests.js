@@ -52,6 +52,21 @@ const ROOT = path.resolve(__dirname, "..");
 // (see tools/gen-media-manifest.js -> EXCLUDE). A state may still mount it.
 const NON_MANIFEST_PAYLOADS = new Set(["bootcode.ptap"]);
 
+// Same physical-file grammar as tools/gen-media-manifest.js, so a versioned
+// payload ("rk0-v2.dsk.zst") maps to the logical image ("rk0.dsk") that the
+// page mounts and the registry describes.
+const IMAGE_RE = /^(.+)\.(dsk|tap|ptap)(\.zst)?$/;
+const VERSION_RE = /^(.*)-v(\d+)$/;
+
+function logicalImageName(file) {
+    const base = path.basename(String(file).replace(/\\/g, "/"));
+    const match = IMAGE_RE.exec(base);
+    if (!match) return base.replace(/\.zst$/i, "");
+    const versionMatch = VERSION_RE.exec(match[1]);
+    const stem = versionMatch ? versionMatch[1] : match[1];
+    return `${stem}.${match[2]}`;
+}
+
 // Which pre-built states each variant advertises (ids = file name without the
 // ".state.zst" suffix). null = every state whose images the variant ships.
 //
@@ -95,17 +110,35 @@ function shippedNames(conf) {
     for (const value of Object.values(resources)) {
         const dest = String(value).replace(/\\/g, "/");
         if (!dest.startsWith("media/") || dest.endsWith("/")) continue;
-        const name = path.basename(dest).replace(/\.zst$/i, "");
-        if (!name || name === "manifest.json") continue;
-        out.add(name);
+        const base = path.basename(dest);
+        if (!base || base === "manifest.json") continue;
+        out.add(logicalImageName(base));
+    }
+    return out;
+}
+
+// Basenames of the media payload files this variant actually carries
+// ("rk0.dsk.zst", "rk0-v2.dsk.zst"). The staged registry is filtered against
+// this list: a version whose file is not installed must not be advertised.
+function shippedPayloads(conf) {
+    const resources = (conf && conf.bundle && conf.bundle.resources) || {};
+    const out = new Set();
+    for (const value of Object.values(resources)) {
+        const dest = String(value).replace(/\\/g, "/");
+        if (!dest.startsWith("media/") || dest.endsWith("/")) continue;
+        const base = path.basename(dest);
+        if (!base) continue;
+        out.add(base);
     }
     return out;
 }
 
 // Shipped payloads that media/manifest.json does not describe at all. An empty
 // result means the committed manifest is in step with the installer inventory;
-// anything else is a stale `npm run manifest` and the stage must stop.
-function unlistedResources(manifest, shipped) {
+// anything else is a stale `npm run manifest` and the stage must stop. With
+// the optional payload set, every shipped file must also correspond to a
+// registered version entry.
+function unlistedResources(manifest, shipped, payloads) {
     const listed = new Set(Array.isArray(manifest && manifest.media) ? manifest.media : []);
     const registry = (manifest && manifest["media-versioned"]) || {};
     for (const name of Object.keys(registry)) listed.add(name);
@@ -114,22 +147,62 @@ function unlistedResources(manifest, shipped) {
         if (NON_MANIFEST_PAYLOADS.has(name)) continue;
         if (!listed.has(name)) out.push(name);
     }
-    return out.sort();
+    const payloadSet = payloads
+        ? (payloads instanceof Set ? payloads : new Set(payloads))
+        : null;
+    if (payloadSet) {
+        const registered = new Set();
+        for (const name of Object.keys(registry)) {
+            const versions = (registry[name] && registry[name].versions) || {};
+            for (const key of Object.keys(versions)) {
+                const url = versions[key] && versions[key].url;
+                if (url) registered.add(path.basename(String(url).replace(/\\/g, "/")));
+            }
+        }
+        for (const payload of payloadSet) {
+            const base = path.basename(String(payload).replace(/\\/g, "/"));
+            if (base === "manifest.json") continue;
+            if (NON_MANIFEST_PAYLOADS.has(logicalImageName(base))) continue;
+            if (!registered.has(base)) out.push("media/" + base);
+        }
+    }
+    return Array.from(new Set(out)).sort();
 }
 
 // The media manifest as this variant should see it: only the images it ships.
 // Without the filter the wizard offers guests whose image is not installed and
-// the versioned registry names URLs the app cannot fetch. The optional
+// the versioned registry names URLs the app cannot fetch. With the optional
+// payload set, registry versions whose file is not shipped are dropped (the
+// Minimal installer carries rk0.dsk.zst but not rk0-v2.dsk.zst). The optional
 // "media-metadata" map is carried along with the same rule: an entry survives
 // only for an image this variant advertises.
-function filterMediaManifest(manifest, shipped) {
+function filterMediaManifest(manifest, shipped, payloads) {
     const listed = Array.isArray(manifest && manifest.media) ? manifest.media : [];
     const registry = (manifest && manifest["media-versioned"]) || {};
     const metadata = (manifest && manifest["media-metadata"]) || {};
+    const payloadSet = payloads
+        ? (payloads instanceof Set ? payloads : new Set(payloads))
+        : null;
     const media = listed.filter((name) => shipped.has(name));
     const versioned = {};
     for (const name of Object.keys(registry).sort()) {
-        if (shipped.has(name)) versioned[name] = registry[name];
+        if (!shipped.has(name)) continue;
+        const item = registry[name];
+        if (!payloadSet) {
+            versioned[name] = item;
+            continue;
+        }
+        const versions = (item && item.versions) || {};
+        const kept = {};
+        for (const key of Object.keys(versions)) {
+            const entry = versions[key];
+            const url = entry && entry.url;
+            const base = url ? path.basename(String(url).replace(/\\/g, "/")) : "";
+            if (base && payloadSet.has(base)) kept[key] = entry;
+        }
+        if (Object.keys(kept).length) {
+            versioned[name] = Object.assign({}, item, { versions: kept });
+        }
     }
     const result = { media: media, "media-versioned": versioned };
     if (manifest && manifest["media-metadata"]) {
@@ -237,7 +310,9 @@ module.exports = {
     STATE_POLICY: STATE_POLICY,
     STATES_BUDGET_BYTES: STATES_BUDGET_BYTES,
     NON_MANIFEST_PAYLOADS: NON_MANIFEST_PAYLOADS,
+    logicalImageName: logicalImageName,
     shippedNames: shippedNames,
+    shippedPayloads: shippedPayloads,
     unlistedResources: unlistedResources,
     filterMediaManifest: filterMediaManifest,
     readMounted: readMounted,

@@ -94,18 +94,19 @@ function stageManifests(variant, conf) {
     if (!shipped.size) {
         fail(`tauri.conf.${variant}.json declares no bundle.resources — nothing to stage`);
     }
+    const payloads = DesktopManifests.shippedPayloads(conf);
 
     if (!fs.existsSync(MEDIA_MANIFEST)) {
         fail("media/manifest.json is missing — run: npm run manifest");
     }
     const mediaManifest = readJson(MEDIA_MANIFEST);
-    const unlisted = DesktopManifests.unlistedResources(mediaManifest, shipped);
+    const unlisted = DesktopManifests.unlistedResources(mediaManifest, shipped, payloads);
     if (unlisted.length) {
         fail(`bundle.resources of the ${variant} variant names payloads that ` +
             "media/manifest.json does not describe: " + unlisted.join(", ") +
             "\n  run: npm run manifest");
     }
-    const filteredMedia = DesktopManifests.filterMediaManifest(mediaManifest, shipped);
+    const filteredMedia = DesktopManifests.filterMediaManifest(mediaManifest, shipped, payloads);
     // Staged WITH the images it describes: the app reads it from the resource
     // dir (Rust `load_bundled_file`), never over HTTP.
     writeJson(path.join(RESOURCES_DEST, "media", "manifest.json"), filteredMedia);

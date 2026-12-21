@@ -131,8 +131,72 @@
             return BundledFs.readBytes(rel).then(function (bytes) {
                 return JSON.parse(new TextDecoder("utf-8").decode(bytes));
             }).catch(function () { return null; });
+        },
+
+        // Decompressed bytes of ONE bundled image resource, by its resource
+        // file name ("rk0-v2.dsk.zst"). Used by the versioned media registry:
+        // the desktop build has no HTTP path to media/, so a pinned version is
+        // read from the resource directory instead of fetch().
+        readImage: function (name) {
+            if (!isTauri()) {
+                return Promise.reject(new Error(
+                    "Bundled image resources are only available in the desktop build: " + name));
+            }
+            return readImageResource(name);
         }
     };
+
+    // Read one bundled image resource through the Rust command and decompress
+    // it when the resource is zstd-compressed. Shared by loadOne() and
+    // BundledFs.readImage().
+    function readImageResource(resource, zst) {
+        return window.__TAURI__.core
+            .invoke("load_bundled_image", { name: resource })
+            .then(function (bytes) {
+                var u8 = new Uint8Array(bytes);
+                var compressed = (zst === undefined)
+                    ? /\.zst$/i.test(String(resource))
+                    : !!zst;
+                if (!compressed) return u8;
+                if (typeof fzstd === "undefined" || typeof fzstd.decompress !== "function") {
+                    throw new Error("fzstd not available for " + resource);
+                }
+                return fzstd.decompress(u8);
+            });
+    }
+
+    // The highest version of one "media-versioned" entry, or null. Pure —
+    // unit-testable via window.__yapdpBundledPure.
+    function latestVersionEntry(entry) {
+        if (!entry || !entry.versions) return null;
+        var versions = Object.keys(entry.versions).map(function (key) {
+            return entry.versions[key];
+        });
+        versions.sort(function (a, b) {
+            return (b && b.version || 0) - (a && a.version || 0);
+        });
+        return versions[0] || null;
+    }
+
+    // Map the resource table onto the versions the staged manifest names: for
+    // every logical image the newest registered version is what a fresh start
+    // mounts (rk0.dsk -> rk0-v2.dsk.zst). Non-versioned payloads (bootcode) and
+    // manifests without "media-versioned" keep their static entry. Pure.
+    function versionedItems(items, manifest) {
+        var registry = manifest && manifest["media-versioned"];
+        if (!registry) return items;
+        return items.map(function (item) {
+            var latest = latestVersionEntry(registry[item.url]);
+            if (!latest || !latest.url) return item;
+            var resource = String(latest.url).split(/[\\/]/).pop();
+            if (!resource) return item;
+            return {
+                resource: resource,
+                url: item.url,
+                zst: /\.zst$/i.test(resource)
+            };
+        });
+    }
 
     // The entries this build actually ships. `shipped` is the logical-url set
     // from the staged manifest; null means "unknown" (a host without one) and
@@ -147,27 +211,21 @@
 
     // The staged manifest of THIS variant: the build step filters it by
     // bundle.resources, so it is the authoritative "what is installed" list.
+    // Kept for remountBundled(), which prefers the latest registered version.
+    var shippedManifest = null;
     function fetchShipped() {
         return BundledFs.manifest("media/manifest.json").then(function (manifest) {
-            if (!manifest || !Array.isArray(manifest.media)) return null;
+            shippedManifest = (manifest && Array.isArray(manifest.media)) ? manifest : null;
+            if (!shippedManifest) return null;
             var shipped = {};
-            manifest.media.forEach(function (name) { shipped[name] = true; });
+            shippedManifest.media.forEach(function (name) { shipped[name] = true; });
             return shipped;
         });
     }
 
     function loadOne(item) {
-        return window.__TAURI__.core
-            .invoke("load_bundled_image", { name: item.resource })
-            .then(async function (bytes) {
-                var u8 = new Uint8Array(bytes);
-                var raw = u8;
-                if (item.zst) {
-                    if (typeof fzstd === "undefined" || typeof fzstd.decompress !== "function") {
-                        throw new Error("fzstd not available for " + item.resource);
-                    }
-                    raw = fzstd.decompress(u8);
-                }
+        return readImageResource(item.resource, item.zst)
+            .then(async function (raw) {
                 // Hash the payload once, with the platform hasher when there is
                 // one: a bundled RP image is 166 MiB, and hashing it with the
                 // JS loop at startup stalls the desktop build for seconds.
@@ -207,8 +265,16 @@
     // logical url was deleted. Desktop only: the browser re-fetches media/.
     function remountBundled(url) {
         if (!isTauri()) return Promise.resolve(false);
-        var item = bundledEntryFor(url);
-        if (!item) return Promise.resolve(false);
+        var staticItem = bundledEntryFor(url);
+        if (!staticItem) return Promise.resolve(false);
+        // A fresh start mounts the latest registered version, so remounting a
+        // deleted import does the same; the static entry is the fallback when
+        // no staged manifest is available.
+        var item = staticItem;
+        if (shippedManifest) {
+            var resolved = versionedItems([staticItem], shippedManifest)[0];
+            if (resolved && resolved.resource) item = resolved;
+        }
         return loadOne(item).then(function (mounted) { return !!mounted; });
     }
 
@@ -234,7 +300,8 @@
         // to a network fetch that does not exist in the desktop build, and a
         // gap here would let a disk read race the mount.
         var ready = fetchShipped().then(function (shipped) {
-            return Promise.all(shippedItems(BUNDLED, shipped).map(loadOne));
+            var items = versionedItems(shippedItems(BUNDLED, shipped), shippedManifest);
+            return Promise.all(items.map(loadOne));
         }).then(function (results) {
             var ok = (results || []).filter(Boolean).length;
             console.info("yaPDP desktop: mounted " + ok + " bundled image(s)");
@@ -257,7 +324,9 @@
         window.__yapdpBundledPure = {
             BUNDLED: BUNDLED,
             shippedItems: shippedItems,
-            bundledEntryFor: bundledEntryFor
+            bundledEntryFor: bundledEntryFor,
+            latestVersionEntry: latestVersionEntry,
+            versionedItems: versionedItems
         };
         // Storage delete seam: bring a shadowed shipped tape back on desktop.
         window.__yapdpRemountBundled = remountBundled;

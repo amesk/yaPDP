@@ -98,33 +98,79 @@
             ? bytes : null;
     }
 
+    // Desktop build: the packaged app has no HTTP path to media/, so a
+    // registered locator is read from the resource directory by its basename
+    // (e.g. rk0-v2.dsk.zst). Returns null when not running under Tauri.
+    function bundledImageBytes(entry) {
+        if (!global.BundledFs ||
+            typeof global.BundledFs.isTauri !== "function" ||
+            !global.BundledFs.isTauri() ||
+            typeof global.BundledFs.readImage !== "function") {
+            return null;
+        }
+        var resource = String(entry.url || "").split(/[\\/]/).pop();
+        if (!resource) {
+            return Promise.reject(new Error("Registered image has no file locator"));
+        }
+        return Promise.resolve(global.BundledFs.readImage(resource));
+    }
+
     async function load(name, version, expectedSha256) {
         var data = await manifest();
         var entry = entryFor(name, version, data);
-        if (!entry) throw new Error("Image version is not registered: " + name + " v" + version);
+        if (!entry) {
+            throw new Error(version == null
+                ? "No image version is registered for " + name
+                : "Image version is not registered: " + name + " v" + version);
+        }
         if (expectedSha256 && String(entry.sha256).toLowerCase() !== String(expectedSha256).toLowerCase()) {
             throw new Error("Registered SHA-256 changed for " + name + " v" + version);
         }
         var raw = mountedBytes(name, entry.sha256);
         var fromMachine = !!raw;
+        var fromBundle = false;
         if (!raw) {
-            var response = await fetch(entry.url);
-            if (!response.ok) throw new Error("Cannot load " + name + " v" + version + " (" + response.status + ")");
-            var bytes = new Uint8Array(await response.arrayBuffer());
-            if (/\.zst(?:$|\?)/i.test(entry.url)) {
-                if (typeof fzstd === "undefined" || typeof fzstd.decompress !== "function") {
-                    throw new Error("Zstandard decoder is unavailable for " + name);
-                }
-                raw = fzstd.decompress(bytes);
+            var bundled = bundledImageBytes(entry);
+            if (bundled) {
+                raw = await bundled;
+                fromBundle = true;
             } else {
-                raw = bytes;
+                var fetchBytes = (typeof window !== "undefined" &&
+                    window.__yapdpMediaProgress &&
+                    typeof window.__yapdpMediaProgress.fetchBytes === "function")
+                    ? window.__yapdpMediaProgress.fetchBytes
+                    : null;
+                var bytes;
+                var response;
+                if (fetchBytes) {
+                    var got = await fetchBytes(entry.url);
+                    response = got.response;
+                    bytes = got.bytes;
+                    if (!response.ok) {
+                        throw new Error("Cannot load " + name + " v" + version + " (" + response.status + ")");
+                    }
+                } else {
+                    response = await fetch(entry.url);
+                    if (!response.ok) {
+                        throw new Error("Cannot load " + name + " v" + version + " (" + response.status + ")");
+                    }
+                    bytes = new Uint8Array(await response.arrayBuffer());
+                }
+                if (/\.zst(?:$|\?)/i.test(entry.url)) {
+                    if (typeof fzstd === "undefined" || typeof fzstd.decompress !== "function") {
+                        throw new Error("Zstandard decoder is unavailable for " + name);
+                    }
+                    raw = fzstd.decompress(bytes);
+                } else {
+                    raw = bytes;
+                }
             }
         }
         // Bytes that came from the machine were already checked by
-        // mountedBytes(); only a fresh download still has to be verified, so
-        // the same payload is never hashed twice for one restore. The digest
-        // goes through the platform hasher when the host has one: a JS SHA-256
-        // over a 166 MiB RP image blocks the page for seconds.
+        // mountedBytes(); a fresh download or bundled resource still has to be
+        // verified, so the same payload is never hashed twice for one restore.
+        // The digest goes through the platform hasher when the host has one: a
+        // JS SHA-256 over a 166 MiB RP image blocks the page for seconds.
         var digest = fromMachine ? knownFingerprint(name) : null;
         if (!fromMachine) {
             digest = (typeof ImageFingerprint !== "undefined" &&
@@ -143,7 +189,9 @@
         // Re-mounting bytes that are already there would overwrite their source
         // label ("bundled") with "published" and lie about where they came from.
         // The verified digest is handed over so the mount does not hash it again.
-        if (!fromMachine) DataLoader.mount(name, raw, "published", digest);
+        if (!fromMachine) {
+            DataLoader.mount(name, raw, fromBundle ? "bundled" : "published", digest);
+        }
         return raw;
     }
 

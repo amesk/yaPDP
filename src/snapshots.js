@@ -647,34 +647,95 @@ var SnapshotStore = (() => {
     // Load image bytes from a snapshot's mounted list into DataLoader, but do
     // not change drive providers yet. Restore uses this preflight to learn each
     // image's SHA-256 before it decides whether CPU/RAM may safely be changed.
-    function loadStateImages(mounted, imageVersions) {
+    function loadStateImages(mounted, imageVersions, imageFingerprints) {
         if (!mounted || !Array.isArray(mounted) || !mounted.length) {
             return Promise.resolve();
         }
         var urls = mounted.filter(function (u) { return u && typeof u === "string"; });
+
+        function loadPinned(url, versionInfo) {
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpLoadImage === "function") {
+                return Promise.resolve(window.__yapdpLoadImage(url, versionInfo));
+            }
+            if (typeof VersionedMedia !== "undefined" &&
+                typeof VersionedMedia.load === "function") {
+                return Promise.resolve(
+                    VersionedMedia.load(url, versionInfo.version, versionInfo.sha256));
+            }
+            return Promise.reject(new Error("Versioned image loader unavailable: " + url));
+        }
+
+        function loadUnpinned(url) {
+            if (typeof DataLoader !== "undefined" &&
+                typeof DataLoader.has === "function" && !DataLoader.has(url) &&
+                typeof window !== "undefined" &&
+                typeof window.__yapdpLoadImage === "function") {
+                return Promise.resolve(window.__yapdpLoadImage(url));
+            }
+            return Promise.resolve();
+        }
+
+        // A legacy state (no per-image version and no usable fingerprint) was
+        // taken on the unversioned v1 payload: pin that exact registered
+        // version instead of whatever "latest" means today. An unavailable
+        // registry resolves null and keeps the old unpinned fallback.
+        function legacyV1(url) {
+            if (typeof VersionedMedia === "undefined" ||
+                typeof VersionedMedia.resolve !== "function") {
+                return Promise.resolve(null);
+            }
+            return Promise.resolve(VersionedMedia.resolve(url, 1)).catch(function () {
+                return null;
+            }).then(function (entry) {
+                return (entry && entry.version != null)
+                    ? { version: entry.version, sha256: entry.sha256 }
+                    : null;
+            });
+        }
+
+        function versionInfoFor(url) {
+            var explicit = imageVersions && imageVersions[url];
+            if (explicit && explicit.version != null) {
+                return Promise.resolve({ info: explicit, legacy: false });
+            }
+            var fp = imageFingerprints && imageFingerprints[url];
+            if (fp != null && /^[0-9a-f]{64}$/i.test(String(fp))) {
+                if (typeof VersionedMedia === "undefined" ||
+                    typeof VersionedMedia.identify !== "function") {
+                    return Promise.resolve(null);
+                }
+                return Promise.resolve(VersionedMedia.identify(url, fp)).catch(function () {
+                    return null;
+                }).then(function (identity) {
+                    if (identity && identity.version != null) {
+                        return { info: identity, legacy: false };
+                    }
+                    // The bytes are known but not registered (a user image):
+                    // keep the old unpinned behaviour.
+                    return null;
+                });
+            }
+            return legacyV1(url).then(function (info) {
+                return info ? { info: info, legacy: true } : null;
+            });
+        }
+
         var promises = [];
         for (var i = 0; i < urls.length; i++) {
             (function (url) {
-                var versionInfo = imageVersions && imageVersions[url];
-                if (versionInfo && versionInfo.version != null) {
-                    if (typeof window !== "undefined" &&
-                        typeof window.__yapdpLoadImage === "function") {
-                        promises.push(Promise.resolve(window.__yapdpLoadImage(url, versionInfo)));
-                    } else if (typeof VersionedMedia !== "undefined" &&
-                        typeof VersionedMedia.load === "function") {
-                        promises.push(Promise.resolve(
-                            VersionedMedia.load(url, versionInfo.version, versionInfo.sha256)));
-                    } else {
-                        promises.push(Promise.reject(new Error("Versioned image loader unavailable: " + url)));
+                promises.push(versionInfoFor(url).then(function (pinned) {
+                    if (!pinned) return loadUnpinned(url);
+                    // Legacy v1 pinning only fetches missing bytes; an already
+                    // mounted payload is what the old unpinned restore used
+                    // (mountStateDisks() calls us again with no version data).
+                    if (pinned.legacy &&
+                        typeof DataLoader !== "undefined" &&
+                        typeof DataLoader.has === "function" && DataLoader.has(url)) {
+                        return undefined;
                     }
-                    return;
-                }
-                if (typeof DataLoader !== "undefined" &&
-                    typeof DataLoader.has === "function" && !DataLoader.has(url) &&
-                    typeof window !== "undefined" &&
-                    typeof window.__yapdpLoadImage === "function") {
-                    promises.push(Promise.resolve(window.__yapdpLoadImage(url)));
-                }
+                    return loadPinned(url, pinned.info);
+                }));
             })(urls[i]);
         }
         return Promise.all(promises);
@@ -780,7 +841,7 @@ var SnapshotStore = (() => {
             // fetching the published image would replace the very bytes the
             // state was taken on.
             adoptLocalImages(snap);
-            return loadStateImages(snap.mounted, snap.imageVersions);
+            return loadStateImages(snap.mounted, snap.imageVersions, snap.imageFingerprints);
         }).then(function () {
             // Refuse before touching CPU/RAM: a snapshot whose disks changed
             // under it cannot be restored consistently, and a half-applied

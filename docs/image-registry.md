@@ -94,7 +94,16 @@ Published image bytes may be moved, mirrored, archived, or migrated to another s
 
 The requirement is long-term content availability, not permanent storage in a particular directory or in the Git repository itself. Any migration must preserve the published image's SHA-256 identity and the ability of dependent saved states and artifacts to retrieve it.
 
-## 8. Compatibility
+## 8. Consumer contract
+
+Consumers distinguish a **fresh start** from a **saved-state restore**:
+
+- **Fresh start.** When the machine boots a logical image and no saved state pins its identity, the consumer loads the highest registered version of that logical image (`VersionedMedia.resolve(name)` / `entryFor(name, null)`), e.g. a logical image with a published v2 resolves to `media/<logical-name>-v2.dsk.zst`. A failure to load a registered version (missing locator, SHA-256 mismatch) is an error and must never silently fall back to version 1.
+- **Saved-state restore.** A state refers to an exact image content identity. The consumer pins the image by `imageVersions[url]` (exact version and digest) when present; otherwise it translates a valid 64-hex `imageFingerprints[url]` through `VersionedMedia.identify(url, fingerprint)` and pins the version that digest matches. A state whose bytes belong to an unregistered user image keeps the unpinned behaviour and reuses the mounted bytes.
+- **Legacy states.** A state with neither `imageVersions` nor a usable `imageFingerprints` entry predates versioning and was captured on the unversioned payload, which is version 1. If the registry is available, the consumer pins version 1 instead of the newest version; if the registry is unavailable it keeps the old unpinned load.
+- **Desktop distribution.** The packaged desktop app ships image payloads as bundled resources (including non-v1 files such as `media/<logical-name>-v2.dsk.zst`) and filters its staged `media/manifest.json` to the versions whose files the chosen variant actually carries. Because there is no HTTP path to `media/` inside the app, a registered locator is read through `BundledFs.readImage(basename(url))`; the bundle mounts the newest registered version on startup under the logical name.
+
+## 9. Compatibility
 
 The original unversioned filename for version 1 is retained so existing links and older saved states can continue to work. The existing top-level `media` list remains present while consumers transition to the version-aware registry.
 
