@@ -1558,6 +1558,16 @@ var QuickBoot = (function () {
             }
         }
 
+        // A CRT console starts unzoomed: a stale vt52Zoom[0] flag persisted in
+        // localStorage would otherwise maximize the console right after the
+        // wizard boots. Only CRT consoles are reset; the teletype has no zoom.
+        var scenarioConsole = profile.console || (cfg && cfg.consoleType);
+        if (consolePageFor({ consoleType: scenarioConsole }) === "vt52-console" &&
+                typeof Config !== "undefined" &&
+                typeof Config.set === "function") {
+            Config.set({ vt52Zoom: [false, false, false] });
+        }
+
         // Apply the machine profile if the current config differs. Device
         // registration happens at load time, so a layout change reloads the
         // page (same as the CONFIG Apply button); the boot resumes afterwards.
