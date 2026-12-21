@@ -7,6 +7,12 @@
       "category": "UNIX",
       "description": "Unix V5"
     },
+    "unix-v5-ttys.dsk": {
+      "format": "RK05",
+      "bootable": true,
+      "category": "UNIX",
+      "description": "Unix V5 (2 DL11 + LP11)"
+    },
     "rk1.dsk": {
       "format": "RK05",
       "bootable": true,

@@ -25,7 +25,8 @@
     "rp4.dsk",
     "tm0.tap",
     "tm1.tap",
-    "tm2.tap"
+    "tm2.tap",
+    "unix-v5-ttys.dsk"
   ],
   "media-versioned": {
     "DEC-11-AJPB-PB.ptap": {
@@ -261,6 +262,15 @@
           "url": "media/tm2.tap.zst"
         }
       }
+    },
+    "unix-v5-ttys.dsk": {
+      "versions": {
+        "1": {
+          "version": 1,
+          "sha256": "b8fd95e83caee2f48e7a5f6670c6f258bb8ad9189d913e1e2a534ea2ea3ee37e",
+          "url": "media/unix-v5-ttys.dsk.zst"
+        }
+      }
     }
   },
   "media-metadata": {
@@ -269,6 +279,12 @@
       "bootable": true,
       "category": "UNIX",
       "description": "Unix V5"
+    },
+    "unix-v5-ttys.dsk": {
+      "format": "RK05",
+      "bootable": true,
+      "category": "UNIX",
+      "description": "Unix V5 (2 DL11 + LP11)"
     },
     "rk1.dsk": {
       "format": "RK05",

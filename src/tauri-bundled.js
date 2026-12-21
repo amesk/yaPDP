@@ -45,6 +45,7 @@
     var BUNDLED = [
         // RK05 disk images (Unix V5, RT-11, RSTS, XXDP) — core boot images
         { resource: "rk0.dsk.zst", url: "rk0.dsk", zst: true },
+        { resource: "unix-v5-ttys.dsk.zst", url: "unix-v5-ttys.dsk", zst: true },
         { resource: "rk1.dsk.zst", url: "rk1.dsk", zst: true },
         { resource: "rk2.dsk.zst", url: "rk2.dsk", zst: true },
         { resource: "rk3.dsk.zst", url: "rk3.dsk", zst: true },

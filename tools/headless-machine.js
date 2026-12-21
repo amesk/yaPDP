@@ -37,6 +37,7 @@ const { Machine } = require("../src/core/machine.js");
 const { NodeIO } = require("../src/core/io.js");
 const { createDeadlineQueue } = require("../src/core/deadline-queue.js");
 const { ConsoleDL11 } = require("../src/devices/dl11.js");
+const { Lp11 } = require("../src/devices/lp11.js");
 const { Rk11 } = require("../src/devices/rk11.js");
 const { Rl11 } = require("../src/devices/rl11.js");
 const { Rp11 } = require("../src/devices/rp11.js");
@@ -152,6 +153,8 @@ function mapUnibus(CPU, ba) {
  *   image     path to the (optionally .zst) image, default media/rk1.dsk.zst
  *   urlName   logical disk url, default rk0.dsk (RK11 drive 0)
  *   bootCmd   command typed at the bootloader prompt, default "BOOT RK0\r"
+ *   userTerminals  0-2 extra DL11 user terminals (tty1/tty2) to install
+ *   printer   true installs the LP11 line printer (CSR 0o17777510)
  *   waitFor   prompt marker regexp, default "."
  *   preset    true = a device-specific PROM (bootDevice 'last') boots its
  *             medium on its own: no '@' prompt and no typed command, so the
@@ -288,6 +291,40 @@ async function bootHeadless(opts = {}) {
   consoleDev.installOutputHook((ch) => {
     if (typeof prevHook === "function") prevHook(ch);
   });
+
+  // --- Extra DL11 user terminals (Config.userTerminals, 0-2) ---------------
+  // Same addresses/vectors as the browser machine: tty1 at 0o176500 (vector
+  // 0o310), tty2 at 0o176510 (vector 0o320). Guests whose /etc/ttys opens
+  // getty on those lines (ULTRIX-11, Unix V5 with 2dl) trap on a missing CSR.
+  // Each terminal gets its own output collector so a test can read it.
+  const ttys = {};
+  const userTerminals = Math.max(0, Math.min(2, Number(opts.userTerminals) || 0));
+  for (let unit = 1; unit <= userTerminals; unit++) {
+    let ttyOut = "";
+    const tty = new ConsoleDL11(machine, "tty" + unit, {
+      unit: unit,
+      vector: (unit === 1) ? 0o310 : 0o320,
+      baud: opts.baud,
+      regions: [{ address: (unit === 1) ? 0o17776500 : 0o17776510, count: 4 }],
+      onOutput: (ch) => {
+        ttyOut += String.fromCharCode(ch & 0x7f);
+      },
+    });
+    machine.addDevice(tty);
+    tty.install();
+    ttys[unit] = { device: tty, getOut: () => ttyOut };
+  }
+
+  // --- LP11 line printer (Config.printer) ----------------------------------
+  // Some guests (Unix V5 with lp, RT-11) probe the printer CSR; installing the
+  // device only when asked mirrors Config.printer in the browser machine.
+  if (opts.printer) {
+    const lp11 = new Lp11(machine, "lp11", {
+      regions: [{ address: 0o17777510, count: 2 }],
+    });
+    machine.addDevice(lp11);
+    lp11.install();
+  }
 
   // --- RK11 with a FILE provider (the "get the bytes" layer in Node) ---
   const rk = new Rk11(machine, "rk0", {
@@ -588,9 +625,11 @@ async function bootHeadless(opts = {}) {
   readyMs = Date.now() - t0;
 
   return {
-    out, stats: { bootPromptMs, readyMs }, getOut: () => out,
-    evalIn: (code) => vm.runInContext(code, sb),
-    machine,
+      out, stats: { bootPromptMs, readyMs }, getOut: () => out,
+      // Output of an extra DL11 user terminal (unit 1/2), when installed.
+      getTtyOut: (unit) => (ttys[unit] ? ttys[unit].getOut() : ""),
+      evalIn: (code) => vm.runInContext(code, sb),
+      machine,
     // The CPU VM context — tests that preset Boot ROM globals after a boot
     // (a manual BOOT replayed by 'last') assign them here.
     sandbox: sb,

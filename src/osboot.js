@@ -99,6 +99,20 @@ var OSBoot = (function () {
             autoLogin: true,
             hardware: { console: "teletype", printer: null, vt11: false,
                 forceUpperCaseOut: true } },
+        // Unix V5 with the 2dl kernel (two extra DL11 lines and the LP11 line
+        // printer; this image installs that kernel as /unix). The image's
+        // /etc/ttys enables getty on tty9/ttya, so the two user terminal cards
+        // must be present or the kernel traps on the missing CSR. The image
+        // mounts on rk0 like the stock rk0.dsk. The console runs on a VT52
+        // (CRT: both cases, so forceUpperCaseOut is not applied); the two
+        // extra lines are driven by a VT52 and a VT100 terminal.
+        { device: "unix-v5-ttys", label: "Unix V5 (2 DL11 + LP11)",
+            boot: "boot rk0", bootDev: "rk0", url: "unix-v5-ttys.dsk",
+            steps: [{ send: "unix" }, { send: "root", waitFor: "login:" }],
+            autoLogin: true,
+            hardware: { console: "vt52", printer: true, vt11: false,
+                userTerminals: 2, userTerminalTypes: ["vt52", "vt100"],
+                forceUpperCaseOut: null } },
         // RT-11 — teletype console and an LP11 line printer.
         // RT-11 v4.0 — an ANSI console. RT-11 V4.00 shipped in 1980, two years
         // after the VT100, and the pair was the standard office combination by

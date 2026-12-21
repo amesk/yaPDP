@@ -65,6 +65,31 @@ function testShippedNames() {
     assert.ok(!Array.from(minimal).some((n) => /\.zst$/i.test(n)),
         "shippedNames must strip the .zst suffix (got " +
         Array.from(minimal).join(", ") + ")");
+    // The public Unix V5 (2 DL11 + LP11) image ships as its own logical name.
+    for (const variant of ["minimal", "full"]) {
+        const names = DM.shippedNames(readJson(CONFIGS[variant]));
+        assert.ok(names.has("rk0.dsk"),
+            "rk0.dsk must stay a logical image (" + variant + ")");
+        assert.ok(names.has("unix-v5-ttys.dsk"),
+            "unix-v5-ttys.dsk must be a logical image (" + variant + ")");
+    }
+    // A versioned payload maps to its logical name: rk0-v2.dsk.zst is version
+    // 2 of rk0.dsk, never a separate "rk0-v2.dsk" image. Synthetic fixture:
+    // the shipped inventory no longer carries a v2 payload.
+    {
+        const conf = {
+            bundle: {
+                resources: {
+                    "../media/rk0-v2.dsk.zst": "media/rk0-v2.dsk.zst"
+                }
+            }
+        };
+        const names = DM.shippedNames(conf);
+        assert.ok(names.has("rk0.dsk"),
+            "rk0.dsk must survive the versioned mapping");
+        assert.ok(!names.has("rk0-v2.dsk"),
+            "a versioned payload must not become a logical image name");
+    }
     for (const name of ["rl0.dsk", "rp1.dsk", "ra0.dsk", "tm0.tap"]) {
         assert.ok(!minimal.has(name), "minimal must NOT ship " + name);
         assert.ok(full.has(name), "full must ship " + name);
@@ -86,6 +111,65 @@ function testShippedNames() {
 }
 
 defineTest("shippedNames: bundle.resources -> logical image names", testShippedNames);
+
+// --- Versioned payloads are validated/staged per variant -----------------
+
+defineTest("shippedPayloads + filtered registry: only installed versions", function () {
+    const manifest = readJson(MEDIA_MANIFEST);
+    const conf = readJson(CONFIGS.minimal);
+    const payloads = DM.shippedPayloads(conf);
+    assert.ok(payloads.has("rk0.dsk.zst") && payloads.has("unix-v5-ttys.dsk.zst"),
+        "minimal must ship both Unix V5 payload files");
+    assert.ok(!payloads.has("manifest.json") && !payloads.has("states"),
+        "manifests and directory mappings are not image payloads");
+
+    const shipped = DM.shippedNames(conf);
+    const filtered = DM.filterMediaManifest(manifest, shipped, payloads);
+    assert.strictEqual(
+        filtered["media-versioned"]["unix-v5-ttys.dsk"].versions["1"].url,
+        "media/unix-v5-ttys.dsk.zst",
+        "a shipped version payload stays in the filtered registry");
+
+    // Version filtering mechanics on a synthetic two-version registry (the
+    // shipped inventory no longer carries a real v2 payload).
+    const synthetic = {
+        media: ["rk0.dsk"],
+        "media-versioned": {
+            "rk0.dsk": {
+                versions: {
+                    "1": { version: 1, sha256: "a".repeat(64), url: "media/rk0.dsk.zst" },
+                    "2": { version: 2, sha256: "b".repeat(64), url: "media/rk0-v2.dsk.zst" }
+                }
+            }
+        }
+    };
+    const syntheticShipped = new Set(["rk0.dsk"]);
+    const bothPayloads = new Set(["rk0.dsk.zst", "rk0-v2.dsk.zst"]);
+    assert.strictEqual(
+        DM.filterMediaManifest(synthetic, syntheticShipped, bothPayloads)
+            ["media-versioned"]["rk0.dsk"].versions["2"].url,
+        "media/rk0-v2.dsk.zst",
+        "a shipped version payload stays in the filtered registry");
+    const trimmed = DM.filterMediaManifest(synthetic, syntheticShipped,
+        new Set(["rk0.dsk.zst"]));
+    assert.deepStrictEqual(
+        Object.keys(trimmed["media-versioned"]["rk0.dsk"].versions), ["1"],
+        "a version whose file is not shipped must not be advertised");
+
+    const bogus = new Set(Array.from(payloads).concat(["rk0-v3.dsk.zst"]));
+    const unlisted = DM.unlistedResources(manifest, shipped, bogus);
+    assert.ok(unlisted.indexOf("media/rk0-v3.dsk.zst") !== -1,
+        "a shipped payload without a registered version must be reported");
+
+    // Both real variants describe every payload they ship.
+    for (const variant of ["minimal", "full"]) {
+        const vconf = readJson(CONFIGS[variant]);
+        assert.deepStrictEqual(
+            DM.unlistedResources(manifest, DM.shippedNames(vconf), DM.shippedPayloads(vconf)),
+            [],
+            variant + " ships a payload media/manifest.json does not register");
+    }
+});
 
 // --- media/manifest.json is in step with the installers -------------------
 
@@ -327,6 +411,69 @@ defineTest("VersionedMedia.load: mounted bytes with the right digest, no fetch",
             "a wrong digest must not be accepted from local storage");
     });
 
+// --- VersionedMedia reads a pinned payload from the desktop bundle --------
+
+defineTest("VersionedMedia.load: desktop bundle read replaces fetch", async function () {
+    const ImageFingerprint = require(path.join(ROOT, "src", "imagefingerprint.js")).ImageFingerprint;
+    const bytes = new Uint8Array([0x52, 0x4b, 0x30, 0x32, 0x01]);
+    const sha256 = ImageFingerprint.ofBytes(bytes);
+    const manifest = {
+        media: ["rk0.dsk"],
+        "media-versioned": {
+            "rk0.dsk": {
+                versions: {
+                    "1": { version: 1, sha256, url: "media/rk0.dsk.zst" },
+                    "2": { version: 2, sha256, url: "media/rk0-v2.dsk.zst" }
+                }
+            }
+        }
+    };
+    const read = [];
+    const mounts = [];
+    const fetched = [];
+
+    globalThis.fetch = function (url) {
+        fetched.push(String(url));
+        if (String(url) === "media/manifest.json") {
+            return Promise.resolve({ ok: true, json: function () { return Promise.resolve(manifest); } });
+        }
+        return Promise.reject(new Error("the desktop build has no HTTP path to " + url));
+    };
+    globalThis.ImageFingerprint = ImageFingerprint;
+    globalThis.DataLoader = {
+        has: function () { return false; },
+        get: function () { return undefined; },
+        mount: function (name, data, source, fp) {
+            mounts.push({ name: name, source: source, fp: fp });
+        }
+    };
+    globalThis.BundledFs = {
+        isTauri: function () { return true; },
+        readImage: function (name) { read.push(name); return Promise.resolve(bytes); }
+    };
+
+    try {
+        delete require.cache[require.resolve(path.join(ROOT, "src", "media-registry.js"))];
+        const VersionedMedia = require(path.join(ROOT, "src", "media-registry.js")).VersionedMedia;
+
+        const latest = await VersionedMedia.resolve("rk0.dsk");
+        assert.strictEqual(latest.version, 2,
+            "resolve without a version answers the newest registered version");
+        const loaded = await VersionedMedia.load("rk0.dsk", latest.version, latest.sha256);
+        assert.strictEqual(loaded, bytes, "the bundled bytes are returned as they are");
+        assert.deepStrictEqual(read, ["rk0-v2.dsk.zst"],
+            "the resource is read by the registered locator basename");
+        assert.deepStrictEqual(fetched, ["media/manifest.json"],
+            "a bundled image is never fetched over HTTP");
+        assert.strictEqual(mounts.length, 1, "the verified payload is mounted once");
+        assert.strictEqual(mounts[0].source, "bundled",
+            "the resource keeps its bundled source label");
+        assert.strictEqual(mounts[0].fp, sha256, "the verified digest is handed to the mount");
+    } finally {
+        delete globalThis.BundledFs;
+    }
+});
+
 // --- The bundle mounts only what the variant ships -----------------------
 
 defineTest("tauri-bundled: the BUNDLED table is filtered by the staged manifest",
@@ -340,6 +487,46 @@ defineTest("tauri-bundled: the BUNDLED table is filtered by the staged manifest"
         const pure = globalThis.window.__yapdpBundledPure;
         assert.ok(pure && Array.isArray(pure.BUNDLED) && pure.BUNDLED.length,
             "src/tauri-bundled.js must expose its BUNDLED table for the contract test");
+
+        // Fresh desktop start mounts the newest registered version of each
+        // logical image; non-versioned payloads keep the static entry.
+        const mediaManifest = readJson(MEDIA_MANIFEST);
+        assert.strictEqual(pure.latestVersionEntry(
+            mediaManifest["media-versioned"]["rk0.dsk"]).version, 1,
+            "rk0.dsk has only the original publication");
+        assert.strictEqual(pure.latestVersionEntry(
+            mediaManifest["media-versioned"]["unix-v5-ttys.dsk"]).version, 1,
+            "unix-v5-ttys.dsk is logical version 1");
+        const versioned = pure.versionedItems(pure.BUNDLED, mediaManifest);
+        const unixItem = versioned.filter(function (item) {
+            return item.url === "unix-v5-ttys.dsk";
+        })[0];
+        assert.ok(unixItem && unixItem.resource === "unix-v5-ttys.dsk.zst" &&
+            unixItem.zst === true,
+            "the bundle maps unix-v5-ttys.dsk onto its payload");
+        // Version selection mechanics on a synthetic registry.
+        const versionFixture = {
+            "media-versioned": {
+                "rk0.dsk": {
+                    versions: {
+                        "1": { version: 1, sha256: "a".repeat(64), url: "media/rk0.dsk.zst" },
+                        "2": { version: 2, sha256: "b".repeat(64), url: "media/rk0-v2.dsk.zst" }
+                    }
+                }
+            }
+        };
+        assert.strictEqual(pure.latestVersionEntry(
+            versionFixture["media-versioned"]["rk0.dsk"]).version, 2,
+            "latestVersionEntry picks the highest version");
+        const fixtureItems = pure.versionedItems(
+            [{ resource: "rk0.dsk.zst", url: "rk0.dsk", zst: true }], versionFixture);
+        assert.strictEqual(fixtureItems[0].resource, "rk0-v2.dsk.zst",
+            "versionedItems maps a logical image onto its newest payload");
+        const bootItem = versioned.filter(function (item) { return item.url === "bootcode.ptap"; })[0];
+        assert.ok(bootItem && bootItem.resource === "bootcode.ptap" && bootItem.zst === false,
+            "a non-versioned payload keeps its static resource");
+        assert.strictEqual(pure.versionedItems(pure.BUNDLED, null).length, pure.BUNDLED.length,
+            "a manifest without media-versioned falls back to the static table");
 
         // No staged manifest (an older build): every entry is attempted, as before.
         assert.strictEqual(pure.shippedItems(pure.BUNDLED, null).length,

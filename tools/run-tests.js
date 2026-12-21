@@ -35,6 +35,7 @@ const ORDER = [
     "deadline-queue.test.js",
     "core.test.js",
     "headless-machine.test.js",
+    "unix-v5-ttys-boot.test.js",
     "config.test.js",
     "snapshotstore.test.js",
     "image-fingerprint.test.js",
