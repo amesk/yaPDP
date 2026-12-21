@@ -17,7 +17,7 @@
  * This suite pins the behaviour an operator expects:
  *
  *   1. Unmount does not destroy the medium: the next boot of a bundled image
- *      streams it again (fetch media/<url>.zst, mounted as "network").
+ *      streams it again (through the image registry, mounted as "published").
  *   2. Both boot variants recover: the 'last medium' preset and a manual
  *      "BOOT RK1" at the interactive '@' prompt.
  *   3. Unmount releases the drive: the medium leaves the machine and the drive
@@ -45,6 +45,15 @@ const CFG = Object.assign({}, h.CFG, { confirmReboot: true });
 // would be masked by a successful re-stream from the server.
 const LOCAL_IMAGE = "myrt.dsk";
 const LOCAL_DRIVE = "rk4";
+
+// A shipped image now arrives through the version registry ("published");
+// the legacy fetch path keeps "network". Either label means the bytes came
+// from the server, not from a local import.
+const SERVER_SOURCES = ["published", "network"];
+function fromServer(state, url) {
+    return SERVER_SOURCES.some((source) =>
+        state.sources.indexOf(url + ":" + source) !== -1);
+}
 
 const sleep = h.sleep;
 
@@ -310,7 +319,7 @@ async function main() {
         st = await machineState(page);
         h.check("the re-streamed image is mounted again",
             st.mounted.indexOf("rk1.dsk") !== -1 &&
-            st.sources.indexOf("rk1.dsk:network") !== -1,
+            fromServer(st, "rk1.dsk"),
             JSON.stringify(st));
         h.check("the CPU runs instead of halting at address 2",
             st.pc !== "2" && st.runState !== 3, JSON.stringify(st));
@@ -365,13 +374,14 @@ async function main() {
         await waitForOutput(page, mark, "@", 30000);
         await h.typeOnKeyboard(page, "BOOT " + LOCAL_DRIVE.toUpperCase());
         // Unmount released the drive, so rk4 falls back to its bundled
-        // convention image. Booting RK4 streams media/rk4.dsk.zst again: the
-        // local image left the drive instead of being silently substituted.
+        // convention image. Booting RK4 mounts the registered rk4.dsk again:
+        // the local image left the drive instead of being silently substituted.
         h.check("after Unmount the drive falls back to its bundled image",
             await h.waitFor(async () => {
                 const s = await machineState(page);
                 return s.mounted.indexOf("rk4.dsk") !== -1 &&
-                    s.sources.indexOf("rk4.dsk:network") !== -1;
+                    fromServer(s, "rk4.dsk") &&
+                    s.mounted.indexOf(LOCAL_IMAGE) === -1;
             }, 30000),
             "state: " + JSON.stringify(await machineState(page)));
 
