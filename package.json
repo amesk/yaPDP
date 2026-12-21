@@ -45,6 +45,7 @@
     "media:repack": "node tools/media-zst.js repack",
     "state:strip": "node tools/state-strip-embedded.js",
     "media:rt11-util": "node tools/rt11-util.js",
+    "media:v5fs-util": "node tools/v5fs-util.js",
     "e2e:quickboot-manifest": "wireit",
     "e2e:quickboot-deeplink": "wireit",
     "e2e:quickboot-scenario": "wireit",
