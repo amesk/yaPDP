@@ -253,6 +253,8 @@ function launchSandbox(device, options) {
     // A fast teletype keeps the expected delay small and readable.
     teletypeSpeed: "fast",
   };
+  if (opts.cfg) Object.assign(cfg, opts.cfg);
+  const configSets = [];
   const sent = [];
   const boots = [];
   const timers = [];
@@ -292,7 +294,10 @@ function launchSandbox(device, options) {
     clearTimeout: function () {},
     Date: Date,
     // The machine already matches the scenario, so launch() never reloads.
-    Config: { get: function () { return cfg; }, set: function () {} },
+    Config: {
+      get: function () { return cfg; },
+      set: function (patch) { configSets.push(patch); }
+    },
     LastBoot: { remember: function () {} },
     boot: function (opts) { boots.push(opts || {}); },
     switchPage: function () {}
@@ -311,6 +316,7 @@ function launchSandbox(device, options) {
     providers: providers,
     forgotten: forgotten,
     storage: storage,
+    configSets: configSets,
     refreshes: function () { return refreshes; },
     // Run the first `count` captured step timers (the drains a live page
     // would do); prompt polls are left where they are.
@@ -522,6 +528,31 @@ function testScenarioMediumBinding() {
   console.log("quickboot-medium-binding: OK (the scenario's image wins)");
 }
 
+// A CRT console must start unzoomed: a stale vt52Zoom[0] flag from an earlier
+// session must not maximize the console after the wizard boot. A teletype
+// scenario has no zoom and must leave the flag untouched.
+function testCrtZoomReset() {
+  const crt = launchSandbox("unix-v5-ttys", {
+    cfg: { vt52Zoom: [true, false, true] }
+  });
+  crt.quickboot.launch("unix-v5-ttys", true);
+  const zoomSets = crt.configSets.filter((p) => p && p.vt52Zoom);
+  assert.strictEqual(zoomSets.length, 1,
+    "launch() must reset vt52Zoom once for a CRT console");
+  assertList(zoomSets[0].vt52Zoom, [false, false, false],
+    "a CRT scenario must start with every zoom flag cleared");
+
+  const tty = launchSandbox("rk0", {
+    cfg: { vt52Zoom: [true, false, false] }
+  });
+  tty.quickboot.launch("rk0", true);
+  const ttyZoomSets = tty.configSets.filter((p) => p && p.vt52Zoom);
+  assertList(ttyZoomSets, [],
+    "a teletype scenario must not touch vt52Zoom");
+
+  console.log("quickboot-crt-zoom: OK (CRT starts unzoomed, teletype untouched)");
+}
+
 // ie15N2 is a LIVE per-terminal option (Config.ie15N2): the quick-boot
 // profile carries it, hardwareDirty() never asks for a reload because of it,
 // and liveProfile() reports the change so launch() can Config.set() it.
@@ -568,4 +599,5 @@ testLaunchWiring();
 testLaunchBootPath();
 testAssignmentConflict();
 testScenarioMediumBinding();
+testCrtZoomReset();
 testIe15N2LiveProfile();
