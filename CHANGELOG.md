@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
 ### Added
 
 - **Drives only offer BOOT for media that can actually boot.** A `"bootable"`
@@ -20,13 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tools/gen-media-manifest.js`, `media/manifest.json`, `src/dragdrop.js`,
   `tests/media-manifest.test.js`, `tests/storage-media-assign.test.js`)
 
-- **A kiosk launch can drop the fullscreen button.** `?fullscreen-button=off`
-  removes the floating fullscreen toggle for that page load — the switch for a
-  host that already owns the window chrome, where the button would only offer an
-  action that is already taken. The page never shows it, not even for one frame,
-  and nothing is persisted: a plain load keeps the button. The parameter is not
-  consumed, so a reload (and the service-mode round trip) keeps it.
-  (`src/fullscreen.js`, `pdp11.html`, `css/pdp11.css`, `tests/fullscreen.test.js`,
+- **A kiosk launch can drop its floating buttons.** `?fullscreen-button=off` and
+  `?screenshot-button=off` remove the floating fullscreen toggle and the camera
+  toggle for that page load — the switches for a host that already owns the
+  window chrome, or cannot save files, where a click would only offer an action
+  already taken or produce a download the kiosk drops. Both toggles are hidden
+  from the first frame and carry no listeners, and nothing is persisted: a plain
+  load keeps both buttons. The parameter is not consumed, so a reload (and the
+  service-mode round trip) keeps it.
+  (`src/fullscreen.js`, `src/screenshot.js`, `pdp11.html`, `css/pdp11.css`,
+  `tests/fullscreen.test.js`, `tests/screenshot.test.js`,
   `docs/manual/machine-state.md`, `docs/ARCHITECTURE.md`)
 
 - **A self-contained state can go back to a published base.** `npm run state:strip`
@@ -63,21 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option. (`src/config.js`, `src/terminal-core.js`, `src/pdp11-app.js`,
   `css/pdp11.css`, `pdp11.html`)
 
-- **A kiosk launch can drop the screenshot button.** `?screenshot-button=off`
-  removes the floating camera toggle for that page load, the counterpart of
-  `fullscreen-button=off` — the switch for a host that cannot save files, where a
-  click would only produce a download the kiosk drops and a browser notice
-  nobody asked for. The toggle is hidden from the first frame and carries no
-  listeners, and nothing is persisted: a plain load keeps the button.
-  (`src/screenshot.js`, `pdp11.html`, `css/pdp11.css`, `tests/screenshot.test.js`,
-  `docs/manual/machine-state.md`, `docs/ARCHITECTURE.md`)
-
 - **Each Drive Assignment row can boot the device it names.** A **Boot** button
   beside **Mount** and **Unmount** restarts the machine from the device selected
   in that row, passing the device as the boot argument on the same path the panel
-  uses, and jumps to the console so the boot is visible instead of leaving the
-  operator on the Storage page. (`src/dragdrop.js`, `src/pdp11.js`, `pdp11.html`,
-  `tests/boot-device-param.test.js`)
+  uses, powers the machine on first when the panel key is off (an already powered
+  machine keeps its key position), and jumps to the console so the boot is
+  visible instead of leaving the operator on the Storage page.
+  (`src/dragdrop.js`, `src/pdp11.js`, `pdp11.html`,
+  `tests/boot-device-param.test.js`, `tests/storage-library.test.js`)
 
 - **A pristine bundled disk can be assigned before it was ever booted.** Each
   Drive Assignment row's Image list now has a **Shipped** group built from
@@ -91,43 +89,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Equipment offers "15IE-00-013 (Elektronika, TT0:)" for the console terminal and
   "15IE-00-013" for TT1/TT2 — the VT52-compatible "Elektronika"/DVK tube whose
   character generator carries KOI-7 N2: SO switches the screen to Cyrillic, SI
-  back to Latin, and 0x7F paints a filled cell while Cyrillic is selected. The
-  type is also reachable from a URL (`consoleType` / `userTerminalTypes =
-  "ie15"`). Teletype, VT52 and VT100 remain the defaults and behave as before.
+  back to Latin, and 0x7F paints a filled cell while Cyrillic is selected; `ESC F`
+  and `ESC G` are dropped as no-ops, so the tube never enters DEC Special
+  Graphics. The type is also reachable from a URL (`consoleType` /
+  `userTerminalTypes = "ie15"`). Teletype, VT52 and VT100 remain the defaults and
+  behave as before. The cabinet is drawn on the DECscope's page proportions with
+  an exactly 4:3 Screen marker centred on the glass, a 15IE rig always shows that
+  own artwork, the maximised terminal wears the dark VT11 cabinet, and a saved
+  terminal restores in the register it was saved in. (`assets/15ie-00-013.svg`,
+  `css/pdp11.css`, `src/dialect/ie15.js`, `src/terminal-core.js`,
+  `tests/ie15.test.js`, `tests/ie15-svg-backdrop.test.js`)
 
 - **All three video terminals render with their own character generators.** The
   VT52/DECscope, the VT100 and the 15IE-00-013 no longer share a single face:
   each dialect draws its canvas and its text mode with the original DEC and
   Elektronika glyphs and cell grids — `DEC-VT52`, `DEC VT100` and `Elektronika
   15IE-00-013` — with the VT100 face scoped to `[data-dialect="vt100"]` text
-  mode. (`assets/fonts/DEC-VT52.woff2`, `assets/fonts/DEC-VT100.woff2`,
+  mode; non-ASCII glyphs are placed cell by cell in canvas mode and the
+  plain-text field uses the terminal's own cell width, so Cyrillic rows line up
+  with the Latin ones. (`assets/fonts/DEC-VT52.woff2`,
+  `assets/fonts/DEC-VT100.woff2`,
   `assets/fonts/Elektronika-15IE-00-013.woff2`, `css/pdp11.css`,
-  `src/pdp11-app.js`, `tests/terminal-fonts.test.js`, `tests/ie15-font.test.js`)
+  `src/pdp11-app.js`, `src/dialect/ie15.js`, `tests/terminal-fonts.test.js`,
+  `tests/ie15-font.test.js`)
 
-- **The 15IE-00-013 cabinet carries working RUS and LAT keyboard-switch keys.**
-  The two keys drawn on the front panel are click targets for the terminal's own
-  layout switch: RUS turns the Cyrillic layout on (`kbdCyrillic`) and LAT returns
-  to Latin, and an actual change of layout is reported to the computer as SO
-  (0x0E) / SI (0x0F). While Cyrillic is selected the physical keyboard emits
-  KOI-7 N2 codes, while Latin sends plain ASCII. The keys move the local layout
-  only: the tube's character-generator register (`cyrillic`) is switched solely
-  by SO/SI received from the guest, so a system that never sends them keeps
-  drawing Latin whatever the keys say. The cabinet's RUS_LAMP and LAT_LAMP
-  indicators show which layout the keys will emit — exactly one lamp is lit,
-  driven by a `data-kbd` attribute on the terminal rig and the stylesheet. Both
-  zones are invisible until hovered, when they light up and show a pointer
-  cursor, and a click returns focus to the terminal so the next keystroke still
-  lands. (`assets/15ie-00-013.svg`, `css/pdp11.css`, `src/dialect/ie15.js`,
-  `src/pdp11-app.js`, `tests/ie15-rus-lat-regions.test.js`,
-  `tests/keyboard-layout.test.js`)
-
-- **The 15IE keyboard switch follows the alphabet you type.** A Cyrillic letter
-  moves the local layout to RUS, folds the letter to upper case and sends its
-  KOI-7 N2 code; Latin moves it to LAT and sends ASCII. The guest hears SO/SI
-  only when the layout actually changes, and while the screen is zoomed — where
+- **The 15IE-00-013 keyboard switches layout by itself, and its cabinet carries
+  working RUS and LAT keys.** A Cyrillic letter moves the local layout to RUS,
+  folds the letter to upper case and sends its KOI-7 N2 code; Latin moves it to
+  LAT and sends plain ASCII, and the guest hears SO (0x0E) / SI (0x0F) only when
+  the layout actually changes. The two keys drawn on the front panel are click
+  targets for the same switch — RUS turns the Cyrillic layout on (`kbdCyrillic`),
+  LAT returns to Latin — and the cabinet's RUS_LAMP / LAT_LAMP indicators show
+  which layout the keys will emit, exactly one lamp lit through a `data-kbd`
+  attribute on the terminal rig. Both zones are invisible until hovered, when
+  they light up and show a pointer cursor, and a click returns focus to the
+  terminal so the next keystroke still lands; while the screen is zoomed — where
   the cabinet is hidden — a floating RUS/LAT pair keeps both layouts reachable.
-  (`src/dialect/ie15.js`, `src/pdp11-app.js`, `src/mobile-input.js`,
-  `css/pdp11.css`, `tests/ie15-auto-layout.test.js`,
+  The keys move the local layout only: the tube's character-generator register
+  (`cyrillic`) is switched solely by SO/SI received from the guest, so a system
+  that never sends them keeps drawing Latin whatever the keys say.
+  (`assets/15ie-00-013.svg`, `css/pdp11.css`, `src/dialect/ie15.js`,
+  `src/pdp11-app.js`, `src/mobile-input.js`, `tests/ie15-rus-lat-regions.test.js`,
+  `tests/keyboard-layout.test.js`, `tests/ie15-auto-layout.test.js`,
   `tests/mobile-input-encode.test.js`, `tests/ie15-zoom-layout-keys.test.js`,
   `docs/FEATURES.md`)
 
@@ -279,17 +282,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Vector display.** Console, TTY1 and TTY2 open with the terminal-type dropdown
   on top and the form for the chosen type below it, and a parameter that does
   not belong to the selected terminal type is hidden instead of greyed out (the
-  printer width keeps its dimmed look). All control ids, the single Reset/Apply
-  bar below the tabs and the Apply semantics (type switches reload, line speeds
-  and widths apply live) are unchanged.
-  (`pdp11.html`, `src/pdp11-app.js`, `css/pdp11.css`, `docs/manual/config.md`,
-  `docs/manual/ru/config.md`, `assets/images/manual/config-equipment.png`,
-  `tests/config-equipment-tabs.test.js`, `tests/force-upper-out.test.js`)
+  printer width keeps its dimmed look). VT100 key click, VT100 phosphor and
+  VT52/15IE reverse video belong to each terminal slot: one group of fields per
+  tab, shown only when that slot holds a terminal that supports it (key click and
+  phosphor for a VT100, reverse video for a VT52 or 15IE, the 15IE-00-013 KOI-7
+  N2 switch for a 15IE), while CONFIG → Look & sound keeps the CRT effects,
+  machine hum and photo backdrop. The four options are stored per slot
+  (`[console, TTY1, TTY2]`); a saved config or snapshot carrying a single value
+  for one of them applies that value to every slot and keeps working. All control
+  ids, the single Reset/Apply bar below the tabs and the Apply semantics (type
+  switches reload, line speeds and widths apply live) are unchanged.
+  (`pdp11.html`, `src/pdp11-app.js`, `src/config.js`, `css/pdp11.css`,
+  `docs/manual/config.md`, `docs/manual/ru/config.md`,
+  `assets/images/manual/config-equipment.png`, `tests/config.test.js`,
+  `tests/config-equipment-tabs.test.js`, `tests/snapshot-config.test.js`,
+  `tests/force-upper-out.test.js`)
 
-- **The storage image menu names its first group "Imported/Changed".** The Drive
-  Assignment rows used to put the operator's own media under "Library", although
-  the group holds both imported files and images changed locally; the label now
-  says so. Shipped media keep their guest-OS groups.
+- **An assignment row names the operator's own media "Imported/Changed".** The
+  Image list groups them under that label — the group holds both imported files
+  and images changed locally — while shipped media keep their guest-OS groups.
   (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
 - **The DL11 transmitter has a holding register.** A character written while the
@@ -298,8 +309,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interrupt wait until both characters have gone out.
   (`src/devices/dl11.js`, `tests/dl11-tx-timing.test.js`)
 
-- **Every DL11 line runs at 9600 baud — interrupts included.** A character
-  occupies one 9600-baud character time (10 bits, ≈1.04 ms) in both directions,
+- **Every DL11 line is timed at its configured rate — interrupts included.** A
+  character occupies one character time (10 bits at the line's baud rate,
+  ≈1.04 ms at the 9600 default) in both directions,
   and XCSR/RCSR DONE with the matching interrupt is delivered by the CPU cycle
   at that deadline instead of awaiting a CSR read or a host timer, so the
   operator console and every VT52/VT100 terminal run at the rate their cable
@@ -331,21 +343,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or tape scenario boots that device through the ROM's own autoload, so the guest
   comes up at once instead of after a typed boot command and the pause that
   followed it; paper tapes and every later step of a scenario — waits, logins,
-  Ctrl-D — run as before.
+  Ctrl-D — run as before. When the drive a scenario boots is assigned to another
+  disk or tape, the wizard asks **Replace the drive assignment?** (**Cancel** /
+  **Replace and boot**) and binds the scenario's image only on confirmation, so
+  the guest that comes up is the one the wizard promised.
+  (`src/quickboot.js`, `src/browser-machine.js`, `tests/quickboot-console.test.js`,
+  `tests/e2e-quickboot-drive-swap.js`)
 
-- **The Storage page is an Image Library over three Drive Assignments.** The
-  Images tab opens with the library — upload, image selection, delete,
-  changed-block statistics, download, reset image, reset all — and continues
-  with three compact assignment rows, each pairing an image selector with a
-  device selector (rk0-rk7, rl0-rl3, rp0-rp4, ra0-ra3, tm0-tm2) and a
-  **Mount** / **Unmount** / **Boot** buttons — a bound row locks its selectors
-  and **Unmount** releases the drive (drops the binding and takes the medium
-  out, leaving the image in the library); **Eject** takes a loaded but unbound
-  medium out without touching any binding; and an image already bound in another
-  row cannot be selected — so importing an image and putting it into a drive
-  read as two separate tasks instead of one mixed list.
-  (`src/dragdrop.js`, `pdp11.html`, `css/pdp11.css`,
-  `tests/storage-library.test.js`, `tests/e2e-unmount-reboot.js`,
+- **The Storage page is three tabs: Images, Drive Assignments and Paper Tapes.**
+  The Images tab opens with the Image Library — upload, image selection, delete,
+  changed-block statistics, download, reset image, reset all — and the Drive
+  Assignments tab carries three compact rows, each pairing an image selector
+  with a device selector (rk0-rk7, rl0-rl3, rp0-rp4, ra0-ra3, tm0-tm2) and
+  **Mount** / **Unmount** / **Boot** buttons; a bound row locks its selectors,
+  **Unmount** releases the drive (drops the binding and takes the medium out,
+  leaving the image in the library), **Eject** takes a loaded but unbound medium
+  out without touching any binding, and an image already bound in another row
+  cannot be selected. The Paper Tapes tab is the paper-tape bench, so importing
+  an image, binding a drive and loading a tape each read as their own task. The
+  library is built from the persisted catalogue rather than the mounted set, so
+  an image stays listed after **Unmount** and after a reload, and binding another
+  image to a drive drops the live drive cache so a boot reads the image the row
+  names. (`pdp11.html`, `css/pdp11.css`, `src/dragdrop.js`,
+  `tests/storage-library.test.js`, `tests/storage-label-width.test.js`,
+  `tests/storage-mounted-refresh.test.js`, `tests/e2e-unmount-reboot.js`,
   `tests/e2e-core-param-smoke.js`)
 
 - **An imported image lands in the library, not on a drive.** Uploading a disk
@@ -360,15 +381,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binding exists. Mounting such an image on a different drive now reports the
   clash in the assignment row and leaves the decision to **Assign anyway**, so
   one cartridge never ends up behind two devices with a shared cache and a
-  shared write-back set; on the drive it is named after it mounts normally.
-  (`src/dragdrop.js`, `tests/storage-library.test.js`, `docs/manual/`)
-
-- **The Storage page is three tabs: Images, Drive Assignments and Paper Tapes.**
-  The Image Library keeps its own tab, the three Drive Assignment rows get a
-  second one and the paper-tape bench a third, so importing an image, binding a
-  drive and loading a tape each read as their own task; **Images** is the tab the
-  page opens on. (`pdp11.html`, `css/pdp11.css`,
-  `tests/storage-label-width.test.js`)
+  shared write-back set; on the drive it is named after it mounts normally, and a
+  forced assignment is persisted in the mount table so a reload or reboot does
+  not ask again. (`src/dragdrop.js`, `tests/storage-library.test.js`,
+  `docs/manual/`)
 
 - **The Storage page restores the tab it was left on.** The active tab is kept
   in sessionStorage, so a reload comes back to Drive Assignments or Paper Tapes
@@ -382,20 +398,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tapes, where the new tape is listed. (`src/dragdrop.js`, `pdp11.html`,
   `docs/manual/`, `docs/FEATURES.md`, `tests/storage-library.test.js`)
 
-- **The tube and keyboard options belong to each terminal slot.** VT100 key
-  click, VT100 phosphor and VT52/15IE reverse video are set on the Console,
-  TTY1 and TTY2 tabs of CONFIG → Equipment, one group of fields per slot, and a
-  group appears only when that slot holds a terminal that supports it (key
-  click and phosphor for a VT100, reverse video for a VT52 or 15IE, the
-  15IE-00-013 KOI-7 N2 switch for a 15IE). CONFIG → Look & sound keeps the CRT
-  effects, machine hum and photo backdrop. The four options are stored per slot
-  (`[console, TTY1, TTY2]`); a saved config or snapshot carrying a single value
-  for one of them applies that value to every slot and keeps working.
-  (`src/config.js`, `src/pdp11-app.js`, `pdp11.html`, `css/pdp11.css`,
-  `tests/config.test.js`, `tests/config-equipment-tabs.test.js`,
-  `tests/snapshot-config.test.js`, `docs/manual/config.md`,
-  `docs/manual/ru/config.md`)
-
 - **CONFIG trades its wall of inline notes for collapsible info triggers.**
   Long parameter notes live behind a small `(i)` button (hover or keyboard
   focus on desktop, a tap on touch opens the note inline), while the short
@@ -406,10 +408,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page on Apply. (`pdp11.html`, `css/pdp11.css`, `src/pdp11-app.js`,
   `tests/config-hints.test.js`, `assets/images/manual/`,
   `landing/public/assets/images/manual/`)
-
-- **A maximised 15IE-00-013 terminal wears the dark VT11 cabinet.** The case,
-  bezel and tube rim of the enlarged Soviet terminal are drawn in the same dark
-  shades as the VT11 display, so the two dark cabinets match.
 
 ### Fixed
 
@@ -447,12 +445,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identity is unchanged (SHA-256 over the decompressed bytes), so overlays and
   snapshot checks still agree on it. (`src/dragdrop.js`)
 
-- **An assignment made with "Assign anyway" is not asked again.** A binding the
-  operator forced past the drive-geometry check is persisted in the mount table,
-  so after a reload or reboot the row keeps it and stays actionable instead of
-  re-showing the mismatch and demanding **Assign anyway** a second time.
-  (`src/dragdrop.js`, `tests/storage-library.test.js`)
-
 - **Reset and Download reach images the machine auto-loaded.** An image the guest
   wrote to without the operator importing it (a bundled disk such as `rp2.dsk`)
   stays in the Image Library because it carries saved guest writes, so **Reset
@@ -487,27 +479,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grow it for the rest of the session.
   (`src/pdp11.js`, `src/core/bus.js`, `src/devices/dl11.js`,
   `tests/interrupt-frames.test.js`, `tests/interrupt-cycle.test.js`)
-
-- **The 15IE-00-013 no longer enters DEC Special Graphics.** `ESC F` / `ESC G`
-  are recognised and dropped as no-ops, so the tube keeps its KOI-7 N2 character
-  generator: the LAT register prints `q` as `q` and the Cyrillic register prints
-  it as the KOI-7 letter U+042F, never as a DEC line-drawing glyph.
-  (`src/dialect/ie15.js`, `tests/ie15.test.js`)
-
-- **The 15IE-00-013 cabinet is no longer stretched and its picture sits in the
-  middle of the drawn glass.** The artwork's page is now the DECscope's
-  284.22635 × 219.6577 mm — the same aspect as the 1074.24 × 830.20 rig box — so
-  the inlined drawing scales uniformly instead of being squeezed 1.38× sideways,
-  and the drawing is centred on the wider page. The Screen marker is authored
-  exactly 4:3 and centred on the Glass plate, so the canvas fills it instead of
-  being the largest 4:3 box inside a wider marker. Pinned to the artwork by a
-  test. (`assets/15ie-00-013.svg`, `css/pdp11.css`,
-  `tests/ie15-svg-backdrop.test.js`, `tools/run-tests.js`)
-
-- **An 15IE-00-013 rig always shows the 15IE cabinet.** The default DECscope
-  artwork filled every rig except the VT100's, so it overpainted the 15IE's own
-  drawing whenever that larger file arrived first and the console showed the
-  wrong machine at random. (`src/terminal-core.js`)
 
 - **A `?state=` restore can no longer hang behind the "Restoring…" toast.** The
   disk-overlay and snapshot stores now bound their IndexedDB open: a database
@@ -573,53 +544,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paper in a saved state carry, so a listing keeps its column alignment.
   (`src/lp11paper.js`, `src/g60printer.js`, `css/g60printer.css`,
   `tests/lp11-compose.test.js`)
-
-- **An image stays in the Image Library after Unmount and after a reload.** The
-  library is built from the persisted catalog rather than from the mounted set,
-  so taking a medium out of a drive leaves the image in the list, and a page
-  reload finds every imported image still there, ready to be assigned again.
-  (`src/dragdrop.js`, `tests/storage-library.test.js`,
-  `tests/storage-mounted-refresh.test.js`)
-
-- **Cyrillic lines on the 15IE-00-013 terminal stay on the screen grid.** The
-  Cyrillic scoreboard captions (FULL ROWS / LEVEL / SCORE) and the help text
-  used to slide left of the ASCII rows because the fallback face that drew them
-  had a different cell width; the non-ASCII glyphs are now placed cell by cell
-  in canvas mode, and the plain-text field uses the terminal's own cell width,
-  so the Cyrillic rows line up with the Latin ones while ASCII output and the
-  VT52/VT100 terminals are unchanged.
-
-- **A 15IE-00-013 terminal restores in the register it was saved in.** The
-  snapshot carried the screen and the cursor but not the Cyrillic select, so a
-  restored terminal always came back in Latin; the terminal's `snapshot()` and
-  `restore()` now keep and apply the `cyrillic` flag.
-  (`src/dialect/ie15.js`, `tests/ie15.test.js`)
-
-- **A quick-boot scenario boots from its own image, not from whatever the Storage
-  page left in that drive.** When the drive a scenario boots is assigned to a
-  different disk or tape, the wizard asks **Replace the drive assignment?** with
-  **Cancel** and **Replace and boot**: confirming binds the scenario's image to
-  the drive before the boot, so the guest that comes up is the one the wizard
-  promised, and cancelling leaves the assignment and the machine untouched.
-  (`src/quickboot.js`, `src/browser-machine.js`, `tests/quickboot-console.test.js`,
-  `tests/e2e-quickboot-drive-swap.js`)
-
-- **Assigning a different image to a drive the session already used boots that
-  image.** The controller kept the disk it had cached for the drive, so an
-  operator who assigned `fafos.dsk` to `rk0` after onboarding and typed
-  `boot rk0` still came up on the default `rk0.dsk` (Unix V5) instead of the
-  assigned image. An assignment now drops the live drive cache the way a
-  quick-boot swap does, so the boot reads the image the row names.
-  (`src/dragdrop.js`, `tests/storage-library.test.js`)
-
-- **The Boot button of a Drive Assignment row powers the machine on.** Boot on
-  a machine standing with the POWER LOCK in OFF used to start the guest behind
-  a panel that stayed dark (key off, lamps out, `Config.powerOn` false); the
-  row now powers the machine on through `applyMachinePower(true, true)` before
-  `boot({device})`, so the panel, lamps, hum and Panel nav status match the
-  running machine, as the Quick Boot wizard already did. A machine already
-  powered (including LOCK) keeps its key position.
-  (`src/dragdrop.js`, `tests/storage-library.test.js`)
 
 - **An explicit device boot is the medium `bootDevice: "last"` replays next.**
   A boot from a Drive Assignments row (or any `boot({device})`) records its
@@ -2347,6 +2271,7 @@ Initial public alpha release.
 [0.2.0]: https://github.com/amesk/yaPDP/compare/releases/v0.1.0...releases/v0.2.0
 [0.3.0]: https://github.com/amesk/yaPDP/compare/releases/v0.2.0...releases/v0.3.0
 [0.4.0]: https://github.com/amesk/yaPDP/compare/releases/v0.3.0...releases/v0.4.0
-[Unreleased]: https://github.com/amesk/yaPDP/compare/releases/v0.4.0...HEAD
+[0.5.0]: https://github.com/amesk/yaPDP/compare/releases/v0.4.0...releases/v0.5.0
+[Unreleased]: https://github.com/amesk/yaPDP/compare/releases/v0.5.0...HEAD
 [0.1.0-alpha2]: https://github.com/amesk/yaPDP/compare/releases/v0.1.0-alpha1...v0.1.0-alpha2
 [0.1.0-alpha1]: https://github.com/amesk/yaPDP/releases/tag/releases/v0.1.0-alpha1

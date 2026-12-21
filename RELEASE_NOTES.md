@@ -1,3 +1,96 @@
+# yaPDP v0.5.0 — Release Notes
+
+- **Release date:** 2026-12-21
+- **Baseline:** [releases/v0.4.0](https://github.com/amesk/yaPDP/releases/tag/releases%2Fv0.4.0) (2026-10-30)
+- **Full diff:** [releases/v0.4.0...releases/v0.5.0](https://github.com/amesk/yaPDP/compare/releases/v0.4.0...releases/v0.5.0)
+
+**yaPDP — Yet Another PDP-11/70 web emulator** with an authentic front panel,
+a Model 33 ASR teletype, DECscope VT52 and VT100 terminals, a Soviet
+15IE-00-013 video terminal and a DEC LP11 line printer.
+
+## What's new
+
+- **A Soviet terminal joins the machine room.** The 15IE-00-013
+  ("Elektronika") can now stand in for the console or either user terminal. It
+  has its own tube and its own Cyrillic character set, its cabinet carries
+  working RUS and LAT keys, and it changes alphabet by itself as you type: a
+  Cyrillic letter selects Cyrillic and tells the computer, a Latin one tells it
+  the way back. A switch lets the single-register alphabet (no shift codes) be
+  used by the Soviet software that expects it, and the terminal comes back in
+  the alphabet it was saved in.
+- **RAFOS+, the Soviet RT-11, boots in one click.** Its system messages are in
+  Russian, it is offered in the magic wand with its own games shelf and the
+  original Elektronika Tetris, and ready-made machines — at the monitor prompt
+  and with Tetris waiting at its level screen — open from the Scenario tab like
+  any other saved machine.
+- **Unix V5 with two user terminals and a line printer.** A new preloaded disk
+  brings Unix V5 with two more terminals and printer support, with its own
+  quick-boot entry and a saved machine already logged in, so multi-user Unix
+  with a line printer is one click away.
+- **Every terminal line can run at its own speed** — from 110 to 19200 baud,
+  set per console and per user terminal, taking effect on the running line
+  without a reboot.
+- **The Storage page is three tabs.** Images is the library, where a new empty
+  disk of any drive type can be created; Drive Assignments holds three compact
+  rows that mount, unmount or boot the drive they name — booting switches the
+  machine on first — list the shipped images under their proper names and enable
+  Boot only for media that really can boot; Paper Tapes is the tape bench, where
+  a tape can be saved as a file and an imported one removed. An image stays in
+  the library after it is unmounted or the page is reloaded, a drive always boots
+  the image its row names, and a file dropped anywhere on the page is imported
+  and brought into view.
+- **The machine room can be presented as a kiosk.** A museum page that already
+  runs full screen can switch off the floating full-screen and camera buttons,
+  so a visitor is never offered an action the exhibit cannot honour.
+- **The idle hand-off warns first.** Five seconds before a page leaves for its
+  idle destination a notice appears; any activity withdraws it and restarts the
+  wait.
+
+## Improved
+
+- **The serial lines behave like cables.** A character takes the time its line
+  speed allows in both directions, and the processor sees the line finish on
+  the same clock instead of on a loose timer — so typing, pasting and printing
+  run at a believable pace.
+- **Each video terminal looks like itself** — the VT52, the VT100 and the
+  15IE-00-013 draw with their own original character shapes, and the amber tube
+  joins the white and green phosphors on a row of three buttons. The glass and
+  the surround follow the colour of the phosphor, with no seam between the
+  picture and its frame.
+- **Settings pages tidied.** Equipment is split per device — Console, TTY1,
+  TTY2, Printer and the vector display — with each terminal's own options inside
+  its tab and the long notes folded behind an info button until asked for.
+- **The magic wand opens on saved machines** when the build ships any, boots
+  the device a scenario names straight away, and asks before replacing a drive
+  you assigned yourself. A video-terminal scenario starts with the cabinet at
+  normal size.
+- **A fresh start mounts the newest published version of a disk**, while a
+  saved machine keeps the version it was captured on.
+- **Games run at their historical tempo** — Tetris moves at the pace of the
+  machine it was written for.
+
+## Fixed
+
+- Typing no longer swaps or stalls characters: input waits for the handler that
+  is really on the stack, so a guest that switches stacks or abandons a frame
+  cannot wedge the console, and pasted text arrives in order.
+- A terminal that echoed a type query back to itself no longer replied to its own
+  echo in an endless loop that swallowed letters on the screen.
+- Paper tape: copying a tape from inside the guest no longer adds a stray NUL
+  byte at the start, and reading the tape in the browser reaches end-of-tape
+  instead of streaming zeros forever.
+- The line printer prints composed characters such as braces and the tilde as
+  the characters they are, on paper and in the saved text, so a listing keeps
+  its columns aligned.
+- ULTRIX-11 reaches multi-user mode again.
+- Restoring a shared or saved machine no longer hangs behind its notice when
+  the browser blocks storage, and the list of saved machines no longer stops
+  halfway when one of them has steps but no description.
+- Launches with stored disks no longer freeze while their fingerprints are
+  computed.
+
+---
+
 # yaPDP v0.4.0 — Release Notes
 
 - **Release date:** 2026-10-30
@@ -211,7 +304,6 @@ retiring it is tracked ([#18](https://github.com/amesk/yaPDP/issues/18)).
 
 ## What's New since alpha2
 
-
 - **Stack-parity e2e gate (10 guests × 2 stacks).** `npm run e2e:os` now
   boots ten real guest OSes to their ready prompts on the refactored core
   stack; `E2E_LEGACY=1` repeats the whole matrix on the legacy stack.
@@ -317,6 +409,7 @@ The yaPDP project has moved to GitHub:
 ## What's New
 
 ### Model 33 ASR console
+
 - Authentic redraw of the console teletype and cabinet.
 - Real ASR-33 paper tape with punch controls, four-position TAPE READER
   switch and latching REL.
@@ -326,17 +419,20 @@ The yaPDP project has moved to GitHub:
   Corporation logo on the front panel.
 
 ### DEC LP11 printer
+
 - DEC-style cabinet with rising paper that grows to the top of the window.
 - Hood, indicator panel and a working ON LINE key.
 - Sidebar output-activity lamps with historical DONE/ERROR semantics.
 
 ### DECscope VT52
+
 - Authentic cabinet with proportional window scaling and scanline tuning.
 - Real fritzm/vt52 bitmap display font and the DEC 'digital' wordmark.
 - IRM insert mode, ESC L/M and other previously missing escape sequences.
 - New VT52 text mode option (with the shared PasteUtil paste helper).
 
 ### Front panel & machine
+
 - Machine power/auto-boot configuration options and a power lamp on the
   Panel nav button.
 - Bootstrap sticky note with "Help Me!"/"Bootstrap now!" controls and a
@@ -348,6 +444,7 @@ The yaPDP project has moved to GitHub:
   pause/play icon reflecting the machine run state.
 
 ### Scale & layout
+
 - The Model 33 ASR rig scales proportionally to fit the window; paper and
   tape max-heights are divided by the scale and subpixel punchtape seams
   are fixed.
@@ -355,6 +452,7 @@ The yaPDP project has moved to GitHub:
   narrow windows.
 
 ### UI & configuration
+
 - Global mute button for all sounds.
 - Click sounds for panel switches, punch buttons and teletype keys.
 - Tooltips for every navigation sidebar button.

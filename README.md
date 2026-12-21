@@ -33,7 +33,7 @@ This repository is the result: **yaPDP**. Welcome to the machine.
 * **Authentic Front Panel:** Every switch, LED, and rotary knob faithfully recreated. Toggle in a bootstrap loader or run light-chaser routines the way DEC engineers did in the 1970s.
 * **Model 33 ASR Teletype:** The operator console features a fully animated, authentic Model 33 ASR — featuring 3D keycaps, paper printing with true `nroff`/`man` overstrike, carriage margin jamming, and an 8-track paper-tape reader/punch unit with real START/STOP/FREE/AUTO switches.
 * **Clattering LP11 Line Printer:** Beige/grey cabinet, fanfold paper, ON LINE lamp, ~300 lines/min, DONE handshake, sticky ERROR latching, and realistic soundscapes. Print directly to a physical printer or export as `.txt`.
-* **Crisp Vector Terminals:** High-definition DECscope **VT52** (canvas tube with P4 phosphor, reverse video, CRT simulation) and **VT100** (P4 white / P1 green phosphor, VT100 key clicks, SGR attribute rendering, native clipboard integration).
+* **Crisp Vector Terminals:** High-definition DECscope **VT52** (canvas tube with P4 phosphor, reverse video, CRT simulation), **VT100** (P4 white / P1 green phosphor, VT100 key clicks, SGR attribute rendering, native clipboard integration) and the Soviet **15IE‑00‑013** ("Elektronika": own tube, RUS/LAT keys, KOI‑7 Cyrillic character set).
 * **VT11 Graphics Display Processor:** Optional vector-graphics display page running on its own green-phosphor CRT — includes the classic *Lunar Lander*.
 * **Guest Operating Systems & Quick Boot:** Single-click magic wand boots any guest OS from the preloaded images — Unix V5, BSD 2.9 & 2.11, ULTRIX‑11, RSX‑11M (3.2 & 4.6), RSTS/E (4B‑17 through 10.1), RT‑11 and XXDP diagnostics — applying the machine profile and typing the boot command, prompt-aware. Its **Scenario** tab skips the boot and restores a saved machine state in about a second. The OS galleries on the landing pages link straight into it: every tile has a **RUN** button that opens the emulator and boots that system (`pdp11.html?boot=<device>`).
 * **Persistent Browser Storage:** Disk and tape changes persist across sessions using local browser storage.
@@ -90,6 +90,8 @@ The emulator ships with preloaded disk and tape images. To manual boot, type the
 | **RP2** | RSTS/E v9.6           | `BOOT RP2` — answer prompts, login `11,70`           |
 | **RP3** | RSX‑11M v4.6          | `BOOT RP3` — auto-logs `1,2` SYSTEM                  |
 | **RP4** | RSTS/E v10.1          | `BOOT RP4` — answer prompts, login `11,70`           |
+
+> The quick-boot wizard also offers **RAFOS+** (the Soviet RT-11 clone with Russian messages and the Elektronika games) and a **Unix V5** image with two user terminals and an LP11 line printer — see [`docs/FEATURES.md`](docs/FEATURES.md).
 
 > Full boot session logs for every OS are available in [`docs/ExampleBoots.md`](docs/ExampleBoots.md).
 
