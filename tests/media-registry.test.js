@@ -7,9 +7,15 @@ const { ImageFingerprint } = require("../src/imagefingerprint.js");
 const payload = new Uint8Array([0x50, 0x44, 0x50, 0x31, 0x31]);
 const sha256 = ImageFingerprint.ofBytes(payload);
 const mounted = new Map();
+const mountCalls = [];
 global.ImageFingerprint = ImageFingerprint;
 global.DataLoader = {
-    mount: (name, bytes) => mounted.set(name, bytes),
+    // Record the provenance label and verified digest beside the bytes so the
+    // registry path can be asserted below.
+    mount: (name, bytes, source, fingerprint) => {
+        mountCalls.push({ name, source, fingerprint });
+        mounted.set(name, bytes);
+    },
     get: (name) => mounted.get(name)
 };
 
@@ -52,6 +58,13 @@ async function run() {
     const bytes = await VersionedMedia.load("rk1.dsk", 1, sha256);
     assert.deepStrictEqual(Array.from(bytes), Array.from(payload));
     assert.deepStrictEqual(Array.from(mounted.get("rk1.dsk")), Array.from(payload));
+    // HTTP fetches arrive through the version registry, which marks them
+    // "published" (the Tauri resource path marks them "bundled").
+    assert.deepStrictEqual(mountCalls[0], {
+        name: "rk1.dsk",
+        source: "published",
+        fingerprint: sha256
+    });
 
     await assert.rejects(
         () => VersionedMedia.load("rk1.dsk", 1, "0".repeat(64)),
