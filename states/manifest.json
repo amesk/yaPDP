@@ -126,5 +126,13 @@
     "file": "rt-11-time52.state.zst",
     "screenshot": "previews/rt-11-time52-small.png",
     "screenshotFull": "previews/rt-11-time52-full.png"
+  },
+  {
+    "device": "unix-v5-ttys",
+    "label": "Unix V5 (2 DL11 + LP11)",
+    "description": "Unix V5 with two extra DL11 user terminals (VT52 and VT100) and the LP11 line printer — logged in as root.",
+    "file": "unix-v5-ttys-ready.state.zst",
+    "screenshot": "previews/unix-v5-ttys-ready-small.png",
+    "screenshotFull": "previews/unix-v5-ttys-ready-full.png"
   }
 ]
