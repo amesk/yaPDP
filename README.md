@@ -155,6 +155,8 @@ This project stands on the shoulders of giants:
 * **Digital Equipment Corporation (DEC):** For creating the legendary PDP-11 architecture.
 * **Archives & Preservation Communities:** [Bitsavers](http://bitsavers.org/pdf/dec/pdp11/), [The Unix Heritage Society (TUHS)](https://www.tuhs.org/), and [RSTS.ORG](http://www.rsts.org/).
 
+Correspondence with the authors and inspirers is preserved in [`docs/acknowledgements/`](docs/acknowledgements/README.md).
+
 ---
 
 ## License & Resource Links
