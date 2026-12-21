@@ -24,9 +24,9 @@
     "screenshotFull": "previews/rafos-ready-full.png"
   },
   {
-    "device": "rafos",
-    "label": "RAFOS+ Tetris",
-    "description": "Tetris under RAFOS+ — pick a level.",
+    "device": "rk5",
+    "label": "Tetris",
+    "description": "Original Pazhitnov's Tetris from 1984",
     "file": "rafos-tetris.state.zst",
     "screenshot": "previews/rafos-tetris-small.png",
     "screenshotFull": "previews/rafos-tetris-full.png"
