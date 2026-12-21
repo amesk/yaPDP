@@ -370,6 +370,25 @@
             } catch (e) { /* .zst also missing */ }
             return undefined;
         }
+        // Fresh boot: prefer the newest registered version of this logical
+        // image (rk0.dsk -> media/rk0-v2.dsk.zst). Only the manifest lookup is
+        // guarded — once a registered version is found, a load failure (404 or
+        // SHA mismatch) must stay loud, otherwise a fresh start would silently
+        // fall back to the unversioned v1 payload.
+        var registered = null;
+        if (typeof VersionedMedia !== "undefined" &&
+            typeof VersionedMedia.resolve === "function") {
+            try {
+                registered = await VersionedMedia.resolve(url);
+            } catch (e) {
+                registered = null; // registry unavailable -> legacy path below
+            }
+        }
+        if (registered && registered.version != null &&
+            typeof VersionedMedia !== "undefined" &&
+            typeof VersionedMedia.load === "function") {
+            return await VersionedMedia.load(url, registered.version, registered.sha256);
+        }
         // Disk/tape images: always ship as .zst, so try compressed first.
         try {
             var got = await progress("media/" + url + ".zst");
