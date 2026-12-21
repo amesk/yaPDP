@@ -231,6 +231,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/manual/storage.md`, `docs/manual/ru/storage.md`,
   `docs/manual/controls.md`, `docs/manual/ru/controls.md`, `docs/FEATURES.md`)
 
+- **A fresh start boots the newest published version of a disk image.** When
+  the machine mounts a logical image with no saved state pinning its identity,
+  the registry resolves its highest registered version and reads that version's
+  locator instead of the unversioned payload; a missing locator or SHA-256
+  mismatch is an error, never a silent fallback to version 1. Saved states stay
+  pinned to the exact version and SHA-256 they were captured on
+  (`imageVersions`, with `imageFingerprints` translated through the registry),
+  so restoring an older state keeps mounting the older disk; a legacy state
+  with neither pins version 1, and the desktop bundle carries the non-v1
+  payloads and mounts the newest version under the logical name.
+  (`src/media-registry.js`, `src/browser-machine.js`, `src/snapshots.js`,
+  `src/tauri-bundled.js`, `tools/desktop-manifests.js`, `tools/build-desktop.js`,
+  `media/manifest.json`, `src-tauri/tauri.conf.json`,
+  `src-tauri/tauri.conf.full.json`, `src-tauri/tauri.conf.minimal.json`,
+  `tests/desktop-manifests.test.js`, `tests/legacy-state-version.test.js`,
+  `docs/image-registry.md`)
+
+- **Unix V5 with two user terminals and an LP11 has its own image.**
+  `media/unix-v5-ttys.dsk.zst` is a separate RK05 carrying Unix V5 with the
+  rebuilt `unix` kernel (paper-tape punch, two DL11 user terminals, LP11 line
+  printer), registered in `media/manifest.json` and
+  `media/media-metadata.json`; the new QuickBoot scenario `unix-v5-ttys`
+  ("Unix V5 (2 DL11 + LP11)") boots `unix` on rk0 with a VT52 console, a VT52
+  and a VT100 user terminal and the LP11. (`media/unix-v5-ttys.dsk.zst`,
+  `media/manifest.json`, `media/media-metadata.json`, `src/osboot.js`,
+  `src/tauri-bundled.js`, `tools/headless-machine.js`,
+  `tests/unix-v5-ttys-boot.test.js`)
+
+- **Unix V5 with two user terminals and an LP11 starts instantly from a
+  ready-state.** `states/unix-v5-ttys-ready.state.zst` resumes the machine
+  logged in as root with the VT52 console, TTY1 on a VT52, TTY2 on a VT100 and
+  the LP11 line printer; the snapshot is pinned by SHA-256 to version 1 of
+  `media/unix-v5-ttys.dsk.zst`, so it is only ever restored onto the image it was
+  captured from, and it is registered in `states/manifest.json` with `-full` and
+  `-small` previews and its OS card art.
+  (`states/unix-v5-ttys-ready.state.zst`, `states/manifest.json`,
+  `states/previews/unix-v5-ttys-ready-full.png`,
+  `states/previews/unix-v5-ttys-ready-small.png`, `tools/export-state.js`,
+  `tools/restore-state.js`, `tools/screenshots-os.js`,
+  `tools/state-annotations.json`, `assets/images/os/unix-v5-ttys.png`,
+  `landing/public/assets/images/os/unix-v5-ttys.png`)
+
 ### Changed
 
 - **CONFIG → Equipment has five device tabs: Console, TTY1, TTY2, Printer and
@@ -586,6 +628,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   next start with `bootDevice: "last"` boots the device the row named; a
   scenario variant key (`rk1vt52`, `rk1tty`) resolves to its underlying device
   before it is remembered. (`src/pdp11.js`, `tests/boot-explicit-last.test.js`)
+
+- **A CRT-console scenario starts with the console at normal size.** A saved
+  console zoom left in the browser is no longer carried into a quick-boot
+  scenario: a scenario whose console is a video terminal starts with
+  `vt52Zoom` reset to `[false, false, false]`, so the cabinet is shown unzoomed
+  instead of maximised. (`src/quickboot.js`)
 
 ### Removed
 
