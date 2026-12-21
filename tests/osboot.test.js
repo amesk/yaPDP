@@ -108,6 +108,28 @@ function run() {
         assert.deepStrictEqual(plain(rk0.steps),
             [{ send: "unix" }, { send: "root", waitFor: "login:" }]);
 
+        // Unix V5 with the 2dl kernel: a separate logical image on the stock
+        // rk0 drive, with two extra DL11 lines and the LP11 printer. The image
+        // installs its kernel as /unix, the same name the stock rk0.dsk uses.
+        const v5ttys = OSBoot.scenarioFor("unix-v5-ttys");
+        assert.ok(v5ttys, "unix-v5-ttys scenario should exist");
+        assert.strictEqual(v5ttys.label, "Unix V5 (2 DL11 + LP11)");
+        assert.strictEqual(v5ttys.boot, "boot rk0");
+        assert.strictEqual(v5ttys.bootDev, "rk0");
+        assert.strictEqual(v5ttys.url, "unix-v5-ttys.dsk");
+        assert.deepStrictEqual(plain(v5ttys.steps),
+            [{ send: "unix" }, { send: "root", waitFor: "login:" }]);
+        assert.strictEqual(v5ttys.autoLogin, true);
+        assert.strictEqual(v5ttys.hardware.console, "vt52");
+        assert.strictEqual(v5ttys.hardware.printer, true);
+        assert.strictEqual(v5ttys.hardware.vt11, false);
+        assert.strictEqual(v5ttys.hardware.userTerminals, 2,
+            "the kernel's 2dl config expects both extra DL11 lines");
+        assert.deepStrictEqual(plain(v5ttys.hardware.userTerminalTypes),
+            ["vt52", "vt100"]);
+        assert.strictEqual(v5ttys.hardware.forceUpperCaseOut, null,
+            "a VT52 CRT console prints both cases, so the fold is not applied");
+
         const rl0 = OSBoot.scenarioFor("rl0");
         assert.deepStrictEqual(plain(rl0.steps),
             [{ send: "rl(0,0)rlunix" }, { send: "", waitFor: "#" },
@@ -285,6 +307,12 @@ function run() {
         assert.deepStrictEqual(plain(rafos.map((s) => s.device).sort()),
             ["basic", "ed11", "lander", "odt11", "rafos"],
             "rafos.dsk should expose only the RAFOS scenario");
+
+        // The Unix V5 2dl image is a separate logical image on the rk0 drive.
+        const v5ttys = OSBoot.filterAvailable(["unix-v5-ttys.dsk"], []);
+        assert.deepStrictEqual(plain(v5ttys.map((s) => s.device).sort()),
+            ["basic", "ed11", "lander", "odt11", "unix-v5-ttys"],
+            "unix-v5-ttys.dsk should expose only the unix-v5-ttys scenario");
 
         // filterMounted stays a special case of filterAvailable.
         assert.deepStrictEqual(

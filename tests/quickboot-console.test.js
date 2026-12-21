@@ -365,6 +365,20 @@ function testLaunchBootPath() {
       "RAFOS must mount rafos.dsk in rk5");
   }
 
+  // Unix V5 with 2dl+LP11: a separate image on the stock rk0 drive; the first
+  // input typed is the kernel name as installed in that image (/unix).
+  {
+    const rec = launchSandbox("unix-v5-ttys");
+    rec.quickboot.launch("unix-v5-ttys", true);
+    assert.strictEqual(rec.boots[0].device, "rk0",
+      "unix-v5-ttys must preset the stock rk0 drive");
+    assert.strictEqual(rec.bindings.get("rk0"), "unix-v5-ttys.dsk",
+      "unix-v5-ttys must mount its own image on rk0");
+    rec.runTimers(1);
+    assertList(rec.sent, ["unix\r"],
+      "the first input typed must be the kernel name from the image");
+  }
+
   // Paper tapes keep the interactive loader and the typed BOOT PR.
   {
     const rec = launchSandbox("basic");
