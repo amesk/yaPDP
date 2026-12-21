@@ -1,0 +1,459 @@
+Delivered-To: alexei.eskenazi@gmail.com
+Received: by 2002:a05:612c:2a96:b0:629:2b5c:cecc with SMTP id in22csp1135635vqb;
+        Tue, 3 Nov 2026 19:00:04 -0800 (PST)
+X-Received: by 2002:a05:690e:b86:b0:674:11cf:a3d1 with SMTP id 956f58d0204a3-67a8d4aed18mr12140621d50.36.1793761204771;
+        Tue, 03 Nov 2026 19:00:04 -0800 (PST)
+ARC-Seal: i=2; a=rsa-sha256; t=1793761204; cv=pass;
+        d=google.com; s=arc-20260327;
+        b=cjBV28Ef3dVR2YsTGpy3oLzqp+ZIsdibzYArEgXvMC5P3vzzoXG68CbmZnkX577wCS
+         jykBFu23EWnb24WV7NoAUPzg6DPnWjbTsDQNAX2S8xa02Ghg5tOY56+VLVB0Rz5kHu5f
+         PENFpw71ZK0whB/8Pvc+v3kkPubwaopwV75bc62axeGlCTWdS4SWoow/ZdNj+if5nLYQ
+         XnnJs8NV0/rJNIEtDruuX5Y1u9ssV1+FqkmcV2l5Z1QqRwCrNvQivcBlr3o3wPNnqNxB
+         /zAdwTo3vlNqGKUo1Q0lS54okW0fs5k9WUnDvQQiaqZAOqlPStxXh8+ObPneR+32HqaA
+         tcDg==
+ARC-Message-Signature: i=2; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20260327;
+        h=mime-version:msip_labels:content-language:accept-language
+         :in-reply-to:references:message-id:date:thread-index:thread-topic
+         :subject:to:from:dkim-signature;
+        bh=PEDAtNUXcjkdeOKZd8TIkxKQQi6Lyck/qV4hYM6MpKs=;
+        fh=FLII0GKII9/agEpRxVbedFU0g5Xta9gOJ3r5+AHB6T0=;
+        b=qldGt9UCNkyUNG5Ak2wZnU6eZ1d8XPBi+411/USe0MEoUX9XDhg9n1IRCqRoZszm/u
+         ZhgiMiENGwI3sYm7oTIJ1J7cMH9z1Ki902Uy/CAH6Cr0uI5np3BzPyRU8poNaxe/1WI9
+         5VLhXpBSKGxaj2L/pgcHa/iEZmG6Ne858B+dhq4PrHaokvP4EV+HR6jV2391A/a7ZsK4
+         +Y/rmoD3MHp6J6vRam27Go3CImTWe/+UGT+16Z7uqsIrxUBkNLfQjFnMvxYqZXPspNyi
+         qHGc1vUa2HZQxmq03JCwBbgjMAUmV1A8A7hF5zilzRveu0tjZ5NmUb1JIvDbzmwytQ3G
+         depQ==;
+        dara=google.com
+ARC-Authentication-Results: i=2; mx.google.com;
+       dkim=pass header.i=@hotmail.com header.s=selector1 header.b=YATyQ1d+;
+       arc=pass (i=1);
+       spf=pass (google.com: domain of paulnank@hotmail.com designates 2a01:111:f403:d40d:: as permitted sender) smtp.mailfrom=paulnank@hotmail.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=hotmail.com
+Return-Path: <paulnank@hotmail.com>
+Received: from SY8PR01CU002.outbound.protection.outlook.com (mail-australiaeastazolkn190100000.outbound.protection.outlook.com. [2a01:111:f403:d40d::])
+        by mx.google.com with ESMTPS id 956f58d0204a3-67bee268bfbsi835306d50.149.2026.11.03.19.00.04
+        for <alexei.eskenazi@gmail.com>
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256);
+        Tue, 03 Nov 2026 19:00:04 -0800 (PST)
+Received-SPF: pass (google.com: domain of paulnank@hotmail.com designates 2a01:111:f403:d40d:: as permitted sender) client-ip=2a01:111:f403:d40d::;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@hotmail.com header.s=selector1 header.b=YATyQ1d+;
+       arc=pass (i=1);
+       spf=pass (google.com: domain of paulnank@hotmail.com designates 2a01:111:f403:d40d:: as permitted sender) smtp.mailfrom=paulnank@hotmail.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=hotmail.com
+ARC-Seal: i=1; a=rsa-sha256; s=arcselector10001; d=microsoft.com; cv=none;
+ b=qFLMgdtvulyNhuS5JIyPLrgIQMXXiApSqnGWWeaCQr+okHF2Ku05G7Uw68P/TaIh1EQYQTlMA6e31mYUpCNVqCc/dykHqTBXIRry0EZh64B90+Mq8Vb8mm43RLuCroc4E+J53mVSMTdWLK27FSYHWPqGXDth3+f//Vv3SW78t9PCPmJKTmbzH/cmpiHv9j86qVJ4Q1aToTI5wjXVWoSlzCd0wFZPpbyKIWP2nVjEYOc5fGTr+gagqWHQomWthlUFEBgxKukKxwM1T5l1cJrEiBf8bOvQ7uZEuNQtklnjWey9N+sF+UVN1ZtHAZqYI4SgKjWi5tAq7HgtDiRTKU4rNw==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=microsoft.com;
+ s=arcselector10001;
+ h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-AntiSpam-MessageData-ChunkCount:X-MS-Exchange-AntiSpam-MessageData-0:X-MS-Exchange-AntiSpam-MessageData-1;
+ bh=PEDAtNUXcjkdeOKZd8TIkxKQQi6Lyck/qV4hYM6MpKs=;
+ b=W/6r1zYwB6bHDVVyOkbpWimUHEhOFdGBqE186aetLsYaVJ44cdSmDvOIoDZ8A0Y9AseTlr91ULUdQywv9YRbTFqaMeiTnSJN1uSBKnIPWMfXJSoOFAzj+P3qRlWTKebh0k5+rCWkvGk0tUgfa07Tp+PjsD7VGpxCEAHZtszkLFWl9Z5MJQ7q0iGdPVDCtOYREfIJGMZQ25N+o5sEchmaxdm7Ip9LEB/i6Af/HP1D+SUN2dXIXKpKLoiYFCLEsEGvEmf7TwhjaeHsSD62uvby3T6pLkXflzc4q68i5H9fdHwKuuTh4mlEeBldaB0QhpdaqSXuGxeVabetK4TsEc8dow==
+ARC-Authentication-Results: i=1; mx.microsoft.com 1; spf=none; dmarc=none;
+ dkim=none; arc=none
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=hotmail.com;
+ s=selector1;
+ h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck;
+ bh=PEDAtNUXcjkdeOKZd8TIkxKQQi6Lyck/qV4hYM6MpKs=;
+ b=YATyQ1d+1lje2sjXG/LDqn8ekqAAKkaiM/82nS7ZCDGByzy2K/eBXt6Jk79RHYl1N8kdtprPLiqoE55s7pY/zb8KlR9apwXyCLTe9dEMVqBLtNLyR53lqJeRcpEaNTadhFayKx1SC7TiV7vskmHbDHdiAVEQOlSvm1PVvcO85NjdYdKXRpDRQFVISY8nVTiC6KafjG6+TCo4pIFTLKumwuAuN67Rrw7VXEKrR8Bnnz+eK0YrLnMBvgFFKdIXpaG/sTPJrjcK3lfchJA0xcWlwDkk8r+RvCrpE17QHFODyNyUuWwOR3v78Zu/7/V9FOwqAtrliSfPcYUU5erJd2qU6A==
+Received: from SY1P300MB297439.AUSP300.PROD.OUTLOOK.COM (2603:10c6:10:364::18)
+ by SY0P300MB0138.AUSP300.PROD.OUTLOOK.COM (2603:10c6:10:253::5) with
+ Microsoft SMTP Server (version=TLS1_2,
+ cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) id 15.21.592.9; Wed, 4 Nov 2026
+ 02:59:59 +0000
+Received: from SY1P300MB297439.AUSP300.PROD.OUTLOOK.COM
+ ([fe80::5918:628f:8137:c9e7]) by SY1P300MB297439.AUSP300.PROD.OUTLOOK.COM
+ ([fe80::5918:628f:8137:c9e7%6]) with mapi id 15.21.0592.007; Wed, 4 Nov 2026
+ 02:59:59 +0000
+From: Paul Nankervis <paulnank@hotmail.com>
+To: Alexei Eskenazi <alexei.eskenazi@gmail.com>
+Subject: Re: Thank you for helping bring the PDP-11 back to life
+Thread-Topic: Thank you for helping bring the PDP-11 back to life
+Thread-Index: AQHda+UGV4wvBCsImUKqgXyDIDyuGrcdOScB
+Date: Wed, 4 Nov 2026 02:59:59 +0000
+Message-ID:
+ <SY1P300MB2974391967F845C74E08C8F3E6CD682@SY1P300MB297439.AUSP300.PROD.OUTLOOK.COM>
+References:
+ <CAAdOtB8LO+svm-AXwsAAF+0UqGVh==dctMX2DCZF5+fEJ6ApYQ@mail.gmail.com>
+In-Reply-To:
+ <CAAdOtB8LO+svm-AXwsAAF+0UqGVh==dctMX2DCZF5+fEJ6ApYQ@mail.gmail.com>
+Accept-Language: en-AU, en-US
+Content-Language: en-AU
+X-MS-Has-Attach:
+X-MS-TNEF-Correlator:
+msip_labels:
+x-ms-exchange-messagesentrepresentingtype: 1
+x-ms-publictraffictype: Email
+x-ms-traffictypediagnostic: SY1P300MB297439:EE_|SY0P300MB0138:EE_
+x-ms-office365-filtering-correlation-id: 5e5a4d8b-56cb-4c30-6097-08df3a1fb6f9
+x-microsoft-antispam:
+ BCL:0;ARA:14566002|31061999003|25010399006|9400799043|15080799012|15030799006|25031999004|37011999003|51005399006|19110799012|8060799015|8062599012|24021099003|12091999003|1602099012|10035399007|40105399003|23131999003|102099032|56899033|3412199025|4302099013|440099028;
+x-microsoft-antispam-message-info:
+ =?Windows-1252?Q?6f0uOvbuozYqHPuAcCWdIkvSA8RzrED/MPOGuzJPJeqh1fpmdwAxkXpr?=
+ =?Windows-1252?Q?qlybwgyQWZ2z8WWgbtqaUeuHjs+jSDMtpAUAZUlrld1yJxIHRpJJ8eLi?=
+ =?Windows-1252?Q?vX6hHbPGp+vX88BOqMD8AkdNDoXTWP/CPnaYuV3+DfgUMMOHR1MxoQFu?=
+ =?Windows-1252?Q?ZcOTqUXMKBFM+Vlm8dec3+/U2k5EBHyXlwhVYxmljgNk+uFcVb206WQZ?=
+ =?Windows-1252?Q?kDzPmY6CWHUDHQNzv9ta/3fcxKtx/e+NfLbBCM6WRuZIx1xPr+1tpKrU?=
+ =?Windows-1252?Q?vL1xf7OE2A9YRAf8GpXOk6b7rjv07r6ho8FrvWPcqsHXf8ux/+36gDYg?=
+ =?Windows-1252?Q?8UopwBYYxzscT2Zaa/480KFdmJs9fdeFmkZFVOsOnT94HaCC1o8f+OrP?=
+ =?Windows-1252?Q?DnHUzYjyGMwfXS9MnTeMUg/tl2BFYVEEeHaBIPjWCdvc7X8FRS/ADbcV?=
+ =?Windows-1252?Q?aWIUcd7/bribhV0syJ9d2lfcF0RAfq6Q99yA1PgHZQmk1eLLb1F4EGBG?=
+ =?Windows-1252?Q?mxpqHlWkDpbXLkcOHduyj3bAf3MhrAanYWitGxY5HsDyoK9cEzkTBsqQ?=
+ =?Windows-1252?Q?mm4xyc4OHhSHVvHYPhXZS3O4IA60uYpA8thqVw+/rxo+QdeY8JBuJ5t/?=
+ =?Windows-1252?Q?wSCmYsTH2WINrtngMRc+wWAkHHY/fVeI9+D1vfDcJzPeRXeJzovwGNtX?=
+ =?Windows-1252?Q?TxMzz0tUYIJEcALKfwJ72KHVQ4y7z7LRb98m25O3MSyv35DEPah0hLS3?=
+ =?Windows-1252?Q?jaBZ/077ecOCxCmu1OzhSwN4JRLCQhKL8mPkAp7BMGAgGOY6EDLMukcy?=
+ =?Windows-1252?Q?A/net0vbNVjT/TlZB8HsfAc+T5UhfJYb2zkpEiPc07gawaoa7BkRvuw9?=
+ =?Windows-1252?Q?VNYfMqzk7JHJIuQYoG+Jyd1gWpCr10LvUByFluVMedLh5Cje5+7JxZn+?=
+ =?Windows-1252?Q?aHf1JEl+Pb9aXKXH1RK+v/bEMftbeNPxcgyiLgt9Cci5rYILSE/ZvN10?=
+ =?Windows-1252?Q?/D8I/WPDhu/Ibw6I0tNImNb4pKWM6tjXRS+C7HK5CwG/qidN742RkdNJ?=
+ =?Windows-1252?Q?O1Oy/iqohn/4BINJKev6C5mlnf+slCyQKV4XGNLxsMEF82Wl0nCTpdQq?=
+ =?Windows-1252?Q?wzAROAnUKpqJqGalRMTMCAroj2YgoOaCxVvjoS6Hi4KGR2rbonohWqUP?=
+ =?Windows-1252?Q?Mgi9XAG+pP2IAF2fMi91KV4vXwrGx3LAOJnWFAcZqG+jOCM6VAuzhpkD?=
+ =?Windows-1252?Q?0usP8jGGX4NG+xcBuaM=3D?=
+x-ms-exchange-antispam-messagedata-chunkcount: 1
+x-ms-exchange-antispam-messagedata-0:
+ =?Windows-1252?Q?tFaB0azeRiL5uFHobqEB3DwlXkGN56LDhbhoxOnvCb5IRc1PoHL+tyEt?=
+ =?Windows-1252?Q?Gnn2JSOZMNfUGcGRbP83y2XdbRGEWOOmg2f2cXSAhZqQFNZkx9WVCEGH?=
+ =?Windows-1252?Q?OWDgJ0JuWofKgO5HkAn576KfLmBnq0E7SXQ0Dea4Yjp0VSitrey9Pzma?=
+ =?Windows-1252?Q?W0tmzerrPgIBRWx9fp5ufVrlofNE/MDZ3c6dmEtmvv2CfG3ioUN8FQ7E?=
+ =?Windows-1252?Q?CSkZvFlhvYOMYooQzWPbaXzSAo0gD+48neXvOyRYv4u5HqKCvHFGbKma?=
+ =?Windows-1252?Q?0CSGgK6yTWlJsJF3EcgUzsJymksUIfbmUcxGNQtNUoYOD4XBThwYcaU5?=
+ =?Windows-1252?Q?+Gz8VCGmsS68tdPPzX/Z+WE2qAyXSr1hEnYMjJ8gwWkE2cqGEg/5jriJ?=
+ =?Windows-1252?Q?AQdiRBlURxT9N51bXOow4fxNng3sd+pD1Wd52ZBL/wKyhA6vvCKUwzDo?=
+ =?Windows-1252?Q?IgQKApokES8l12w0lQPL1bC1PMBUO1eY3g5YNUhtqW+WtQt87Vqm+Oyf?=
+ =?Windows-1252?Q?ntY2Qt0KBnVIw0FFRfNKmacLouELKTyTi6xSXcFFee/2cjCN87yT+bkJ?=
+ =?Windows-1252?Q?U94U/aK3ID226i0pZNF5NAcqtqokmBhW7iUkn2e6yd0j/NwMbwPkfrXW?=
+ =?Windows-1252?Q?hC6ODde0joF0jLCZVxTAJbMOfiP3YAewhuHlaeDiILUZ/DqieZwYn8C1?=
+ =?Windows-1252?Q?L6SzvLySfnWzdZBJbNdokLNuh1MOdl1nQ3h+obP8rE2fYvX2n4aU0Kjc?=
+ =?Windows-1252?Q?RLz3CugvHiMLJB9lwG5R+mtsOF6eQdGXg6jiFX5APGaQ9S+RbLcTcW0b?=
+ =?Windows-1252?Q?+LBEvhp7TqRu7mR3jvpjA39shi0Raughy9QrKHAryYSukWaFTSI0jMfI?=
+ =?Windows-1252?Q?QUowV6GlFuF0zsCYXjwOfYcksdRcP5XWskj/8TgbKg3+4C67YYcsEeK/?=
+ =?Windows-1252?Q?bXEWm1WYiCj7Ti7907fN8EPCHX0I30PHrW0vO3BM6icF9hG7n7dkczvM?=
+ =?Windows-1252?Q?Y8CZ4ihPRDhfIp+0/3tyJ4ExqpmJ34ykOzJH++C5xox3Un//tdK4fwco?=
+ =?Windows-1252?Q?zm7hRrF3DmkWB1rsZNl9wmTqUO7nhsIQzmpvXvPwkJr9xDgMD23r/OYy?=
+ =?Windows-1252?Q?LOQF4xv33DviRFuLh+mAbjwM8DZB8H2BpLvtrGiBQJuf+1VnbBiZZMkq?=
+ =?Windows-1252?Q?aYxAgaSnQlYrO6S3zTRjkOPC7qQgkfreRR9/SNcMh7ZBZ41K30DM2Nm1?=
+ =?Windows-1252?Q?HLsqWq5CyWQbbECCZYbabB7syXuyWBnIXnLLA2OPtylXho1lx8+DwBnQ?=
+ =?Windows-1252?Q?ZKv+p9CP70DAaoVcMtotCkYEHcRM8oemaa4vIiQUaXvdw1447BeLtcrY?=
+ =?Windows-1252?Q?iNarzZuH9IKdbqtuu9NHlZ9y5gU4+4q/BrYghF+uCMNtatAbuKknj6ax?=
+ =?Windows-1252?Q?b5G2BWuHZmXhQZpTKZOsEN5UixadJ8MEQO06/e0wbZNkGZfFefN0K4bc?=
+ =?Windows-1252?Q?V2qOp9z/5IFc1sFQgtZLqUtfzWHmI+S/moRSeIYkUJIlYavDRUk=3D?=
+Content-Type: multipart/alternative;
+	boundary="_000_SY1P300MB2974391967F845C74E08C8F3E6CD682SY1P300MB297439_"
+MIME-Version: 1.0
+X-OriginatorOrg: sct-15-20-9412-4-msonline-outlook-4606f.templateTenant
+X-MS-Exchange-CrossTenant-AuthAs: Internal
+X-MS-Exchange-CrossTenant-AuthSource: SY1P300MB297439.AUSP300.PROD.OUTLOOK.COM
+X-MS-Exchange-CrossTenant-RMS-PersistedConsumerOrg: 00000000-0000-0000-0000-000000000000
+X-MS-Exchange-CrossTenant-Network-Message-Id: 5e5a4d8b-56cb-4c30-6097-08df3a1fb6f9
+X-MS-Exchange-CrossTenant-originalarrivaltime: 04 Nov 2026 02:59:59.7598
+ (UTC)
+X-MS-Exchange-CrossTenant-fromentityheader: Hosted
+X-MS-Exchange-CrossTenant-id: 84df9e7f-e9f6-40af-b435-aaaaaaaaaaaa
+X-MS-Exchange-CrossTenant-rms-persistedconsumerorg: 00000000-0000-0000-0000-000000000000
+X-MS-Exchange-Transport-CrossTenantHeadersStamped: SY0P300MB0138
+
+--_000_SY1P300MB2974391967F845C74E08C8F3E6CD682SY1P300MB297439_
+Content-Type: text/plain; charset="Windows-1252"
+Content-Transfer-Encoding: quoted-printable
+
+Thank you for writing.
+Of all the responses I've received over the years, yours is one that I will=
+ remember.
+When I began work on the emulator, I simply wanted to recreate a small piec=
+e of my own past. I missed the experience of working on the PDP-11 systems =
+I knew as a programmer, and I wanted to see those familiar console lights a=
+gain. I certainly never imagined that the project would travel beyond my ow=
+n desk and eventually contribute, however indirectly, to someone else's wor=
+k.
+I was especially pleased to learn about yaPDP and the journey it has taken.=
+ The fact that it will become a permanent exhibit at the Yandex Museum is a=
+ wonderful achievement and a fitting way to introduce new generations to an=
+ important era of computing history.
+I am also very aware of the dedication required to build an emulator. These=
+ projects demand a great deal of patience, curiosity and determination, par=
+ticularly when documentation is incomplete and so much understanding has to=
+ be recovered through experimentation and careful investigation. The achiev=
+ement is very much your own.
+Reading about your goal of recreating not only the technical operation of t=
+hese systems, but also the experience of using them, resonated strongly wit=
+h me. That was very much the motivation behind my own work, and it is grati=
+fying to know that the same idea helped inspire another project.
+Thank you for your generous words and for taking the time to share your sto=
+ry. Knowing that something I created helped inspire a project that will all=
+ow museum visitors to experience a PDP-11 for themselves is a reward in its=
+elf.
+I look forward to exploring yaPDP.
+With best regards,
+Paul Nankervis
+
+________________________________
+From: Alexei Eskenazi <alexei.eskenazi@gmail.com>
+Sent: Wednesday, 4 November 2026 6:45 AM
+To: paulnank@hotmail.com <paulnank@hotmail.com>
+Subject: Thank you for helping bring the PDP-11 back to life
+
+
+Hello Paul,
+
+My name is Alexei, and I'm writing to say thank you.
+
+I'm not sure if you realize how far-reaching the impact of your work can be=
+. For
+me, your PDP-11 emulator became one of the stepping stones towards somethin=
+g
+quite personal.
+
+I grew up with computers from that era. I didn't discover the PDP-11 as a
+historical curiosity =97 I wanted to bring back something I had actually
+experienced in my childhood. The look and feel of those machines, the termi=
+nals,
+the paper tape, the disks, the distinctive way people interacted with compu=
+ters
+back then.
+
+When I read about the origins of your emulator, I recognized something very
+familiar. You wanted to see again the pattern of console lights you remembe=
+red
+from your days programming RSTS/E on a real PDP-11/45. You recreated that
+experience in software because you no longer had access to the original
+hardware. I found that especially meaningful: you weren't simply building a=
+n
+emulator, you were trying to recover a very particular memory of working wi=
+th a
+real machine.
+
+In a way, I am doing something similar, although from a different generatio=
+n and
+with my own memories. Your work helped me reconnect with that world and
+eventually inspired me to create my own project: yaPDP, a browser-based PDP=
+-11
+emulator.
+
+I've just completed version 0.4.0, and I thought this would be a good momen=
+t to
+write to you.
+
+My goal with yaPDP has never been just to emulate a processor or make old
+software run. I want to recreate something of the experience of working wit=
+h a
+computer from that era =97 not merely to preserve its technical details, bu=
+t to
+bring back the atmosphere of using one.
+
+The project has grown quite a bit, and there's something particularly grati=
+fying
+happening now: yaPDP is going to be installed as a permanent interactive ex=
+hibit
+at the Yandex Museum. Since placing a real, working PDP-11 there isn't feas=
+ible,
+it will serve as a dedicated virtual computer terminal. Something that star=
+ted
+as my personal attempt to reconnect with the computing world of my childhoo=
+d
+will soon allow museum visitors to experience it firsthand.
+
+I wanted you to know that your work played a part in making this possible. =
+Even
+if we have never met, your contribution to the PDP-11 community reached som=
+eone
+who went on to build something of his own.
+
+Thank you for your work, and for helping keep this fascinating world alive.
+
+I hope you're doing well, and I'd be delighted if you had a chance to take =
+a
+look at yaPDP:
+
+<https://amesk.github.io/yaPDP/>
+
+The source code is available here:
+
+<https://github.com/amesk/yaPDP>
+
+With best regards,
+
+Alexei Eskenazi
+
+--_000_SY1P300MB2974391967F845C74E08C8F3E6CD682SY1P300MB297439_
+Content-Type: text/html; charset="Windows-1252"
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+<head>
+<meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3DWindows-1=
+252">
+<style type=3D"text/css" style=3D"display:none;"> P {margin-top:0;margin-bo=
+ttom:0;} </style>
+</head>
+<body dir=3D"ltr">
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+Thank you for writing.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+Of all the responses I've received over the years, yours is one that I will=
+ remember.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+When I began work on the emulator, I simply wanted to recreate a small piec=
+e of my own past. I missed the experience of working on the PDP-11 systems =
+I knew as a programmer, and I wanted to see those familiar console lights a=
+gain. I certainly never imagined
+ that the project would travel beyond my own desk and eventually contribute=
+, however indirectly, to someone else's work.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+I was especially pleased to learn about yaPDP and the journey it has taken.=
+ The fact that it will become a permanent exhibit at the Yandex Museum is a=
+ wonderful achievement and a fitting way to introduce new generations to an=
+ important era of computing history.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+I am also very aware of the dedication required to build an emulator. These=
+ projects demand a great deal of patience, curiosity and determination, par=
+ticularly when documentation is incomplete and so much understanding has to=
+ be recovered through experimentation
+ and careful investigation. The achievement is very much your own.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+Reading about your goal of recreating not only the technical operation of t=
+hese systems, but also the experience of using them, resonated strongly wit=
+h me. That was very much the motivation behind my own work, and it is grati=
+fying to know that the same idea
+ helped inspire another project.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+Thank you for your generous words and for taking the time to share your sto=
+ry. Knowing that something I created helped inspire a project that will all=
+ow museum visitors to experience a PDP-11 for themselves is a reward in its=
+elf.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+I look forward to exploring yaPDP.</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+With best regards,</div>
+<div class=3D"elementToProof" style=3D"line-height: 20px; margin-top: 1em; =
+margin-bottom: 1em; font-family: Calibri, Helvetica, sans-serif; font-size:=
+ 12pt; color: rgb(0, 0, 0);">
+Paul Nankervis</div>
+<div class=3D"elementToProof" style=3D"font-family: Calibri, Helvetica, san=
+s-serif; font-size: 12pt; color: rgb(0, 0, 0);">
+<br>
+</div>
+<div id=3D"appendonsend"></div>
+<hr style=3D"display:inline-block;width:98%" tabindex=3D"-1">
+<div id=3D"divRplyFwdMsg" dir=3D"ltr"><font face=3D"Calibri, sans-serif" st=
+yle=3D"font-size:11pt" color=3D"#000000"><b>From:</b> Alexei Eskenazi &lt;a=
+lexei.eskenazi@gmail.com&gt;<br>
+<b>Sent:</b> Wednesday, 4 November 2026 6:45 AM<br>
+<b>To:</b> paulnank@hotmail.com &lt;paulnank@hotmail.com&gt;<br>
+<b>Subject:</b> Thank you for helping bring the PDP-11 back to life</font>
+<div>&nbsp;</div>
+</div>
+<div>
+<div dir=3D"ltr"><br>
+Hello Paul,<br>
+<br>
+My name is Alexei, and I'm writing to say thank you.<br>
+<br>
+I'm not sure if you realize how far-reaching the impact of your work can be=
+. For<br>
+me, your PDP-11 emulator became one of the stepping stones towards somethin=
+g<br>
+quite personal.<br>
+<br>
+I grew up with computers from that era. I didn't discover the PDP-11 as a<b=
+r>
+historical curiosity =97 I wanted to bring back something I had actually<br=
+>
+experienced in my childhood. The look and feel of those machines, the termi=
+nals,<br>
+the paper tape, the disks, the distinctive way people interacted with compu=
+ters<br>
+back then.<br>
+<br>
+When I read about the origins of your emulator, I recognized something very=
+<br>
+familiar. You wanted to see again the pattern of console lights you remembe=
+red<br>
+from your days programming RSTS/E on a real PDP-11/45. You recreated that<b=
+r>
+experience in software because you no longer had access to the original<br>
+hardware. I found that especially meaningful: you weren't simply building a=
+n<br>
+emulator, you were trying to recover a very particular memory of working wi=
+th a<br>
+real machine.<br>
+<br>
+In a way, I am doing something similar, although from a different generatio=
+n and<br>
+with my own memories. Your work helped me reconnect with that world and<br>
+eventually inspired me to create my own project: yaPDP, a browser-based PDP=
+-11<br>
+emulator.<br>
+<br>
+I've just completed version 0.4.0, and I thought this would be a good momen=
+t to<br>
+write to you.<br>
+<br>
+My goal with yaPDP has never been just to emulate a processor or make old<b=
+r>
+software run. I want to recreate something of the experience of working wit=
+h a<br>
+computer from that era =97 not merely to preserve its technical details, bu=
+t to<br>
+bring back the atmosphere of using one.<br>
+<br>
+The project has grown quite a bit, and there's something particularly grati=
+fying<br>
+happening now: yaPDP is going to be installed as a permanent interactive ex=
+hibit<br>
+at the Yandex Museum. Since placing a real, working PDP-11 there isn't feas=
+ible,<br>
+it will serve as a dedicated virtual computer terminal. Something that star=
+ted<br>
+as my personal attempt to reconnect with the computing world of my childhoo=
+d<br>
+will soon allow museum visitors to experience it firsthand.<br>
+<br>
+I wanted you to know that your work played a part in making this possible. =
+Even<br>
+if we have never met, your contribution to the PDP-11 community reached som=
+eone<br>
+who went on to build something of his own.<br>
+<br>
+Thank you for your work, and for helping keep this fascinating world alive.=
+<br>
+<br>
+I hope you're doing well, and I'd be delighted if you had a chance to take =
+a<br>
+look at yaPDP:<br>
+<br>
+&lt;<a href=3D"https://amesk.github.io/yaPDP/" originalsrc=3D"https://amesk=
+.github.io/yaPDP/">https://amesk.github.io/yaPDP/</a>&gt;<br>
+<br>
+The source code is available here:<br>
+<br>
+&lt;<a href=3D"https://github.com/amesk/yaPDP" originalsrc=3D"https://githu=
+b.com/amesk/yaPDP">https://github.com/amesk/yaPDP</a>&gt;<br>
+<br>
+With best regards,<br>
+<br>
+Alexei Eskenazi<br>
+</div>
+</div>
+</body>
+</html>
+
+--_000_SY1P300MB2974391967F845C74E08C8F3E6CD682SY1P300MB297439_--
