@@ -1,0 +1,177 @@
+Delivered-To: alexei.eskenazi@gmail.com
+Received: by 2002:a59:cca6:0:b0:634:7a4b:bdf6 with SMTP id p6csp113765vqv;
+        Wed, 4 Nov 2026 22:05:07 -0800 (PST)
+X-Received: by 2002:a05:6000:2387:b0:48f:d7cd:a5ac with SMTP id ffacd0b85a97d-48fd7cda71emr7480400f8f.0.1793858706841;
+        Wed, 04 Nov 2026 22:05:06 -0800 (PST)
+ARC-Seal: i=1; a=rsa-sha256; t=1793858706; cv=none;
+        d=google.com; s=arc-20260327;
+        b=M2WUZqId+BzFP2eWKr/T2rzO0nk3Eln3ilNH+iYQeqAhvtI8dvb9HLI5Vo5Nj8G0xr
+         lPPlrTrZkyKg+cuHOgMNFlZFPgfKJHcYoZjpY+xyqgfPxS6SuCaF/1EblDKRyKxBbVeQ
+         YGX6D+6JjrcY0mQjr7RnwjSz7OIuqLAIsqNIzZQJLLiWRQb1wE6Q6od7bsKkvXaFbq2Q
+         v5ElyLpOt2WelfhKc1JAUqt2s3XXZ4hzqUBMqQ+MWP13Dihgn17WWGIROD9p8FRxANij
+         z5qZOSsZdGf4BQ3pq4QU2r4eoNQEYiC/PZHb9ott8Ep6bj2pJPuMr1HHttfsLJdwSa/D
+         8tXg==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20260327;
+        h=content-transfer-encoding:message-id:user-agent:references
+         :in-reply-to:subject:to:from:date:mime-version:dkim-signature;
+        bh=J2h15jLwzCtUjgC+5g2Fts2cZC1hyXSJ0zHSQilwilg=;
+        fh=FLII0GKII9/agEpRxVbedFU0g5Xta9gOJ3r5+AHB6T0=;
+        b=WKQXaTGXURJepYwZUcmGL7feMy1N22Ea0bhjzScVEWADQhjahEvNd6kOCoFefWVJQJ
+         hpt5+Lc5U4J7/qnwGhbgb0pF3YTpT7qebqbXR8fbYUJ0MM7ToCxfWrC+ZdmdNGBd22sQ
+         0i0iPNaIZu+hDKNXVLZW5Z1M3hLFNY2tOLblHr58a0POzmqSLLspsq/MalwmOr3TvvsX
+         JcvrTw/C0N2hrNEvniA60LbZNhWgAjmTW05Nkk2bER69EucvkE3gXsiaykjh1IgsNjjd
+         eHlK0sBQHCHHOemX5KH/LDhKoks53esIeITQDMHkC8yubkqRB5VwDJAM/XbP/B0CZb+Z
+         KAmA==;
+        dara=google.com
+ARC-Authentication-Results: i=1; mx.google.com;
+       dkim=pass header.i=@masswerk.at header.s=dkim11 header.b=KVI7h4ve;
+       spf=pass (google.com: domain of n.landsteiner@masswerk.at designates 81.19.149.123 as permitted sender) smtp.mailfrom=n.landsteiner@masswerk.at;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=masswerk.at
+Return-Path: <n.landsteiner@masswerk.at>
+Received: from mx13lb.world4you.com (mx13lb.world4you.com. [81.19.149.123])
+        by mx.google.com with ESMTPS id ffacd0b85a97d-48fed833fabsi8105603f8f.184.2026.11.04.22.05.03
+        for <alexei.eskenazi@gmail.com>
+        (version=TLS1_2 cipher=ECDHE-ECDSA-AES128-GCM-SHA256 bits=128/128);
+        Wed, 04 Nov 2026 22:05:03 -0800 (PST)
+Received-SPF: pass (google.com: domain of n.landsteiner@masswerk.at designates 81.19.149.123 as permitted sender) client-ip=81.19.149.123;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@masswerk.at header.s=dkim11 header.b=KVI7h4ve;
+       spf=pass (google.com: domain of n.landsteiner@masswerk.at designates 81.19.149.123 as permitted sender) smtp.mailfrom=n.landsteiner@masswerk.at;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=masswerk.at
+DKIM-Signature: v=1; a=rsa-sha256; q=dns/txt; c=relaxed/relaxed; d=masswerk.at
+	; s=dkim11; h=Content-Transfer-Encoding:Content-Type:Message-ID:References:
+	In-Reply-To:Subject:To:From:Date:MIME-Version:Sender:Reply-To:Cc:Content-ID:
+	Content-Description:Resent-Date:Resent-From:Resent-Sender:Resent-To:Resent-Cc
+	:Resent-Message-ID:List-Id:List-Help:List-Unsubscribe:List-Subscribe:
+	List-Post:List-Owner:List-Archive;
+	bh=J2h15jLwzCtUjgC+5g2Fts2cZC1hyXSJ0zHSQilwilg=; b=KVI7h4veBxJq6IeCAAic1Sirhw
+	KnsgTTL1zq1fps+CTu5/oXfFblbyEeQzanqzxYU/xDfQUM/FRbc3f+R+Ze5blpa0Naco/MIKvKGqp
+	oljx36KO/GW6I/IyWlQeiJlR3TCzd2NGTGv2CI9/xwRX78Gie7PM1dnzst2GuDK1+kC0=;
+Received: from [81.19.149.44] (helo=webmail.world4you.com)
+	by mx13lb.world4you.com with esmtpa (Exim 4.97.1)
+	(envelope-from <n.landsteiner@masswerk.at>)
+	id 1xOqat-000000000oH-0zup
+	for alexei.eskenazi@gmail.com;
+	Thu, 05 Nov 2026 07:05:03 +0100
+MIME-Version: 1.0
+Date: Thu, 05 Nov 2026 07:05:03 +0100
+From: Norbert Landsteiner <n.landsteiner@masswerk.at>
+To: Alexei Eskenazi <alexei.eskenazi@gmail.com>
+Subject: =?UTF-8?Q?Re=3A_Google60_and_yaPDP_=E2=80=94_thank_you_and_a_per?=
+ =?UTF-8?Q?mission_request?=
+In-Reply-To: <CAAdOtB-8PUOkCpHDEwUvN46XPY7aHD-CDSwEW7+gJ584G117qQ@mail.gmail.com>
+References: <CAAdOtB-8PUOkCpHDEwUvN46XPY7aHD-CDSwEW7+gJ584G117qQ@mail.gmail.com>
+User-Agent: World4You Webmail
+Message-ID: <d09ef9f2d76fb5155b750811ed3e24bc@masswerk.at>
+X-Sender: n.landsteiner@masswerk.at
+Content-Type: text/plain; charset=UTF-8;
+ format=flowed
+Content-Transfer-Encoding: 8bit
+X-AV-Do-Run: Yes
+
+Dear Alexei,
+
+
+first, many thanks for writing me, you're welcome!
+
+I think, the main reason why Google60 worked that well was that there 
+was still the public Web Google Search API. One crucial problem with 
+vintage computing for a broader audience is the question what we should 
+do with this and what any of this even means. Now, everybody knows how 
+to search, this is an open ended experience, and querying some kind of 
+database doesn't feel totally out of place for these machines. 
+Otherwise, we would need to learn some basic OS commands, learn how to 
+use an application, and if it isn't something like Sketchpad on the 
+TX-0, we don't really what to do with this without a cause or a reason 
+to use this, in the first place. Meaning, we won't really use it. Web 
+search solved all these issues at once, and it transferred the focus 
+from the task and how to accomplish it to the presentation.
+
+Speaking of the presentation, there were some compromises made. E.g., 
+the punchcard input works really more like an HTML input field and not 
+like a card punch (it's really the wrong parts that move, and the 
+keyboard is more like the one of a Teletype, because finding one's way 
+on the real thing and its modes may be another road block), but it still 
+conveys a mechanical feel. So the focus is more on transposing the 
+impression and not so much on accuracy of the historic presentation. The 
+same goes for the printer font, which is meant to look somewhat akin to 
+an IBM high speed printer, but also is much narrower to fit the purpose 
+(and frankly, I didn't feel like coming up with entirely new font from 
+scratch for this.) Also, a real printer would probably just result in a 
+staple of fan folds, while we really want to see the process in progress 
+and then directly interact with this by scrolling, so it's really more 
+like a Teletype that somehow features a printer-like font. Or, we can't 
+render entire vacuum colons on the screen, so we get some mechanical 
+tension roller action for the tape unit, etc. Still, we fill in those 
+details with something that we deem appropriate for this kind of 
+presentation and its purpose, which probably does the "magic".
+
+
+Regarding the script or parts of this, I'm glad if this lives on, 
+especially, if it's for a museum and/or in the context of this. Feel 
+free to use them.
+
+
+Best regards,
+Norbert
+
+
+On 05.11.2026 05:25, Alexei Eskenazi wrote:
+> Dear Norbert,
+> 
+> I first came across your projects more than a dozen years ago, and
+> they made a tremendous impression on me. What I found particularly
+> remarkable was the way they recreated not just the appearance of
+> vintage computers, but the atmosphere and experience of using them —
+> the feeling of actually stepping into another era.
+> 
+> So, when I started working on yaPDP, a browser-based PDP-11 emulator,
+> I remembered your work. Google60 was one of the projects that came to
+> mind immediately, and it became an important source of inspiration for
+> yaPDP.
+> 
+> I have recently released version 0.4.0, and is now being prepared for
+> installation as a permanent exhibit at the Yandex Museum.
+> 
+> Your Google60 implementation was also an important technical
+> reference. When developing the printer emulation in yaPDP, I used some
+> of the ideas and structural approaches from Google60 as a starting
+> point, while developing the actual device emulation for DEC
+> peripherals.
+> 
+> Some parts of the original printing logic and animation structure also
+> found their way into the resulting implementation, although they have
+> since been substantially modified and extended.
+> 
+> This eventually grew into a separate printer subsystem supporting the
+> Teletype Model 33 ASR and the DEC LP11 line printer, with their
+> distinct operating characteristics and paper-handling mechanisms.
+> 
+> I have retained an explicit acknowledgment of Google60 and your work
+> in the source code.
+> 
+> The project is published on GitHub under the MIT license:
+> https://github.com/amesk/yaPDP
+> 
+> The adapted printer implementation can be found here:
+> https://github.com/amesk/yaPDP/blob/master/src/g60printer.js
+> 
+>  I would like to ask for your permission to incorporate the ideas and
+> structural approaches from your Google60 implementation into yaPDP,
+> and to continue using and developing them in the project's browser and
+> desktop builds, as well as in the planned museum installation and
+> future releases.
+> 
+> I understand that Google60 is published with an all-rights-reserved
+> notice, so I do not want to assume that the original code can be
+> redistributed under yaPDP's MIT license. If you are willing to grant
+> permission, I would be happy to follow any attribution requirements or
+> licensing terms you consider appropriate. I would also be glad to
+> discuss a separate license if that is preferable.
+> 
+> Thank you again for your work. It is quite special to realize that a
+> project I admired so many years ago has now become part of something I
+> have been building myself.
+> 
+> Best regards,
+> Alexei
