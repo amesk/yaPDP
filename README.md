@@ -47,19 +47,24 @@ This repository is the result: **yaPDP**. Welcome to the machine.
 
 <table>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <img src="assets/images/manual/terminal-vt52.png" alt="DEC VT52 Terminal" width="100%"/>
       <br/>
       <sub><b>DEC VT52 Video Terminal</b></sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <img src="assets/images/manual/terminal-vt100.png" alt="DEC VT100 Terminal" width="100%"/>
       <br/>
       <sub><b>DEC VT100 Video Terminal</b></sub>
     </td>
+    <td align="center" width="34%">
+      <img src="assets/images/manual/terminal-ie15.png" alt="15IE-00-013 Terminal" width="100%"/>
+      <br/>
+      <sub><b>15IE-00-013 Video Terminal (Elektronika, Cyrillic)</b></sub>
+    </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
+    <td align="center" colspan="3">
       <img src="assets/images/os/basic.png" alt="PDP-11 Running BASIC" width="100%"/>
       <br/>
       <sub><b>Running BASIC-11 on the PDP-11</b></sub>

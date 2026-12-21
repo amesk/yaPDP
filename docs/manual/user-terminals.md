@@ -2,11 +2,12 @@
 
 Up to two user video terminals (shown only when configured on the CONFIG
 page) let guest OSes
-that prefer video terminals run side by side. Each is a **DECscope VT52** or a **DEC VT100**,
-chosen independently (`None | VT52 | VT100`), and each is drawn in the cabinet of the
-terminal you picked — the DECscope's slanted monoblock (an off-white moulded-plastic cabinet with a vent
-grille, a recessed screen in a deep bezel and a plain side panel with a raised ridge) or the VT100's own
-enclosure. Input comes from the physical keyboard, as on the original machines.
+that prefer video terminals run side by side. Each is a **DECscope VT52**, a **15IE-00-013** or a
+**DEC VT100**, chosen independently (`None | VT52 | 15IE-00-013 | VT100`), and each is drawn in
+the cabinet of the terminal you picked — the DECscope's slanted monoblock (an off-white
+moulded-plastic cabinet with a vent grille, a recessed screen in a deep bezel and a plain side
+panel with a raised ridge), the VT100's own enclosure or the 15IE's green-tube cabinet. Input
+comes from the physical keyboard, as on the original machines.
 
 Each serial line — the console, TTY 1 and TTY 2 — has its **own DL11 line
 speed** on the CONFIG page, from 110 to 19200 baud (9600 by default, what the
@@ -22,6 +23,10 @@ A user VT52 terminal (TTY 1) running an interactive session.{.shot-caption}
 ![A user VT100 terminal](assets/images/manual/terminal-vt100.png){.shot}
 
 A user VT100 terminal (TTY 2) — same page, same behaviour, its own cabinet.{.shot-caption}
+
+![A user 15IE-00-013 terminal](assets/images/manual/terminal-ie15.png){.shot}
+
+A user 15IE-00-013 terminal (TTY 2) — the VT52-class Soviet terminal, its own cabinet and the KOI-7 character generator.{.shot-caption}
 
 - **Font.** Text is rendered in the authentic `fritzm/vt52` bitmap display font (`monospace` is the fallback until the webfont loads).
 - **Clear screen.** Clear screen (ESC E) and form feed (`^L`) both wipe the display and home the cursor, so `clear` and multi-page nroff/man output start each page from the top row.

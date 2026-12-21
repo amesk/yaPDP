@@ -5,8 +5,8 @@
 Use the sidebar to switch between:
 
 - **[Panel](#front-panel)** — the front panel with switches and LEDs.
-- **[Console](#console)** — the operator console: a Model 33 ASR teletype, or a DECscope VT52 / DEC VT100 when the console terminal is a video terminal.
-- **[TTY 1 / TTY 2](#user-terminals)** — user video terminals (VT52 or VT100), shown only when configured.
+- **[Console](#console)** — the operator console: a Model 33 ASR teletype, or a DECscope VT52 / 15IE-00-013 / DEC VT100 when the console terminal is a video terminal.
+- **[TTY 1 / TTY 2](#user-terminals)** — user video terminals (VT52, 15IE-00-013 or VT100), shown only when configured.
 - **[Printer](#printer)** — the LP11 line printer page, shown only when configured.
 - **[Display](#vt11)** — the VT11 vector-graphics CRT page, shown only when configured.
 - **[Storage](#storage)** — storage media in three tabs: Images (import, selection, Delete, Download, Reset image / Reset all on the image library; the default tab), Drive Assignments (the mount / unmount / boot rows) and Paper Tapes (reader, Download tape / Delete tape for the selected tape image, punch export).
