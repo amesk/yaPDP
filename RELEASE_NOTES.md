@@ -395,8 +395,9 @@ The yaPDP project has moved to GitHub:
 - The **DEC LP11 line printer** gets a full DEC-style cabinet with a rising
   paper page, a hood, an indicator panel and a working ON LINE key.
 - The **DECscope VT52** gets a faithful cabinet (slanted beige monoblock,
-  dark grey-green glass, scanline tuning), the authentic fritzm/vt52 bitmap
-  font and the missing escape sequences (IRM insert mode, ESC L/M).
+  dark grey-green glass, scanline tuning), a display font recreated from the
+  terminal's original character generator and the missing escape sequences
+  (IRM insert mode, ESC L/M).
 - The **front panel** is now controllable by clicking the OFF/POWER/LOCK
   position labels, and a bootstrap sticky note adds "Help Me!"/"Bootstrap
   now!" assistance with a power-off guard.
@@ -427,7 +428,8 @@ The yaPDP project has moved to GitHub:
 ### DECscope VT52
 
 - Authentic cabinet with proportional window scaling and scanline tuning.
-- Real fritzm/vt52 bitmap display font and the DEC 'digital' wordmark.
+- A display font recreated from the terminal's original character generator
+  and the DEC 'digital' wordmark.
 - IRM insert mode, ESC L/M and other previously missing escape sequences.
 - New VT52 text mode option (with the shared PasteUtil paste helper).
 

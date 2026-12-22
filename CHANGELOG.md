@@ -100,12 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `css/pdp11.css`, `src/dialect/ie15.js`, `src/terminal-core.js`,
   `tests/ie15.test.js`, `tests/ie15-svg-backdrop.test.js`)
 
-- **All three video terminals render with their own character generators.** The
-  VT52/DECscope, the VT100 and the 15IE-00-013 no longer share a single face:
-  each dialect draws its canvas and its text mode with the original DEC and
-  Elektronika glyphs and cell grids — `DEC-VT52`, `DEC VT100` and `Elektronika
-  15IE-00-013` — with the VT100 face scoped to `[data-dialect="vt100"]` text
-  mode; non-ASCII glyphs are placed cell by cell in canvas mode and the
+- **Each video terminal renders in its own display font, recreated from its
+  historical character generator.** The DECscope VT52, the DEC VT100 and the
+  15IE-00-013 no longer share a single face: each dialect draws its canvas and
+  its text mode with the original DEC and Elektronika glyphs and cell grids —
+  `DEC-VT52`, `DEC VT100` and `Elektronika 15IE-00-013` — with the VT100 face
+  scoped to `[data-dialect="vt100"]` text mode; non-ASCII glyphs are placed
+  cell by cell in canvas mode and the
   plain-text field uses the terminal's own cell width, so Cyrillic rows line up
   with the Latin ones. (`assets/fonts/DEC-VT52.woff2`,
   `assets/fonts/DEC-VT100.woff2`,
