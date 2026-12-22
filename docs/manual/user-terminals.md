@@ -28,7 +28,7 @@ A user VT100 terminal (TTY 2) — same page, same behaviour, its own cabinet.{.s
 
 A user 15IE-00-013 terminal (TTY 2) — the VT52-class Soviet terminal, its own cabinet and the KOI-7 character generator.{.shot-caption}
 
-- **Font.** Text is rendered in the authentic `fritzm/vt52` bitmap display font (`monospace` is the fallback until the webfont loads).
+- **Font.** Each terminal renders in its own display font, recreated from the font stored in the terminal's ROM — the DECscope VT52, the DEC VT100 and the 15IE-00-013 each have their own (`monospace` is the fallback until the webfont loads).
 - **Clear screen.** Clear screen (ESC E) and form feed (`^L`) both wipe the display and home the cursor, so `clear` and multi-page nroff/man output start each page from the top row.
 - **CRT simulation (optional).** A pure-CSS effect adds brightness flicker, scanline shimmer and a vertical-hold roll band.
 - **Text mode (optional).** Renders the terminal as a plain text field instead of the canvas, enabling native text selection and Windows Clipboard (`Ctrl+C` / `Ctrl+V` / right-click paste) for fast source-code entry — at the cost of the SGR emphasis rendering.

@@ -1081,12 +1081,12 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="rounded border border-[#3a3528] bg-[#13110d] p-3">
             <strong className="text-[#e8d080] block mb-1">
-              {lang === 'en' ? 'Authentic VT52 Font' : 'Шрифт fritzm/vt52'}
+              {lang === 'en' ? 'Each Terminal\'s Own Font' : 'Шрифт каждого терминала'}
             </strong>
             <p className="text-[#c8b890]">
               {lang === 'en'
-                ? 'Rendered in authentic fritzm/vt52 bitmap display font (monospace fallback until loaded).'
-                : 'Отображение символов точным растровым шрифтом fritzm/vt52.'}
+                ? 'Each terminal renders in its own display font, recreated from the font stored in the terminal\'s ROM (monospace fallback until loaded).'
+                : 'Каждый терминал выводит текст собственным шрифтом, воссозданным из шрифта, записанного в ПЗУ терминала.'}
             </p>
           </div>
           <div className="rounded border border-[#3a3528] bg-[#13110d] p-3">
