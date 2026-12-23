@@ -6,7 +6,7 @@ Proposed architecture, for review before implementation.
 
 This document defines the resource model needed for portable snapshots and Share packages. It does **not** implement Share bundling, migrate existing media, or change the `.state.zst` format.
 
-The target for the first public 0.4.0 release is one canonical resource identity: SHA-256 over uncompressed resource bytes. Pre-0.4.0 fingerprint compatibility is intentionally not a release requirement.
+The canonical resource identity has been SHA-256 over uncompressed resource bytes since the public 0.4.0 release, and the content-versioned media registry shipped in 0.5.0 builds on it. Pre-0.4.0 fingerprint compatibility was never a release requirement.
 
 ## Problem statement
 
