@@ -4,7 +4,7 @@ Where the project is going. Each item is one or two lines — details live in
 linked docs/issues. Known emulator bugs are tracked separately in
 [known-issues.md](known-issues.md); this file is for direction, not defects.
 
-## Next release (0.5.0)
+## Next release (0.6.0)
 
 - _No open items yet._
 
@@ -15,7 +15,7 @@ linked docs/issues. Known emulator bugs are tracked separately in
   (`src/core/` + `src/devices/`, `browser-machine.js`) is the only machine
   layer. Tracked as [#18](https://github.com/amesk/yaPDP/issues/18).
 
-## Planned for 0.4.0 — shipped 2026-10-28
+## Planned for 0.4.0 — shipped 2026-10-30
 
 - **Shareable and reproducible emulator states.** Snapshots should be portable:
   import and export, and loading one from an external URL. A snapshot carries
@@ -113,28 +113,155 @@ linked docs/issues. Known emulator bugs are tracked separately in
   the reboot/power-off confirms onto the arbiter, and delete the ad-hoc
   `window.__autoloadAbort()` / `yieldToOperator()` call sites.
 
-- **XXDP diagnostics as an authenticity gate.** XXDP is DEC's own field
-  diagnostics OS; run actual DEC diagnostics (CPU/memory/controller) inside
-  the emulator and wait for their verdict — the era's own test equipment
-  certifying the emulation, as an e2e extension. Bonus fact for the Habr
-  series: XXDP's name comes from the DECsystem-10/20 world.
-- **ULTRIX-11 multi-user panic** — root cause found: the image's `getty`
-  lines need two extra DL11 terminals, now declared by the quick-boot
-  scenario; tracked as [#15](https://github.com/amesk/yaPDP/issues/15),
-  details in known-issues.md.
 - **e2e-teletype-tape "HERE IS" flake** — root cause found: the LINE check
   required the station id to appear contiguously in the guest output, but the
   drum's leading CR makes KMON print its own response in the middle of the
   asynchronous echo (the bytes themselves arrive in order). The check now
   matches the id as an ordered subsequence; tracked as
   [#16](https://github.com/amesk/yaPDP/issues/16).
-- **Landing: manual search.** The EN/RU toggle and the design tokens are
-  already ported from the AI Studio remix; manual search is the last idea from
-  it still unclaimed.
-- **Full-disk write-back UX.** Guest writes already persist (DiskStore
-  overlay); surface it in the UI (dirty indicators, reset-to-pristine).
 
-## Done (0.4.0) — unreleased
+- **Decouple equipment models from presentation.** Gradually separate the
+  logical models and state of operator equipment from their visual
+  representations and browser-specific implementations. The same equipment
+  interfaces should support the existing SVG/DOM UI, headless operation,
+  automation and potential alternative presentations, without making a
+  particular rendering technology an architectural dependency.
+
+- **Headless operation and automation API.** Evolve the existing headless
+  machine interfaces into a stable API for automated operation, testing,
+  scripting and reproducible historical scenarios. Keep machine execution,
+  equipment behaviour and presentation concerns independently usable.
+
+- **Preserve provenance and historical correspondence.** Document the
+  provenance of preserved software, disk images, source code and other
+  historical materials. Archive relevant correspondence, permissions,
+  attribution records and restoration notes alongside the project
+  documentation. Started in 0.5.0: `docs/acknowledgements/` archives the
+  author correspondence with Norbert Landsteiner and Paul Nankervis; shipped
+  media and guest software still need their provenance notes.
+
+- **Derived media images.** Explore representing related disk images as
+  derived variants of immutable base images, using versioned patches bound
+  to the base image identity and disk geometry. Preserve standalone images
+  as first-class media; derivation should not make an image dependent on an
+  ambiguous or mutable base. The content-versioned media registry shipped in
+  0.5.0 is the base this builds on; no derived-patch workflow exists yet.
+
+- **Durable resource archive for published media.** A media version pinned by
+  a saved state must stay fetchable even after the site rolls back to an older
+  checkout; `docs/RESOURCE-STORAGE.md` sets out the model for an immutable
+  archive kept separate from the checkout that serves it.
+
+- **More terminals from the same era.** The terminal layer now takes dialects
+  and historical character generators, so another DEC or Soviet tube should be
+  a dialect module and a font rather than a fork of the terminal engine.
+
+- **Reproducible system validation.** Improve deterministic execution and
+  regression coverage for historical operating systems, diagnostics,
+  peripheral devices and saved-state restoration. Use real guest software
+  and diagnostics wherever they provide a meaningful validation oracle.
+
+- **Integrated PDP-11 debugging facilities.** Investigate a dedicated
+  debugger interface for register inspection, memory examination,
+  disassembly, breakpoints, single-stepping and execution tracing. Keep
+  debugger functionality separate from the machine execution core.
+
+## Done (0.5.0) — 2026-12-21
+
+- **The Soviet 15IE-00-013 video terminal joins the console list.** A
+  VT52-compatible "Elektronika" tube with the KOI-7 N2 character generator:
+  SO/SI swap Latin and Cyrillic, the keyboard follows the typed alphabet and
+  sends the same shift codes, front-panel RUS/LAT keys (and a floating pair
+  while zoomed) switch the layout, and CONFIG can run the tube in a
+  single-register KOI-7 N2 table for Soviet software that never sends a shift
+  code. (`src/dialect/ie15.js`, `assets/15ie-00-013.svg`)
+
+- **Each terminal draws with its own historical character generator.** The
+  DECscope VT52, the VT100 and the 15IE-00-013 no longer share a face: each
+  dialect carries its original glyph grid (`DEC-VT52`, `DEC VT100`,
+  `Elektronika 15IE-00-013`), the tube and the glass follow the chosen
+  P4/P1/P3 phosphor with no glyph halo, and amber P3 joined the picker.
+
+- **RAFOS+, the Russian RT-11, runs on an RK05 pack.** `rafos.dsk` carries
+  Russian KMON messages plus the original Elektronika games and Tetris, is a
+  QuickBoot scenario and two saved states (prompt and Tetris level select),
+  and has its cards in the galleries.
+
+- **Unix V5 with two user terminals and an LP11 ships as its own image and
+  ready-state.** `unix-v5-ttys.dsk` (two DL11 user lines and the LP11) has a
+  QuickBoot scenario and a pinned `unix-v5-ttys-ready.state.zst` that resumes
+  logged in as root.
+
+- **Disk images are versioned.** A fresh start mounts the newest published
+  version of a logical image from the media registry, while a saved state
+  keeps the exact version and SHA-256 it was captured on; a missing version or
+  a digest mismatch is an error, never a silent fallback.
+
+- **Storage is three tabs: Images, Drive Assignments and Paper Tapes.** Images
+  uploads, resets, deletes and downloads; Drive Assignments pairs an image with
+  a device in one row with Mount, Unmount and Boot, knows the format and
+  category of every shipped image, offers the shipped media as a group, and
+  refuses a drive-named image on a foreign drive without confirmation; Boot is
+  disabled with a reason for media marked not bootable. A dropped image lands
+  in the library and a new empty disk can be created for RK05, RL01/RL02,
+  RP04/RP06 and RA81.
+
+- **Media authoring is end to end.** A guest-modified image is exported as a
+  file with its writes included, a created empty image lands in the library,
+  and a paper tape can be downloaded as `.ptap` or, when it was imported,
+  deleted after an export-first confirmation.
+
+- **Write-back is visible.** The library reports how many blocks a guest
+  changed for each image, and Reset image / Reset all reach images the machine
+  auto-loaded, dropping the live drive cache so the guest re-reads the pristine
+  bytes.
+
+- **The DL11 runs at its cable speed.** Each line has its own baud rate (110 to
+  19200) that applies live, a transmitter holding register so the last write
+  wins, and character times — plus the matching interrupts — delivered from the
+  shared device deadline queue, so the console and the terminals keep the pace
+  their hardware would give, a WAITing guest wakes at the next line deadline,
+  and a restored state re-arms the byte in flight.
+
+- **Console input follows the frames on the stack.** A frame is identified by
+  its stack position and interrupt vector and retired only by its own RTI/RTT
+  or by its saved PC leaving memory, so typed characters arrive in order across
+  kernel-stack switches, abandoned boot-ROM frames and reused slots.
+
+- **ULTRIX-11 reaches multi-user.** The quick-boot scenario declares the two
+  extra DL11 terminals the image's `getty` lines need
+  ([#15](https://github.com/amesk/yaPDP/issues/15)).
+
+- **CONFIG → Equipment is five device tabs** (Console, TTY1, TTY2, Printer,
+  Vector display) with per-slot terminal options and long notes behind
+  collapsible `(i)` triggers instead of a wall of inline text.
+
+- **The quick-boot wizard leads with the Scenario tab** when the build ships
+  saved machines, and a magic-wand disk or tape scenario boots through the
+  ROM's own preset device, asking before it replaces a drive assignment.
+
+- **Museum and kiosk deployments.** `?idle-timeout=` hands the page over to
+  `?idle-redirect=` with a five-second warning, `?fullscreen-button=off` and
+  `?screenshot-button=off` remove the floating controls for a host that owns
+  the window chrome, and an embedding host can skip the onboarding hint.
+
+- **State files became editable without re-packing.** `npm run state:strip`
+  turns a self-contained state back into one that references the published
+  media version (only after proving the bytes match), and
+  `node tools/state-manifest.js edit` changes a manifest field while copying
+  every blob verbatim.
+
+- **A round of peripheral fidelity fixes.** An echoed VT52/VT100
+  device-attributes reply no longer answers itself, PTR11/PTP11 raised its
+  interrupt only on completion so the Unix V5 `pc` driver no longer reads a
+  leading NUL, a browser paper tape reaches end-of-tape, LP11 composed
+  characters print as paper, a wedged IndexedDB open no longer stalls a
+  `?state=` restore, and the snapshot list survives a state with steps but no
+  description.
+
+- **The legacy machine layer is gone** — see Retired.
+
+## Done (0.4.0) — 2026-10-30
 
 - **A saved state is now a portable artifact, not a pointer.** The `.state`
   container has a canonical blob catalog with SHA-256 digests, image identity
@@ -144,16 +271,20 @@ linked docs/issues. Known emulator bugs are tracked separately in
   images so it restores on a host that has none of them. `?state=` links,
   imports and the wizard all share the same preflight: identify, verify, then
   touch CPU/RAM.
+
 - **The quick-boot wizard gained a Scenario tab.** Pre-built states from
   `states/` are listed from a generated manifest with screenshot thumbnails;
   picking one restores the machine in about a second instead of booting it.
+
 - **A state applies the whole configuration except the sound.** Restoring
   re-applies the console, terminals, printer, VT11, widths, speed, zoom, glow,
   phosphor and backdrop, reloads only when the device set differs, and
   remembers the viewer's own setup so it can be returned later.
+
 - **Host-level pause/resume.** One control freezes CPU, devices, terminals,
   sounds and the QuickBoot/snapshot step timers without touching the PDP-11
   HALT/WAIT state, and survives a reload.
+
 - **Games and Instant-Run galleries.** Lunar Lander, Space Invaders, Dungeon,
   Adventure, Time52 and an LP11 ASCII-art demo ship as saved states that the
   landing pages open already running.
@@ -163,44 +294,64 @@ linked docs/issues. Known emulator bugs are tracked separately in
 - **The emulator runs on phones and tablets.** On-screen keyboards for the
   terminals, special-key bars, two-finger pan/zoom, the operator controls kept
   at a readable size.
+
 - **VT100 beside the VT52.** A terminal's capabilities are now stated by the
   terminal: `terminal-core.js` drives dialect modules (`dialect/vt100.js` is
   212 lines against the original 2724-line module), and the engine no longer
   knows which terminal it is driving. Vector cabinets, P4/P1 phosphor, key
   click.
+
 - **One click from the gallery to a running guest.** `?boot=<device>` opens the
   emulator configured for that OS and types the boot; a missing image explains
   itself. Hardened further in `#121`, `#126`, `#131`.
+
 - **Image downloads show progress**; the startup gate holds the first frame.
+
 - **Disks are safer.** The write-back cache, the disk overlay and every
   snapshot are tagged with an FNV-1a fingerprint of the image bytes
   (`src/imagefingerprint.js`) instead of a hand-maintained `IMAGE_VERSION` that
   had already been forgotten once; a snapshot taken on a disk this build no
   longer ships is refused, with an explanation, instead of corrupting the
   guest's file system (`#126`).
+
 - **The manual is a build product**, generated in both languages from one
   Markdown source, with the PDFs rebuilt on every site release.
+
 - **Release artifacts are built in CI** from a `releases/v*` tag
   (`.github/workflows/release.yml`), rehearsed on `yapdp-bot/yaPDP` and
   promoted to `amesk/yaPDP`.
+
 - **A gallery link no longer traps a first-time visitor** behind the first-run
   hint (`2bee5ba`, `#131`): a deep link stands the hint down, and any dialog
   the system raises hands the machine back before it appears.
+
+- **XXDP field diagnostics are the authenticity gate.** EKBBF0 (11/70 CPU) and
+  KFPAD0 (FP11-F) run to a clean END PASS in the e2e gate (`e2e:xxdp`,
+  `e2e:xxdp:kfp`), the map of what the field diagnostics cover lives in
+  `docs/xxdp-diagnostics.md`, and from 0.4.0 a diagnostic that HALTs reports
+  its PC through the halt notice instead of timing out.
+
+- **The landing manual is searchable.** The ported manual searches section
+  titles, subsection titles and the guest-OS table in both languages.
 
 ## Done (0.2.0) — 2026-09-10
 
 - **Desktop builds.** The same emulator packaged with Tauri v2, offline, in a
   Minimal and a Full variant; the bundled-image mount race fixed so late images
   are not empty at guest start.
+
 - **A startup loading gate**, so the machine is not shown half-assembled.
+
 - The release CI workflow and `docs/RELEASING.md`.
+
 - Machine-state snapshots grew their L2 (device registers) and L3 (terminals,
   printer, punched tape) layers.
+
 - **Release artifacts built in CI.** The 0.1.0 dirty-tree incident (a local
   uncommitted teletype CSS experiment shipped in the Windows installers
   while the clean-built site was fine) proved the last non-CI release step
-  is the local desktop build. Move installer builds (Windows + Linux) onto
-  a releases/v* workflow: clean tag checkout, windows/ubuntu runners, and
+  is the local desktop build. Move installer builds (Windows + Linux) onto a
+  releases/v* workflow: clean tag checkout, windows/ubuntu runners, and
   the artifacts attach to the GitHub Release automatically.
 
 ## Done (0.1.0)
@@ -208,9 +359,12 @@ linked docs/issues. Known emulator bugs are tracked separately in
 - Core machine layer refactor: bus + device cards + adapters
   (`src/core/`, `src/devices/`), headless machine (`tools/headless-machine.js`),
   shared DiskStore write-back, `?bridge=1` tooling seam.
+
 - The refactored core stack became the default; the legacy monolith was
   retired afterwards.
+
 - The 10-guest e2e matrix on the core stack is the boot gate
   (`tests/e2e-osboot.js`).
+
 - ASR paper-tape lead-in/trailer, bare-tape fix, Ctrl+E command mode in the
   CLI tools (SIMH style).
