@@ -6,7 +6,8 @@ linked docs/issues. Known emulator bugs are tracked separately in
 
 ## Next release (0.6.0)
 
-- _No open items yet._
+- _No commitments are fixed for 0.6.0 yet — the `Backlog / ideas` pool below is
+  a list of candidates, not commitments for the next release._
 
 ## Retired
 
@@ -17,61 +18,61 @@ linked docs/issues. Known emulator bugs are tracked separately in
 
 ## Planned for 0.4.0 — shipped 2026-10-30
 
-- **Shareable and reproducible emulator states.** Snapshots should be portable:
+- **Shareable and reproducible emulator states.** Snapshots became portable:
   import and export, and loading one from an external URL. A snapshot carries
   enough metadata to name the emulator build and the machine configuration it
-  was taken on, so a link can open yaPDP **in that exact state** — not "boot
-  this OS", but "here is the moment". Today's one-click launch goes
-  `image → launch an operating system`; this extends it to
+  was taken on, so a link opens yaPDP **in that exact state** — not "boot this
+  OS", but "here is the moment". The one-click launch went from
+  `image → launch an operating system` to
   `image / link → launch the exact historical state`.
 
-  Why this is more than a feature: a disk image is "somewhere over there" — the
+  This was more than a feature: a disk image is "somewhere over there" — the
   game is on it, but it has to be found, booted and reached. A state is "right
-  here": the machine is already where the sender left it. That makes a snapshot
+  here": the machine is already where the sender left it. That made a snapshot
   shareable the way a screenshot is shareable, except the reader does not look
   at the moment, they _stand in it_. Nothing else in this niche shares a runnable
   moment as a link.
 
-  RT-11 is the lever. It is small and boots instantly, so a shared state opens
-  faster than the visitor can decide whether it is worth it: a 1984 game, one
-  tap, no commands and no instructions. Heavy guests (BSD, RSTS/E) work too, but
-  their startup cost is visible — so the curated set leads with the light
-  systems and is honest about the heavy ones.
+  RT-11 was the lever. It is small and boots instantly, so a shared state opened
+  faster than the visitor could decide whether it was worth it: a 1984 game, one
+  tap, no commands and no instructions. Heavy guests (BSD, RSTS/E) worked too,
+  but their startup cost was visible — so the curated set led with the light
+  systems and stayed honest about the heavy ones.
 
-  Two things this reuses rather than invents:
-  - `imageFingerprints` (added for 0.3.0, #126) already answers "is this the
-    same disk?". A shared state must name the image it needs, and the identity
+  Two things this reused rather than invented:
+  - `imageFingerprints` (added for 0.3.0, #126) already answered "is this the
+    same disk?". A shared state names the image it needs, and the identity
     (SHA-256 of the decompressed bytes) is how the receiver is told honestly
-    that it is the right one — or that it is not, before anything is restored.
-  - `SCHEMA_VERSION` and the machine configuration already travel with a
+    that it is the right one — or that it is not, before anything was restored.
+  - `SCHEMA_VERSION` and the machine configuration already travelled with a
     snapshot. Between emulator versions the _devices_ can drift too, so a shared
     state is only trustworthy when it declares both.
 
-  The curated collection is the other half: states hosted by the project and
-  launchable from the site, so a visitor goes from "interesting" to "I am
-  inside it" in one click. That makes yaPDP not only an emulator but a medium
+  The curated collection was the other half: states hosted by the project and
+  launchable from the site, so a visitor went from "interesting" to "I am
+  inside it" in one click. That made yaPDP not only an emulator but a medium
   for publishing, discovering and exchanging interactive historical computing —
   with a **"Play this exact state"** link that can sit beside a screenshot, an
   article, a forum post or a video.
 
-  Settle before it ships:
+  Design rules settled before the release:
   - **Two kinds of link, two different rules.** A _curated_ state carries an
     identifier into the project's own catalogue — the `?boot=` rule, nothing
     foreign travels. A _user_ state cannot work that way: the payload lives on
     somebody's host, so its URL is necessarily a pointer to foreign content.
-    The design accepts that and defends instead of forbidding — validate the
-    schema, the machine configuration and the image identities; refuse a
-    state beyond a sane size bound; never inline a state in the URL itself (a
+    The design accepted that and defended instead of forbidding — it validated
+    the schema, the machine configuration and the image identities; refused a
+    state beyond a sane size bound; never inlined a state in the URL itself (a
     `#state=<base64>` fragment would put a stranger's multi-megabyte save into
-    history, logs and bookmarks); and make it visible to the operator that a
+    history, logs and bookmarks); and made it visible to the operator that a
     state came from a third party.
-  - **User states come first, curation second.** A catalogue only the project
+  - **User states shipped first, curation second.** A catalogue only the project
     fills is a site; a catalogue other people bring states to is a platform.
-    Ship the user mechanism before the curated collection, so the first person
-    who contributes a state makes it a platform, instead of the site having to
-    be re-taught as one later.
+    The user mechanism shipped before the curated collection, so the first
+    person who contributed a state made it a platform, instead of the site
+    having to be re-taught as one later.
   - **A point of entry, not an exclusive distributor.** Hosting the states that
-    make a 1984 game one tap away makes yaPDP where that game is found — but
+    make a 1984 game one tap away made yaPDP where that game is found — but
     the goal is a catalogue, not a monopoly. Exclusivity defends and restricts;
     an entry point welcomes everything that arrives.
   - **Instant-start is a property of the combination** of a small image and a
