@@ -35,11 +35,13 @@ function loadModules() {
     vm.runInContext(fs.readFileSync(OSBOOT_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(STEPENGINE_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(QUICKBOOT_PATH, "utf8"), sandbox);
-    return { OSBoot: sandbox.OSBoot, QuickBoot: sandbox.QuickBoot };
+    // `sandbox` is returned so a test can inject the desktop deployment's
+    // globals (BundledFs) and check the branch they select.
+    return { OSBoot: sandbox.OSBoot, QuickBoot: sandbox.QuickBoot, sandbox: sandbox };
 }
 
 function run() {
-    const { OSBoot, QuickBoot } = loadModules();
+    const { OSBoot, QuickBoot, sandbox } = loadModules();
     assert.ok(OSBoot, "osboot should expose OSBoot");
     assert.ok(QuickBoot, "quickboot should expose QuickBoot");
 
@@ -96,6 +98,36 @@ function run() {
             "boot", "a manifest that has not loaded yet keeps Boot first");
         assert.strictEqual(QuickBoot.defaultTabFor(false, null), "boot",
             "a missing manifest keeps Boot first");
+    }
+
+    // ---- Scenario previews: HTTP path in a browser, resource in desktop ---
+    // The desktop build ships the previews as bundled resources next to the
+    // states they describe (only the states a variant advertises have one, and
+    // the embedded frontend is compiled once for both installers), so there the
+    // relative path must be read through BundledFs: an <img src> at
+    // "states/previews/..." has nothing to fetch in the packaged app. A browser
+    // keeps the same relative URL it always used.
+    {
+        assert.strictEqual(QuickBoot.previewUrl("previews/x-small.png"),
+            "states/previews/x-small.png");
+        assert.strictEqual(QuickBoot.previewUrl("data:image/png;base64,AA=="),
+            "data:image/png;base64,AA==");
+        assert.strictEqual(QuickBoot.previewUrl(""), "");
+
+        assert.strictEqual(QuickBoot.previewFromBundle("previews/x-small.png"), false,
+            "a browser must fetch the relative preview path, not read a resource");
+        assert.strictEqual(QuickBoot.previewFromBundle("data:image/png;base64,AA=="),
+            false, "a data URI is self-contained and needs no resource read");
+
+        sandbox.BundledFs = {
+            isTauri: function () { return true; },
+            readBytes: function () { return Promise.resolve(new Uint8Array([1])); }
+        };
+        assert.strictEqual(QuickBoot.previewFromBundle("previews/x-small.png"), true,
+            "the desktop build must read the preview from the resource dir");
+        assert.strictEqual(QuickBoot.previewFromBundle("data:image/png;base64,AA=="),
+            false, "a data URI needs no resource read in the desktop build either");
+        delete sandbox.BundledFs;
     }
 
     // ---- scenarioFor -------------------------------------------------

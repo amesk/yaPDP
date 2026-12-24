@@ -17,11 +17,12 @@
  * lists only states that can be restored offline. See
  * tools/desktop-manifests.js for the filters and the per-variant state policy.
  *
- * States and BOTH manifests are staged into desktop-resources/ and shipped as
- * Tauri resources, exactly like the images: they are content, they differ per
- * variant, and the frontend is compiled ONCE for both variants, so a
- * variant-specific manifest inside it would be wrong for one of them. Only the
- * Scenario previews stay in the frontend — the cards paint them as <img src>.
+ * States, BOTH manifests and the Scenario previews are staged into
+ * desktop-resources/ and shipped as Tauri resources, exactly like the images:
+ * they differ per variant, and the frontend is compiled ONCE for both variants,
+ * so anything variant-specific inside it would be wrong for one of them. The
+ * page reads them through BundledFs (src/tauri-bundled.js) instead of HTTP —
+ * the previews included.
  *
  * Two installer variants are produced from the same frontend:
  *   --variant minimal  (default) -> bundles only rk0/rk1/bootcode
@@ -137,7 +138,6 @@ function stageManifests(variant, conf) {
 
     const filtered = DesktopManifests.filterStateEntries(entries, mountedByFile, shipped, policy);
     const statesDest = path.join(RESOURCES_DEST, "states");
-    const previewsDest = path.join(DEST, "states");
     const stagedEntries = [];
     for (const entry of filtered.kept) {
         const src = path.join(STATES_SRC, entry.file);
@@ -150,10 +150,16 @@ function stageManifests(variant, conf) {
         fs.mkdirSync(statesDest, { recursive: true });
         fs.copyFileSync(src, path.join(statesDest, entry.file));
         const staged = Object.assign({}, entry);
-        // Previews are UI, not content: they stay in the embedded frontend,
-        // which paints them as <img src="states/previews/...">. A missing file
-        // is reported and dropped from the manifest, so the card falls back to
-        // text instead of the lightbox opening a 404.
+        // Previews ship as resources too, next to the states they describe:
+        // they exist only for the states THIS variant advertises, and the
+        // Rust binary that embeds the frontend is compiled once for both
+        // installers (the release pipeline stages the minimal variant for the
+        // compile and then only re-bundles), so a preview left in the embedded
+        // frontend is missing from whichever installer the compiled subset did
+        // not cover — the full build's cards came up as broken images. The page
+        // reads the PNGs through BundledFs (src/quickboot.js). A preview the
+        // repo does not carry is reported and dropped from the manifest, so the
+        // card falls back to text instead of a failed read.
         for (const key of ["screenshot", "screenshotFull"]) {
             const rel = staged[key];
             if (!rel) continue;
@@ -163,7 +169,7 @@ function stageManifests(variant, conf) {
                 staged[key] = null;
                 continue;
             }
-            const to = path.join(previewsDest, rel);
+            const to = path.join(statesDest, rel);
             fs.mkdirSync(path.dirname(to), { recursive: true });
             fs.copyFileSync(from, to);
         }

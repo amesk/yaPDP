@@ -1232,6 +1232,32 @@ var QuickBoot = (function () {
         return /^(data:|https?:|\/)/i.test(value) ? value : "states/" + value;
     }
 
+    // True when a preview value is a path relative to states/ rather than a
+    // self-contained URL (a data URI from an ad-hoc manifest, an absolute URL).
+    function isRelativePreview(value) {
+        return !!value && !/^(data:|https?:|\/|blob:)/i.test(value);
+    }
+
+    // True when the previews have to come from the bundled resource directory:
+    // the desktop build ships them next to the states (they exist only for the
+    // states a variant advertises, and the embedded frontend is compiled once
+    // for both installers), so the page has no HTTP path to "states/previews".
+    // A browser keeps fetching the same relative path as before.
+    function previewFromBundle(value) {
+        return isRelativePreview(value) &&
+            typeof BundledFs !== "undefined" && !!BundledFs &&
+            typeof BundledFs.isTauri === "function" && BundledFs.isTauri() &&
+            typeof BundledFs.readBytes === "function";
+    }
+
+    // Read a bundled preview into a URL an <img> or the Lightbox can paint.
+    // Only the desktop build reaches this — see previewFromBundle().
+    function previewBlobUrl(value) {
+        return BundledFs.readBytes("states/" + value).then(function (bytes) {
+            return URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+        });
+    }
+
     // Render the list of pre-built machine states from the state manifest.
     function updateScenarioList() {
         var listEl = overlay && overlay.querySelector(".quickboot-list[data-tab='scenario']");
@@ -1260,23 +1286,37 @@ var QuickBoot = (function () {
 
             // Screenshot preview thumbnail (when available). The manifest
             // holds paths under states/ ("previews/x-small.png"); a data-URI
-            // value is an older ad-hoc manifest and is used as-is.
+            // value is an older ad-hoc manifest and is used as-is. In the
+            // desktop build the preview is a bundled resource, so its bytes
+            // are read through BundledFs and painted from a blob URL — an
+            // <img src> pointing at the relative path has nothing to fetch
+            // there.
             if (s.screenshot) {
                 var img = document.createElement("img");
                 img.className = "quickboot-scenario-preview";
-                img.src = previewUrl(s.screenshot);
                 img.alt = "";
                 img.loading = "lazy";
+                if (previewFromBundle(s.screenshot)) {
+                    previewBlobUrl(s.screenshot).then(function (url) {
+                        img.src = url;
+                    }).catch(function () { /* the card stays text-only */ });
+                } else {
+                    img.src = previewUrl(s.screenshot);
+                }
                 // Clicking the thumbnail shows the full screenshot in the
                 // lightbox instead of launching the state (the card's own
                 // click starts the state).
                 img.addEventListener("click", function (e) {
                     e.stopPropagation();
                     e.preventDefault();
-                    if (typeof Lightbox !== "undefined" && Lightbox) {
-                        Lightbox.show(
-                            previewUrl(s.screenshotFull || s.screenshot),
-                            s.label || s.file);
+                    if (typeof Lightbox === "undefined" || !Lightbox) return;
+                    var full = s.screenshotFull || s.screenshot;
+                    if (previewFromBundle(full)) {
+                        previewBlobUrl(full).then(function (url) {
+                            Lightbox.show(url, s.label || s.file);
+                        }).catch(function () { /* nothing to enlarge */ });
+                    } else {
+                        Lightbox.show(previewUrl(full), s.label || s.file);
                     }
                 });
                 btn.appendChild(img);
@@ -1832,6 +1872,11 @@ var QuickBoot = (function () {
         requirementText: requirementText,
         // Which tab the dialog opens on (pure; exposed for module tests).
         defaultTabFor: defaultTabFor,
+        // How a Scenario preview is addressed: a relative path a browser
+        // fetches, or a resource the desktop build reads through BundledFs.
+        // Exposed so the deployment decision is pinned by a unit test.
+        previewUrl: previewUrl,
+        previewFromBundle: previewFromBundle,
         show: show,
         hide: hide,
         launch: launch,

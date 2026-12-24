@@ -15,7 +15,7 @@
  *   node tools/screenshots-manual.js            # all shots
  *   node tools/screenshots-manual.js panel      # only the 'panel' shot (file
  *                                               # name without the .png suffix)
- *   node tools/screenshots-manual.js storage,info,config-equipment
+ *   node tools/screenshots-manual.js storage,printer,config-equipment
  *                                               # a comma-separated batch
  *   npm run screenshots:manual
  *
@@ -89,6 +89,13 @@ const CFG_VT52 = Object.assign({}, CFG_TTY, { consoleType: "vt52" });
 const CFG_VT100 = Object.assign({}, CFG_TTY, {
     consoleType: "vt100",
     userTerminalTypes: ["vt52", "vt100"]
+});
+// Run E: the Soviet 15IE-00-013 ("Elektronika") as the operator console, with
+// the second user terminal a 15IE as well (the first one stays a DECscope, so
+// the two cabinets can be compared side by side in the manual).
+const CFG_IE15 = Object.assign({}, CFG_TTY, {
+    consoleType: "ie15",
+    userTerminalTypes: ["vt52", "ie15"]
 });
 // Run C: Lunar Lander profile — teletype console, VT11 display on, no printer.
 // autoboot is off because the quick-boot wizard reboots the machine itself.
@@ -189,7 +196,6 @@ const SHOTS_TTY = [
     { page: "panel",        file: "panel.png",               wait: 1500 },
     { page: "teletype",     file: "console-teletype.png",    wait: 1800 },
     { page: "vt52",         file: "terminal-vt52.png",       wait: 2000, prep: (p) => vt52Text(p, 1, SAMPLE_TTY1) },
-    { page: "vt52-2",       file: "terminal-vt52-2.png",     wait: 2000, prep: (p) => vt52Text(p, 2, SAMPLE_TTY2) },
     { page: "printer",      file: "printer.png",             wait: 3500, prep: (p) => lp11Text(p, SAMPLE_LP11) },
     // The VT11 page is captured separately with Lunar Lander running (see
     // captureVt11Lander), so the illustration shows a real landing scene.
@@ -204,8 +210,7 @@ const SHOTS_TTY = [
     { page: "config",       file: "config-equipment.png",    wait: 1500, height: 1560, clip: true, prep: (p) => selectConfigTab(p, "equipment") },
     { page: "config",       file: "config-visual.png",       wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "visual") },
     { page: "config",       file: "config-behaviour.png",    wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "behaviour") },
-    { page: "config",       file: "config-development.png",  wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "development") },
-    { page: "instructions", file: "info.png",                wait: 1500 }
+    { page: "config",       file: "config-development.png",  wait: 1500, height: 950, clip: true, prep: (p) => selectConfigTab(p, "development") }
 ];
 
 const SHOTS_VT52 = [
@@ -218,6 +223,15 @@ const SHOTS_VT52 = [
 const SHOTS_VT100 = [
     { page: "vt52-console", file: "console-vt100.png",       wait: 1800 },
     { page: "vt52-2",       file: "terminal-vt100.png",      wait: 2000, prep: (p) => vt52Text(p, 2, SAMPLE_TTY2) }
+];
+
+// The 15IE run: the same two pages (the console and the second user
+// terminal), drawn in the 15IE's own green cabinet. The page ids still say
+// "vt52" — the 15IE shares the DECscope's ESC grammar and page — but the rig
+// states data-dialect="ie15" and the engine swaps the artwork with it.
+const SHOTS_IE15 = [
+    { page: "vt52-console", file: "console-ie15.png",        wait: 1800 },
+    { page: "vt52-2",       file: "terminal-ie15.png",       wait: 2000, prep: (p) => vt52Text(p, 2, SAMPLE_TTY2) }
 ];
 
 // Floating UI buttons captured as crisp close-ups (deviceScaleFactor 2), so
@@ -973,6 +987,7 @@ async function captureVt11Lander(browser) {
         const shotsTTY = SHOTS_TTY.filter((s) => wants(s.file));
         const shotsVT52 = SHOTS_VT52.filter((s) => wants(s.file));
         const shotsVT100 = SHOTS_VT100.filter((s) => wants(s.file));
+        const shotsIE15 = SHOTS_IE15.filter((s) => wants(s.file));
         if (shotsTTY.length) {
             await captureScenario(browser, CFG_TTY, shotsTTY, "teletype console");
         }
@@ -981,6 +996,9 @@ async function captureVt11Lander(browser) {
         }
         if (shotsVT100.length) {
             await captureScenario(browser, CFG_VT100, shotsVT100, "VT100 console");
+        }
+        if (shotsIE15.length) {
+            await captureScenario(browser, CFG_IE15, shotsIE15, "15IE console");
         }
         if (BUTTON_SHOTS.some((b) => wants(b.file)) ||
             REGION_SHOTS.some((r) => wants(r.file))) {

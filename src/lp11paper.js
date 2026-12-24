@@ -495,16 +495,6 @@
     }
 
     /**
-     * pct — a share of a box width as a CSS percentage. The geometry it carries
-     * is measured in character advances (see buildPrintDocument), so four
-     * decimals keep the strips, the bar field and the text column on the same
-     * grid as the Printer page at any column count.
-     */
-    function pct(share) {
-        return (share * 100).toFixed(4) + "%";
-    }
-
-    /**
      * buildPrintDocument — the HTML handed to the hidden print iframe.
      *
      * The paper is whatever the print dialog settles on, turned landscape
@@ -536,19 +526,26 @@
         // green bars cover — is `columns + 2*18/7` advances wide, the sheet is
         // that plus `2*33/7` of tractor strip, and the text fills the cell
         // minus its padding: 96.25% of it, never the whole field.
+        //
+        // Every length of the sheet is therefore a SHARE of one line's advance
+        // (--colw): one tractor strip is stripAdv/columns lines, the whole
+        // sheet sheetAdv/columns, and both are multiplied by the character cell
+        // (--cell). Sizing the sheet from the cell — instead of stretching the
+        // bar field to the paper — is what keeps the hole-to-glyph gap the
+        // Printer page's 18px share on EVERY paper: where the 66-line height
+        // guard clamps the cell (A4 landscape) an unspent field would absorb
+        // the difference into the glyph padding and double the gap (measured
+        // 47 design px of padding against the screen's 18, and a 59px hole
+        // gap against 29). The cell-sized sheet is centred in the paper
+        // (margin: 0 auto), so the paper's left and right margins stay equal.
         var padAdv = 18 / 7;
         var stripAdv = 33 / 7;
         var cellAdv = columns + 2 * padAdv;
         var sheetAdv = cellAdv + 2 * stripAdv;
-        var strip = fanfold ? pct(stripAdv / sheetAdv) : "0";
-        // The bars belong to the CELL, not to the glyphs: on the Printer page
-        // they start 18px before column 0 and end 18px past the last column.
-        // The block that carries them is therefore the cell itself — a block
-        // whose auto width is the field, with the cell padding inside it — and
-        // the glyphs are fitted to that block's inner width (--fit), so the
-        // text keeps a blank of one cell padding at either end of the bars.
-        var cellPad = fanfold ? pct(padAdv / cellAdv) : "0";
-        var fit = (columns / cellAdv * 100).toFixed(4) + "cqw";
+        // Plain paper carries no strips, so its page IS the print-area cell.
+        var stripShare = (stripAdv / columns).toFixed(6);
+        var pageShare = ((fanfold ? sheetAdv : cellAdv) / columns).toFixed(6);
+        var strip = fanfold ? "var(--stripw)" : "0";
         // The on-screen paper is the artwork, not a gradient: paper.png is a
         // 96x64 tile over a 960px-wide column of 16px lines, i.e. one tile per
         // four character cells. Sizing it the same way here keeps the bar period
@@ -557,9 +554,10 @@
         var pages = paginate(asEntries(entries), opts);
 
         // .col is the bar field: it carries the container query, so 100cqw is
-        // the print-area cell — the space left inside the page's padding, which
-        // holds the tractor strips. The glyphs are fitted to --fit of it, the
-        // cell's inner width.
+        // the print-area cell — the page's content box, i.e. the sheet minus
+        // the two tractor strips. The glyph run is centred in it by the
+        // stylesheet's padding, which the cell-sized sheet makes exactly the
+        // 18px cell share of the Printer page.
         var body = pages.map(function (page) {
             var lines = page.map(function (line) { return lineHtml(line); }).join("\n");
             return '<section class="page"><div class="col"><pre>' + lines +
@@ -570,7 +568,12 @@
             "<title>" + escapeHtml(title) + "</title><style>" +
             ":root { --adv: " + FALLBACK_ADVANCE +
             "; --colw: " + (columns * FALLBACK_ADVANCE).toFixed(4) +
-            "; --fit: " + fit +
+            // --stripw is one tractor strip and --pagew the whole sheet, both as
+            // shares of a line's advance (--colw) scaled by the character cell
+            // (--cell): the printed sheet is then a true copy of the Printer
+            // page's geometry at any size (see the note above).
+            "; --stripw: calc(var(--cell) * var(--colw) * " + stripShare + ")" +
+            "; --pagew: calc(var(--cell) * var(--colw) * " + pageShare + ")" +
             "; --lpp: " + linesPerPage + "; --glyph: " + GLYPH_FALLBACK +
             // --sheet is the paper box the tractor strips are painted on: a hair
             // under the printable height, so a full 66-line sheet cannot spill
@@ -579,7 +582,12 @@
             // the fold note on the strips below).
             "; --sheet: calc(100vh - 0.02mm)" +
             "; --hole: calc(100vh / " + HOLES_PER_SHEET + ")" +
-            "; --cell: min(calc(var(--fit) / var(--colw)), calc(var(--sheet) / var(--lpp))); }" +
+            // --cell is the smaller of the WIDTH fit and the height guard. The
+            // width fit divides the PAPER (100vw): the page box IS the paper, so
+            // the sheet can be sized from the cell and centred in it, instead of
+            // stretching to fill it.
+            "; --cell: min(calc(100vw / (var(--colw) * " + pageShare +
+            ")), calc(var(--sheet) / var(--lpp))); }" +
             // A line-printer sheet is WIDER than it is tall (14 7/8 x 11in), so
             // landscape is the faithful orientation: the tractor strips fall on
             // the long edges and 132 columns keep their share of the width,
@@ -597,6 +605,12 @@
             "body { font-family: " + fontStack + "; }" +
             ".page { position: relative; break-after: page; page-break-after: always;" +
             " break-inside: avoid; padding: 0 " + strip + ";" +
+            // The sheet is as wide as the character cell makes it (--pagew) and
+            // centred in the paper the dialog offers, so a paper wider than the
+            // fanfold's own aspect keeps equal margins instead of stretching the
+            // bar field. border-box keeps --pagew the OUTER width: the two
+            // strips are part of the sheet.
+            " box-sizing: border-box; width: var(--pagew); margin: 0 auto;" +
             // The page box is the sheet, so it must reach the fold: without a
             // height the strips (and their holes) stopped at the last printed
             // line and left a bare band on both sides of every fold.
@@ -670,7 +684,11 @@
             // wraps this block) must run to the bottom edge of the sheet. The
             // value is the same height guard the cell is clamped by, so a
             // sheet that really is full is laid out exactly as before.
-            "pre { margin: 0; padding: 0 " + cellPad + ";" +
+            // The glyph run is centred inside the bar field: the padding is the
+            // run's shortfall from the field, which — because the sheet is sized
+            // from the cell — is exactly the cell's 18px share (padAdv advances)
+            // at every paper size. That is the Printer page's hole-to-glyph gap.
+            "pre { margin: 0; padding: 0 calc((100cqw - var(--cell) * var(--colw)) / 2);" +
             " font-family: inherit; white-space: pre; overflow: hidden;" +
             " min-height: calc(var(--cell) * var(--lpp));" +
             " font-size: calc(var(--cell) * var(--glyph));" +

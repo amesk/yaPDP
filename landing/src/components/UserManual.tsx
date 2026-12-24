@@ -43,8 +43,8 @@ const FLOATING_CONTROL_NAMES: string[] = FLOATING_CONTROLS_DATA.flatMap(
 // has no chapter in this guide (Info), so the name is rendered as plain text.
 const SIDEBAR_PAGES = [
   { target: 'front-panel', name: 'Panel', descEn: 'the front panel with switches and LEDs.', descRu: 'пультовая панель с тумблерами и светодиодами.' },
-  { target: 'console', name: 'Console', descEn: 'the operator console: a Model 33 ASR teletype, or a DECscope VT52 / DEC VT100 when the console terminal is a video terminal.', descRu: 'консоль оператора: телетайп Model 33 ASR либо DECscope VT52 / DEC VT100, когда консольный терминал — видеотерминал.' },
-  { target: 'user-terminals', name: 'TTY 1 / TTY 2', descEn: 'user video terminals (VT52 or VT100), shown only when configured.', descRu: 'пользовательские видеотерминалы (VT52 или VT100), показываются только если настроены.' },
+  { target: 'console', name: 'Console', descEn: 'the operator console: a Model 33 ASR teletype, or a DECscope VT52 / 15IE-00-013 / DEC VT100 when the console terminal is a video terminal.', descRu: 'консоль оператора: телетайп Model 33 ASR либо DECscope VT52 / 15IE-00-013 / DEC VT100, когда консольный терминал — видеотерминал.' },
+  { target: 'user-terminals', name: 'TTY 1 / TTY 2', descEn: 'user video terminals (VT52, 15IE-00-013 or VT100), shown only when configured.', descRu: 'пользовательские видеотерминалы (VT52, 15IE-00-013 или VT100), показываются только если настроены.' },
   { target: 'printer', name: 'Printer', descEn: 'the LP11 line printer page, shown only when configured.', descRu: 'страница построчного принтера LP11, показывается только если настроен.' },
   { target: 'vt11', name: 'Display', descEn: 'the VT11 vector-graphics CRT page, shown only when configured.', descRu: 'страница векторного CRT VT11, показывается только если настроен.' },
   { target: 'storage', name: 'Storage', descEn: 'storage media in three tabs: Images (the image library — import, selection, Delete, Download, Reset image / Reset all; the default tab), Drive Assignments (the mount / unmount / boot rows) and Paper Tapes (reader, punch export).', descRu: 'носители в трёх вкладках: Images (библиотека образов — импорт, выбор, Delete, Download, Reset image / Reset all; вкладка по умолчанию), Drive Assignments (строки mount / unmount / boot) и Paper Tapes (читатель, экспорт перфоратора).' },
@@ -147,8 +147,8 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
   const SECTION_KEYWORDS: Record<string, string[]> = {
     'quick-start': ['boot', 'wizard', 'magic wand', 'root', 'login', 'get started', 'launch'],
     'front-panel': ['switches', 'toggle', 'power', 'lock', 'panel', 'lights', 'odt'],
-    'console': ['teletype', 'asr', 'keyboard', 'paper', 'vt52 console', 'vt100 console', 'vt100', 'ansi', 'decscope', 'type'],
-    'user-terminals': ['tty', 'terminal', 'terminals', 'users', 'vt100', 'ansi'],
+    'console': ['teletype', 'asr', 'keyboard', 'paper', 'vt52 console', 'vt100 console', 'vt100', 'ansi', 'decscope', '15ie', '15ie-00-013', 'иэ', '15иэ', 'elektronika', 'koi-7', 'cyrillic', 'type'],
+    'user-terminals': ['tty', 'terminal', 'terminals', 'users', 'vt100', 'ansi', '15ie', '15ie-00-013', 'иэ', '15иэ', 'koi-7', 'cyrillic'],
     'printer': ['lp11', 'print', 'paper feed'],
     'vt11': ['display', 'vector', 'graphics', 'lander', 'crv'],
     'storage': ['disk', 'tape', 'ptap', 'image', 'dsk', 'mount', 'unmount', 'reader', 'punch', 'drop', 'zst', 'zstd', 'export', 'write-back', 'indexeddb', 'rk', 'rl', 'rp', 'ra', 'tm'],
@@ -788,8 +788,9 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
             <>
               The operator console is what the PDP‑11 uses as its <code className="text-[#e8d080]">TT0:</code>{' '}
               — the machine's primary typewriter interface. Depending on the CONFIG page it is a{' '}
-              <strong className="text-[#f0e6c8]">Model 33 ASR teletype</strong> or one of the two video
-              terminals: a <strong className="text-[#f0e6c8]">DECscope VT52</strong> or a{' '}
+              <strong className="text-[#f0e6c8]">Model 33 ASR teletype</strong> or one of the three video
+              terminals: a <strong className="text-[#f0e6c8]">DECscope VT52</strong>, a{' '}
+              <strong className="text-[#f0e6c8]">15IE-00-013</strong> or a{' '}
               <strong className="text-[#f0e6c8]">DEC VT100</strong>.
             </>
           ) : (
@@ -797,8 +798,9 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
               Консоль оператора используется PDP-11 как устройство{' '}
               <code className="text-[#e8d080]">TT0:</code> — основная печатная машинка системы. В
               зависимости от настроек на странице CONFIG, консолью является{' '}
-              <strong className="text-[#f0e6c8]">телетайп Model 33 ASR</strong> либо один из двух
-              видеотерминалов: <strong className="text-[#f0e6c8]">DECscope VT52</strong> или{' '}
+              <strong className="text-[#f0e6c8]">телетайп Model 33 ASR</strong> либо один из трёх
+              видеотерминалов: <strong className="text-[#f0e6c8]">DECscope VT52</strong>,{' '}
+              <strong className="text-[#f0e6c8]">15IE-00-013</strong> или{' '}
               <strong className="text-[#f0e6c8]">DEC VT100</strong>.
             </>
           )}
@@ -900,6 +902,59 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
           </div>
         </div>
 
+        {/* 15IE-00-013 as console */}
+        <div id="ie15-console" className="pt-3 space-y-3">
+          <h3 className="text-lg font-bold text-[#e8d080]">
+            {lang === 'en' ? '15IE-00-013 as the console' : '15IE-00-013 в качестве консоли'}
+          </h3>
+
+          <p className="text-sm text-[#c8b890]">
+            {lang === 'en'
+              ? 'Set the console terminal to 15IE-00-013 and the operator console becomes the Soviet Elektronika terminal: a VT52-class terminal with the KOI-7 character generator, drawn in its own cabinet with a green (P1) tube. It keeps the DECscope layout, zoom and keyboard handling.'
+              : 'Если выбрать 15IE-00-013, консолью оператора становится советский терминал «Электроника»: терминал класса VT52 со знакогенератором КОИ-7 в собственном корпусе с зелёной трубкой (P1). Разметка, зум и клавиатура — как у DECscope.'}
+          </p>
+
+          <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2">
+            <img
+              src="assets/images/manual/console-ie15.png"
+              alt="A 15IE-00-013 as the operator console"
+              className="w-full h-auto rounded cursor-pointer"
+              onClick={() =>
+                openImage('assets/images/manual/console-ie15.png', 'A 15IE-00-013 as the operator console')
+              }
+            />
+            <p className="mt-1.5 text-center text-xs text-[#8a7650] italic">
+              {lang === 'en'
+                ? 'A 15IE-00-013 as the operator console, showing the @ prompt.'
+                : 'Консоль оператора 15IE-00-013 со строкой приглашения @.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="rounded border border-[#3a3528] bg-[#13110d] p-3 space-y-1">
+              <span className="font-bold text-[#f0e6c8] block mb-1">
+                {lang === 'en' ? 'KOI-7 character generator' : 'Знакогенератор КОИ-7'}
+              </span>
+              <p className="text-[#c8b890] leading-relaxed">
+                {lang === 'en'
+                  ? 'VT52-class command set, but the tube draws the KOI-7 character generator instead of DEC graphics. The CONFIG 15IE-00-013 character set switch (KOI-7 N2, off by default) loads the single-register Cyrillic table that neither sends nor expects SO/SI.'
+                  : 'Набор команд VT52, но трубка рисует знакогенератор КОИ-7 вместо DEC-графики. Переключатель 15IE-00-013 charset на странице CONFIG (КОИ-7 Н2, по умолчанию выключен) загружает однорегистровую кириллическую таблицу, которая не отправляет и не ожидает SO/SI.'}
+              </p>
+            </div>
+
+            <div className="rounded border border-[#3a3528] bg-[#13110d] p-3 space-y-1">
+              <span className="font-bold text-[#f0e6c8] block mb-1">
+                {lang === 'en' ? 'RUS / LAT keys' : 'Клавиши RUS / LAT'}
+              </span>
+              <p className="text-[#c8b890] leading-relaxed">
+                {lang === 'en'
+                  ? 'The RUS/LAT keys on the cabinet are clickable, and a floating pair appears in the corner of the tube while it is zoomed, so the keyboard layout stays reachable and its lamp visible. The DECscope family VT52 reverse video switch applies to this terminal too.'
+                  : 'Клавиши RUS/LAT на корпусе кликабельны, а при зуме в углу трубки появляется плавающая пара, чтобы раскладка оставалась доступной, а её лампа — видимой. Переключатель VT52 reverse video семейства DECscope действует и на этот терминал.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* VT100 as console */}
         <div id="vt100-console" className="pt-3 space-y-3">
           <h3 className="text-lg font-bold text-[#e8d080]">
@@ -976,8 +1031,8 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
 
         <p className="text-sm leading-relaxed text-[#c8b890]">
           {lang === 'en'
-            ? 'Up to two user video terminals (configured on the CONFIG page) allow multiuser guest operating systems like 2.11 BSD, Ultrix and RSTS/E to run simultaneous interactive sessions side by side. Each is a DECscope VT52 or a DEC VT100, chosen independently (None | VT52 | VT100), and each is drawn in the cabinet of the terminal you picked — the DECscope slanted monoblock with its vent grille and recessed bezel, or the VT100 enclosure. Input comes from the physical keyboard, as on the originals.'
-            : 'До двух пользовательских видеотерминалов (настраиваются на странице CONFIG) позволяют многопользовательским ОС (2.11 BSD, Ultrix, RSTS/E) запускать параллельные сеансы работы. Каждый из них — DECscope VT52 или DEC VT100, выбирается независимо (None | VT52 | VT100) и рисуется в корпусе выбранного терминала: скошенный моноблок DECscope с вентиляционной решеткой и углубленным экраном либо собственный корпус VT100. Ввод идёт с физической клавиатуры, как на оригиналах.'}
+            ? 'Up to two user video terminals (configured on the CONFIG page) allow multiuser guest operating systems like 2.11 BSD, Ultrix and RSTS/E to run simultaneous interactive sessions side by side. Each is a DECscope VT52, a 15IE-00-013 or a DEC VT100, chosen independently (None | VT52 | 15IE-00-013 | VT100), and each is drawn in the cabinet of the terminal you picked — the DECscope slanted monoblock with its vent grille and recessed bezel, the VT100 enclosure or the 15IE green-tube cabinet. Input comes from the physical keyboard, as on the originals.'
+            : 'До двух пользовательских видеотерминалов (настраиваются на странице CONFIG) позволяют многопользовательским ОС (2.11 BSD, Ultrix, RSTS/E) запускать параллельные сеансы работы. Каждый из них — DECscope VT52, 15IE-00-013 или DEC VT100, выбирается независимо (None | VT52 | 15IE-00-013 | VT100) и рисуется в корпусе выбранного терминала: скошенный моноблок DECscope с вентиляционной решеткой и углубленным экраном, корпус VT100 либо корпус 15IE-00-013 с зелёной трубкой. Ввод идёт с физической клавиатуры, как на оригиналах.'}
         </p>
 
         <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2">
@@ -1007,15 +1062,31 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
           </p>
         </div>
 
+        <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2">
+          <img
+            src="assets/images/manual/terminal-ie15.png"
+            alt="A user 15IE-00-013 terminal"
+            className="w-full h-auto rounded cursor-pointer"
+            onClick={() =>
+              openImage('assets/images/manual/terminal-ie15.png', 'A user 15IE-00-013 terminal (TTY 2)')
+            }
+          />
+          <p className="mt-1.5 text-center text-xs text-[#8a7650] italic">
+            {lang === 'en'
+              ? 'A user 15IE-00-013 terminal (TTY 2) — the VT52-class Soviet terminal, its own cabinet and the KOI-7 character generator.'
+              : 'Пользовательский терминал 15IE-00-013 (TTY 2) — советский терминал класса VT52, собственный корпус и знакогенератор КОИ-7.'}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="rounded border border-[#3a3528] bg-[#13110d] p-3">
             <strong className="text-[#e8d080] block mb-1">
-              {lang === 'en' ? 'Authentic VT52 Font' : 'Шрифт fritzm/vt52'}
+              {lang === 'en' ? 'Each Terminal\'s Own Font' : 'Шрифт каждого терминала'}
             </strong>
             <p className="text-[#c8b890]">
               {lang === 'en'
-                ? 'Rendered in authentic fritzm/vt52 bitmap display font (monospace fallback until loaded).'
-                : 'Отображение символов точным растровым шрифтом fritzm/vt52.'}
+                ? 'Each terminal renders in its own display font, recreated from the font stored in the terminal\'s ROM (monospace fallback until loaded).'
+                : 'Каждый терминал выводит текст собственным шрифтом, воссозданным из шрифта, записанного в ПЗУ терминала.'}
             </p>
           </div>
           <div className="rounded border border-[#3a3528] bg-[#13110d] p-3">
@@ -1200,6 +1271,31 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
                 : 'Скачивает сохранённый образ диска — вместе с записями гостевой ОС — и указывает его состояние: «no changes», «N blocks changed» или «not mounted, N blocks changed». В списке только образы, у которых есть что сохранить из вашего: тот, куда писала гостевая ОС, или тот, что вы смонтировали сами. Чистый вшитый образ в списке отсутствует — вместо этого список Mounted images помечает его «· nothing to export».'}
             </p>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2">
+          <img
+            src="assets/images/manual/storage-assign.png"
+            alt={
+              lang === 'en'
+                ? 'The Storage page — Drive Assignments tab'
+                : 'Страница Storage — вкладка Drive Assignments'
+            }
+            className="w-full h-auto rounded cursor-pointer"
+            onClick={() =>
+              openImage(
+                'assets/images/manual/storage-assign.png',
+                lang === 'en'
+                  ? 'The Storage page, Drive Assignments tab'
+                  : 'Страница Storage — вкладка Drive Assignments'
+              )
+            }
+          />
+          <p className="mt-1.5 text-center text-xs text-[#8a7650] italic">
+            {lang === 'en'
+              ? 'The Storage page, Drive Assignments tab: the mount, unmount and boot rows.'
+              : 'Страница Storage, вкладка Drive Assignments: строки монтирования, размонтирования и загрузки с привода.'}
+          </p>
         </div>
 
         <div className="rounded border border-[#3a3528] bg-[#13110d] p-3 text-xs">

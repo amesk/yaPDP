@@ -155,8 +155,10 @@ The terminal is drawn as an authentic slanted DECscope monoblock: an off-white
 moulded-plastic cabinet with a vent grille, a recessed screen in a deep bezel
 and a plain plastic side panel with a raised ridge; input comes from the
 physical keyboard, as on the original DECscope. Text is rendered in the
-authentic `fritzm/vt52` bitmap display font (`monospace` is the fallback until
-the webfont loads). The cabinet scales down proportionally to fit the window.
+DECscope's own display font, recreated from the font stored in its ROM
+(`monospace` is the fallback until the webfont loads); the VT100 and the
+15IE-00-013 likewise render in their own faces. The cabinet scales down
+proportionally to fit the window.
 Clear screen (ESC E) and form feed (^L) both wipe the display and home the
 cursor, so `clear` and multi-page nroff/man output start each page from the
 top row. An optional pure-CSS CRT simulation adds brightness flicker,

@@ -9,9 +9,11 @@
  *
  *   1. a sheet ends on FF or after 66 lines, and never as an empty sheet
  *      (no leading, trailing or doubled blank pages);
- *   2. the type is sized from the printable box (100cqw / --colw) so the
- *      configured column count spans the paper the print dialog hands us,
- *      with a height guard so 66 lines still fit one sheet;
+ *   2. the type is sized from the PAPER (100vw / --colw), with a height
+ *      guard so 66 lines still fit one sheet, and the sheet itself is built
+ *      from the character cell so the preview keeps the Printer page's
+ *      proportions — tractor strips, cell padding and glyphs all scale
+ *      together — however wide the paper the dialog hands us is;
  *   3. double-struck glyphs print bold and underscored ones underlined,
  *      without changing the 132-column grid.
  *
@@ -153,9 +155,10 @@ function run() {
         // keeps the real printed area's 79.2 x 66 em (1.2) proportion.
         assert.strictEqual(paper.LINE_HEIGHT, 1,
             "6 LPI at 10 pitch: one cell of line pitch, nothing compact");
-        assert.ok(/--cell: min\(calc\(var\(--fit\) \/ var\(--colw\)\), calc\(var\(--sheet\) \/ var\(--lpp\)\)\)/.test(html),
-            "the machine's character cell is the smaller of the width and height fits," +
-            " the height being the sheet box itself");
+        assert.ok(/--cell: min\(calc\(100vw \/ \(var\(--colw\) \* [\d.]+\)\), calc\(var\(--sheet\) \/ var\(--lpp\)\)\)/.test(html),
+            "the machine's character cell is the smaller of the width fit — the PAPER" +
+            " (100vw), so the cell-sized sheet can be centred in it — and the height" +
+            " guard, the sheet box itself");
         assert.ok(Math.abs((COLUMNS * 0.6) / LINES - 1.2) < 1e-9,
             "132 columns x 66 lines keep the 1.2 proportion of the real print area");
         assert.ok(/\.page \{ position: relative; break-after: page;/.test(html),
@@ -176,26 +179,38 @@ function run() {
         const CELL_PX = COLUMNS * 7 + 2 * 18;
         assert.strictEqual(SHEET_PX, 1026, "the on-screen LP11 sheet is 1026px wide");
         assert.strictEqual(CELL_PX, 960, "the print-area cell is 960px of it");
-        const stripPct = (33 / SHEET_PX * 100).toFixed(4) + "%";
-        const cellPadPct = (18 / CELL_PX * 100).toFixed(4) + "%";
-        const fitPct = (COLUMNS * 7 / CELL_PX * 100).toFixed(4) + "cqw";
-        assert.strictEqual(stripPct, "3.2164%", "tractor strip share of the sheet");
-        assert.strictEqual(cellPadPct, "1.8750%", "cell padding share of the cell");
-        assert.strictEqual(fitPct, "96.2500cqw", "text fit inside the cell");
-        assert.ok(html.indexOf("break-inside: avoid; padding: 0 " + stripPct + ";") !== -1,
+        // The printed sheet is BUILT from the character cell: the tractor strip
+        // and the whole sheet are shares of ONE line's advance (--colw), all
+        // scaled by --cell. That is what keeps the Printer page's proportions —
+        // and its hole-to-glyph gap — on every paper size.
+        const stripShare = ((33 / 7) / COLUMNS).toFixed(6);
+        const pageShare = ((SHEET_PX / 7) / COLUMNS).toFixed(6);
+        assert.strictEqual(stripShare, "0.035714", "tractor strip as a share of one line");
+        assert.strictEqual(pageShare, "1.110390", "sheet width as a share of one line");
+        assert.ok(html.indexOf("--stripw: calc(var(--cell) * var(--colw) * " + stripShare + ")") !== -1,
+            "one tractor strip scales with the character cell");
+        assert.ok(html.indexOf("--pagew: calc(var(--cell) * var(--colw) * " + pageShare + ")") !== -1,
+            "the whole sheet scales with the character cell");
+        assert.ok(html.indexOf("--cell: min(calc(100vw / (var(--colw) * " + pageShare +
+            ")), calc(var(--sheet) / var(--lpp)))") !== -1,
+            "the width fit divides the paper, so the cell-sized sheet can be centred in it");
+        assert.ok(html.indexOf("break-inside: avoid; padding: 0 var(--stripw);") !== -1,
             "the page keeps a tractor strip of that width on each side");
-        assert.ok(html.indexOf("bottom: 0; width: " + stripPct + ";") !== -1,
+        assert.ok(html.indexOf("bottom: 0; width: var(--stripw);") !== -1,
             "the drawn holes are as wide as the Printer page's 33px strips");
-        assert.ok(html.indexOf("pre { margin: 0; padding: 0 " + cellPadPct + ";") !== -1,
-            "the bars cover the whole cell, the text sits inside its padding");
-        assert.ok(html.indexOf("--fit: " + fitPct + ";") !== -1,
-            "the glyphs are fitted to the cell's inner width, not to the whole bar field");
+        assert.ok(html.indexOf("box-sizing: border-box; width: var(--pagew); margin: 0 auto;") !== -1,
+            "the sheet is centred in the paper, so the paper's margins are equal");
+        assert.ok(html.indexOf(
+            "pre { margin: 0; padding: 0 calc((100cqw - var(--cell) * var(--colw)) / 2);") !== -1,
+            "the bars cover the whole cell, the glyph run is centred inside it");
+        // The bar field is the cell and the sheet is that plus the two strips,
+        // so the centring padding of the run IS the cell's own 18px share.
+        assert.ok(Math.abs((1 - (COLUMNS * 7 / CELL_PX)) / 2 - 18 / CELL_PX) < 1e-9,
+            "the centred padding equals the cell's 18px share");
         // Bars 960/1026 of the sheet, text 924/1026 — the Printer page's shares.
-        const barsShare = 100 - 2 * parseFloat(stripPct);
-        assert.ok(Math.abs(barsShare - CELL_PX / SHEET_PX * 100) < 1e-3,
+        assert.ok(Math.abs(CELL_PX / SHEET_PX - 960 / 1026) < 1e-9,
             "the bar field keeps the print-area cell's share of the sheet");
-        const textShare = barsShare * parseFloat(fitPct) / 100;
-        assert.ok(Math.abs(textShare - COLUMNS * 7 / SHEET_PX * 100) < 1e-3,
+        assert.ok(Math.abs((COLUMNS * 7 / CELL_PX) * (CELL_PX / SHEET_PX) - COLUMNS * 7 / SHEET_PX) < 1e-9,
             "the text keeps 924/1026 of the sheet, inside the bars");
         assert.ok(/\.col \{ position: relative; container-type: inline-size; \}/.test(html),
             "the bar field is what 100cqw measures");
@@ -313,17 +328,22 @@ function run() {
         assert.ok(html.indexOf("--colw: " + (80 * 0.6).toFixed(4)) !== -1,
             "the printable width follows the configured column count");
         // The fixed px strips and cell padding are a LARGER share of a narrower
-        // sheet, so an 80-column page must not reuse the 132-column percentages.
+        // sheet, so an 80-column page must not reuse the 132-column shares.
         const narrowSheetPx = 80 * 7 + 2 * 18 + 2 * 33;
         const narrowCellPx = 80 * 7 + 2 * 18;
-        assert.ok(html.indexOf("break-inside: avoid; padding: 0 " +
-            (33 / narrowSheetPx * 100).toFixed(4) + "%") !== -1,
-            "the tractor strip share follows the configured width");
-        assert.ok(html.indexOf("pre { margin: 0; padding: 0 " +
-            (18 / narrowCellPx * 100).toFixed(4) + "%;") !== -1,
-            "the cell padding follows the configured width");
-        assert.ok(html.indexOf("--fit: " + (80 * 7 / narrowCellPx * 100).toFixed(4) + "cqw;") !== -1,
-            "the text fit follows the configured width");
+        const narrowPageShare = (narrowSheetPx / 7 / 80).toFixed(6);
+        const narrowStripShare = ((33 / 7) / 80).toFixed(6);
+        assert.strictEqual(narrowPageShare, "1.182143", "80-column sheet share of one line");
+        assert.strictEqual(narrowStripShare, "0.058929", "80-column strip share of one line");
+        assert.ok(html.indexOf("--pagew: calc(var(--cell) * var(--colw) * " + narrowPageShare + ")") !== -1,
+            "the sheet share follows the configured width");
+        assert.ok(html.indexOf("--stripw: calc(var(--cell) * var(--colw) * " + narrowStripShare + ")") !== -1,
+            "the strip share follows the configured width");
+        assert.ok(html.indexOf(
+            "pre { margin: 0; padding: 0 calc((100cqw - var(--cell) * var(--colw)) / 2);") !== -1,
+            "the glyph run is centred in the bar field at every column count");
+        assert.ok(Math.abs((1 - (80 * 7 / narrowCellPx)) / 2 - 18 / narrowCellPx) < 1e-9,
+            "the centring padding is the cell's 18px share at every column count");
         const pages = paper.paginate(paginationInput(["Z".repeat(100)]), { columns: 80 });
         assert.strictEqual(pages[0][0].text.length, 80, "an 80-column platen clips at 80");
     }

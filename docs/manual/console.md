@@ -2,7 +2,8 @@
 
 The operator console is what the PDP-11 uses as its `TT0:` — the machine's own typewriter.
 Depending on the [CONFIG page](#config), it is a **Model 33 ASR teletype** or one of the
-two video terminals: `a` **DECscope VT52** (see below) or a **DEC VT100**.
+three video terminals: a **DECscope VT52**, a **15IE-00-013** or a **DEC VT100** (each is
+described below).
 
 ### Model 33 ASR teletype
 
@@ -40,6 +41,25 @@ the full behaviour, which is shared.
 ![A DECscope VT52 as the operator console](assets/images/manual/console-vt52.png){.shot}
 
 A DECscope VT52 as the operator console, showing the @ prompt.{.shot-caption}
+
+### 15IE-00-013 as the console
+
+Set the console terminal to **15IE-00-013** and the operator console becomes the Soviet
+Elektronika terminal: a VT52-class terminal drawing the KOI-7 character generator instead
+of DEC graphics. It keeps the DECscope's page layout, zoom button and keyboard handling,
+and is drawn in its own cabinet with a green (P1) tube — see
+[User Terminals](#user-terminals) below for the behaviour every video terminal shares.
+
+![A 15IE-00-013 as the operator console](assets/images/manual/console-ie15.png){.shot}
+
+A 15IE-00-013 as the operator console, showing the @ prompt.{.shot-caption}
+
+Two things belong to this terminal alone: the clickable **RUS/LAT** keys on the cabinet
+(with a floating pair while the tube is zoomed, so the keyboard layout stays reachable and
+its lamp visible) and the **15IE-00-013 character set** switch on the
+[CONFIG page](#config) (`KOI-7 N2`, off by default), which loads the single-register
+Cyrillic table that neither sends nor expects SO/SI. Everything else is the DECscope
+family's, the **VT52 reverse video** switch included.
 
 ### VT100 as the console
 

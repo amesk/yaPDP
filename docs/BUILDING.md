@@ -191,15 +191,19 @@ Linux machine (building a Windows installer from Linux is not supported).
 1. **Node.js ≥ 18** — `sudo apt install nodejs npm`, or the LTS from
    <https://nodejs.org>.
 2. **Rust** — install via <https://rustup.rs>:
+
    ```bash
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    ```
+
 3. **Tauri system dependencies** (Debian/Ubuntu; other distros — see the
    [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)):
+
    ```bash
    sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
      libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
    ```
+
 4. **Tauri CLI v2** — `cargo install tauri-cli --version "^2"`.
 
 Verify every component is on the `PATH`, then stage and build either variant:
@@ -287,6 +291,23 @@ npm run stage -- --variant full
 
 # Serve the browser version for development
 npm run serve
+```
+
+### Moved or renamed the project directory
+
+Cargo bakes absolute paths into `src-tauri/target` (build-script output,
+dep-info, fingerprints). After the repository is moved or renamed, the cached
+`tauri` build script still points at the old location, and the next
+`cargo tauri build` fails with `failed to read plugin permissions: ... The
+system cannot find the path specified` while the Cargo fingerprints consider
+those units fresh. `src-tauri/target` is gitignored, so drop the stale units
+and rebuild:
+
+```bash
+cd src-tauri
+cargo clean -p tauri --release && cargo clean -p yapdp --release
+# or, to reset the dev (cargo tauri dev) cache as well:
+cargo clean
 ```
 
 ### Local full-site preview (landing + emulator)
