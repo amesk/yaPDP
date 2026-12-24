@@ -1273,6 +1273,31 @@ export function UserManual({ lang, onBackToHome, onOpenEmulator }: UserManualPro
           </div>
         </div>
 
+        <div className="rounded-lg border border-[#4a453a] bg-[#12100d] p-2">
+          <img
+            src="assets/images/manual/storage-assign.png"
+            alt={
+              lang === 'en'
+                ? 'The Storage page — Drive Assignments tab'
+                : 'Страница Storage — вкладка Drive Assignments'
+            }
+            className="w-full h-auto rounded cursor-pointer"
+            onClick={() =>
+              openImage(
+                'assets/images/manual/storage-assign.png',
+                lang === 'en'
+                  ? 'The Storage page, Drive Assignments tab'
+                  : 'Страница Storage — вкладка Drive Assignments'
+              )
+            }
+          />
+          <p className="mt-1.5 text-center text-xs text-[#8a7650] italic">
+            {lang === 'en'
+              ? 'The Storage page, Drive Assignments tab: the mount, unmount and boot rows.'
+              : 'Страница Storage, вкладка Drive Assignments: строки монтирования, размонтирования и загрузки с привода.'}
+          </p>
+        </div>
+
         <div className="rounded border border-[#3a3528] bg-[#13110d] p-3 text-xs">
           <HardDrive className="w-4 h-4 text-[#c8a860] mb-1.5" />
           <strong className="text-[#f0e6c8] block mb-1">

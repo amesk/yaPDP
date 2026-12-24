@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-21
+## [0.5.0] - 2026-12-25
 
 ### Added
 
@@ -411,6 +411,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `landing/public/assets/images/manual/`)
 
 ### Fixed
+
+- **The landing page manual shows the Drive Assignments tab again.** The
+  Storage section carries the `assets/images/manual/storage-assign.png`
+  screenshot with its English/Russian caption.
+  (`landing/src/components/UserManual.tsx`)
 
 - **An echoed terminal device-attributes reply no longer answers itself.** The
   VT52/VT100 parser answered every `CSI … c`, including the device-attributes
