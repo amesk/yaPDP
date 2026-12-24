@@ -808,6 +808,11 @@
     background-repeat: repeat-y;
     width: 33px;
     min-width: 33px;
+    /* Drop the user-agent 1px cell padding: with it each strip was 35px, the
+       table 1030px against the 1026px sheet (computePaperGeometry), and the
+       overflow clipped 4px off the right strip — an asymmetry the geometry
+       does not have. 33px per strip makes the table exactly the sheet. */
+    padding: 0;
 }
 
 #lp11_printer td#lp11g60papermargin_left {
@@ -874,6 +879,18 @@
     height: var(--lp11-cell);
     max-height: var(--lp11-cell);
     text-align: center;
+}
+
+/* The NBSP placeholder that opens every row (span.lead, see makeLeadCell in
+   src/g60printer.js) only keeps an empty row one character cell tall: the LP11
+   has no travelling carriage, so that cell is NOT column 0. Giving it its 7px
+   width started every line one cell right of the print-area origin — 132
+   glyphs + placeholder = 133 cells (931px) inside the 924px cell, so the cell
+   grew to 967px, the table to 1037px and the rising sheet lost 7px of the
+   right tractor strip (left gap 60px vs right 42px). */
+#lp11_printer td#lp11g60paper_printarea p > span.lead {
+    width: 0;
+    max-width: 0;
 }
 
 #lp11_printer td#lp11g60paper_printarea span.overstrike {

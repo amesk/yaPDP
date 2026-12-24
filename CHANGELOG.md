@@ -8,16 +8,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **Every Scenario card in the full desktop installer shows its preview.** The
-  Scenario previews ship as bundled resources next to the states and are read
-  through `BundledFs`, because the embedded frontend is compiled once for both
-  installers while the preview set differs per variant — the full build's
-  cards outside the minimal set painted a broken image.
-  (`tools/build-desktop.js`, `src/quickboot.js`, `tests/desktop-bundle.test.js`,
-  `tests/osboot.test.js`)
-
 ## [0.5.0] - 2026-12-25
 
 ### Added
@@ -421,6 +411,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `landing/public/assets/images/manual/`)
 
 ### Fixed
+
+- **The LP11 Print preview matches the Printer page's sheet geometry.** The
+  printed sheet is built from the character cell — tractor strips, print-area
+  padding and glyphs scale with it — the glyph run is centred between equal
+  paddings instead of leaving the leftover width on the right margin, and the
+  sheet itself is centred on the paper. A paper taller than the fanfold's own
+  aspect (A4 landscape) therefore no longer widens the pad between the
+  perforation and the text. (`src/lp11paper.js`, `tests/lp11-print.test.js`,
+  `tests/lp11-print-symmetry.test.js`)
+
+- **A full 132-column LP11 line is centred on the fanfold.** The placeholder cell
+  that keeps an empty printed row one character tall no longer takes a column, so
+  a line starts at the print area's left edge instead of one 7px cell into it and
+  ends on the 132nd column. The sheet's tractor strips keep the same width on
+  both sides instead of the right one being clipped by the overflowing table, and
+  a restored sheet follows the same grid as the paper that printed it.
+  (`src/g60printer.js`, `css/g60printer.css`, `tests/lp11-print-symmetry.test.js`)
+
+- **Every Scenario card in the full desktop installer shows its preview.** The
+  Scenario previews ship as bundled resources next to the states and are read
+  through `BundledFs`, because the embedded frontend is compiled once for both
+  installers while the preview set differs per variant — the full build's
+  cards outside the minimal set painted a broken image.
+  (`tools/build-desktop.js`, `src/quickboot.js`, `tests/desktop-bundle.test.js`,
+  `tests/osboot.test.js`)
 
 - **The landing page manual shows the Drive Assignments tab again.** The
   Storage section carries the `assets/images/manual/storage-assign.png`

@@ -589,6 +589,24 @@
         // Printer DOM Setup
         // ================================================================
 
+        /**
+         * makeLeadCell() - Build the NBSP placeholder that opens a printed row.
+         * It gives an otherwise empty row its full character-cell height and
+         * keeps the character of column k at children[k + 1]. On a printer with
+         * no travelling carriage (LP11, lfKeepsColumn false) it is NOT a column:
+         * it is marked `lead` so the stylesheet keeps it zero-width (span.lead
+         * in css/g60printer.css). Without that every row started one 7px cell
+         * right of the print-area origin, so a 132-column line took 133 cells
+         * (931px) inside the 924px cell and pushed the sheet's right tractor
+         * strip out of the paper box.
+         */
+        function makeLeadCell() {
+            var span = document.createElement('span');
+            span.textContent = '\u00A0';
+            if (!lfKeepsColumn) span.className = 'lead';
+            return span;
+        }
+
         function setupPrinter() {
             // All generated DOM ids are prefixed (options.idPrefix) so that
             // multiple printer instances on different pages keep unique ids
@@ -654,9 +672,7 @@
                 // reset currentLineEl to null — must get the same spacer, or
                 // it would render one cell left of every later line and lose
                 // its leading space (e.g. the od offset column).
-                var spaceEl = document.createElement('span');
-                spaceEl.textContent = '\u00A0';
-                currentLineEl.appendChild(spaceEl);
+                currentLineEl.appendChild(makeLeadCell());
                 currentCharPos = 0;
             }
             // A printed character marks the current sheet as used, so the
@@ -1010,9 +1026,10 @@
                 currentLineEl = document.createElement('p');
                 printArea.appendChild(currentLineEl);
                 for (var i = 0; i < cells; i++) {
-                    var spaceEl = document.createElement('span');
-                    spaceEl.textContent = '\u00A0';
-                    currentLineEl.appendChild(spaceEl);
+                    // The LP11 opens each row with its single lead placeholder
+                    // (zero-width, see makeLeadCell); the Model 33 ASR pads to
+                    // the retained column with real spacer cells.
+                    currentLineEl.appendChild(makeLeadCell());
                 }
                 currentCharPos = lfKeepsColumn ? col : 0;
                 overHang = 0;
@@ -1123,9 +1140,7 @@
             if (pageBreakMarker) {
                 var marker = document.createElement('p');
                 marker.className = 'pageBreak';
-                var markerSpan = document.createElement('span');
-                markerSpan.textContent = '\u00A0';
-                marker.appendChild(markerSpan);
+                marker.appendChild(makeLeadCell());
                 printArea.appendChild(marker);
             }
             // Start the next page on a clean line below the seam.
@@ -1476,9 +1491,7 @@
                 // Re-create initial empty line
                 currentLineEl = document.createElement('p');
                 printArea.appendChild(currentLineEl);
-                var spaceEl = document.createElement('span');
-                spaceEl.textContent = '\u00A0';
-                currentLineEl.appendChild(spaceEl);
+                currentLineEl.appendChild(makeLeadCell());
                 currentCharPos = 0;
             }
             // Calculate scrollState AFTER all content (spacer, initial empty line)
@@ -1728,20 +1741,31 @@
                     emptyCell.textContent = '\u00A0';
                     p.appendChild(emptyCell);
                 }
-                return p;
-            }
-            var text = (row && typeof row.text === 'string' && row.text.length > 0)
-                ? row.text : '\u00A0';
-            for (var i = 0; i < text.length; i++) {
-                var code = text.charCodeAt(i);
-                var glyph = text.charAt(i);
-                if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
-                    glyph = text.substr(i, 2);
-                    i++;
+            } else {
+                var text = (row && typeof row.text === 'string' && row.text.length > 0)
+                    ? row.text : '\u00A0';
+                for (var i = 0; i < text.length; i++) {
+                    var code = text.charCodeAt(i);
+                    var glyph = text.charAt(i);
+                    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+                        glyph = text.substr(i, 2);
+                        i++;
+                    }
+                    var span = document.createElement('span');
+                    span.textContent = glyph;
+                    p.appendChild(span);
                 }
-                var span = document.createElement('span');
-                span.textContent = glyph;
-                p.appendChild(span);
+            }
+            // States written before the LP11 placeholder was marked store it as
+            // a bare NBSP cell: give it the class so an old sheet is not one 7px
+            // cell out of true either (see makeLeadCell and span.lead in
+            // css/g60printer.css). The typeof guard keeps this a no-op in the
+            // isolated builder harness, which runs this function without the
+            // printer's options in scope.
+            if (typeof lfKeepsColumn !== 'undefined' && !lfKeepsColumn &&
+                p.children.length && p.children[0].textContent === '\u00A0' &&
+                !p.children[0].className) {
+                p.children[0].className = 'lead';
             }
             return p;
         }
