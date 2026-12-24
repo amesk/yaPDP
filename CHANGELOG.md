@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every Scenario card in the full desktop installer shows its preview.** The
+  Scenario previews ship as bundled resources next to the states and are read
+  through `BundledFs`, because the embedded frontend is compiled once for both
+  installers while the preview set differs per variant — the full build's
+  cards outside the minimal set painted a broken image.
+  (`tools/build-desktop.js`, `src/quickboot.js`, `tests/desktop-bundle.test.js`,
+  `tests/osboot.test.js`)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

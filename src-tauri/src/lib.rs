@@ -2,13 +2,14 @@ use tauri::Manager;
 
 /// Read a bundled resource by its path relative to the resource directory.
 ///
-/// The desktop build ships the disk/tape images, the pre-built machine states
-/// and both variant-filtered manifests as Tauri resources (see
-/// bundle.resources in src-tauri/tauri.conf.<variant>.json), so all of them
-/// live NEXT TO the executable. The frontend, by contrast, is embedded in the
-/// binary and compiled once for both variants — which is exactly why anything
-/// that differs per variant (the manifest inventory, the state list) must not
-/// be baked into it.
+/// The desktop build ships the disk/tape images, the pre-built machine states,
+/// their Scenario previews and both variant-filtered manifests as Tauri
+/// resources (see bundle.resources in src-tauri/tauri.conf.<variant>.json), so
+/// all of them live NEXT TO the executable. The frontend, by contrast, is
+/// embedded in the binary and compiled once for both variants — which is
+/// exactly why anything that differs per variant (the manifest inventory, the
+/// state list, the previews of the states each variant advertises) must not be
+/// baked into it.
 ///
 /// `rel` is confined to the resource directory: the frontend never gets to
 /// read an arbitrary file through this command.

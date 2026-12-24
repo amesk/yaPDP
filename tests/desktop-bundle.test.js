@@ -84,8 +84,9 @@ function run() {
   // Scenario tab restores states/<file>.state.zst. All three differ per variant
   // while the frontend is compiled once, so they are staged into
   // desktop-resources/ and shipped as bundle.resources — next to the executable,
-  // like the images. Only the Scenario previews stay in the embedded frontend
-  // (the cards paint them as <img src="states/previews/...">).
+  // like the images. The Scenario previews ship the same way: only the states a
+  // variant advertises have one, and the compiled frontend is shared by both
+  // installers, so a preview baked into it is missing from one of them.
   {
     assert.ok(/require\("\.\/desktop-manifests\.js"\)/.test(script),
       "tools/build-desktop.js must derive the manifests through " +
@@ -98,9 +99,18 @@ function run() {
     assert.ok(/path\.join\(RESOURCES_DEST, "states"\)/.test(script),
       "tools/build-desktop.js must stage the state files + their manifest as " +
       "RESOURCES (desktop-resources/states/)");
-    assert.ok(/path\.join\(DEST, "states"\)/.test(script),
-      "tools/build-desktop.js must keep the Scenario previews in the frontend " +
-      "(desktop/states/previews), because the cards load them as image URLs");
+    assert.ok(/path\.join\(statesDest, rel\)/.test(script),
+      "tools/build-desktop.js must stage the Scenario previews as RESOURCES " +
+      "(desktop-resources/states/previews), because the embedded frontend is " +
+      "compiled once for both variants and the preview set differs per variant");
+    assert.ok(!/path\.join\(DEST, "states"\)/.test(script),
+      "tools/build-desktop.js must NOT stage previews into the embedded frontend: " +
+      "the full installer's cards got broken images from the minimal subset");
+    const quickboot = read(path.join(ROOT, "src", "quickboot.js"));
+    assert.ok(/function previewFromBundle\(value\)/.test(quickboot) &&
+      /BundledFs\.readBytes\("states\/" \+ value\)/.test(quickboot),
+      "src/quickboot.js must read the Scenario previews through BundledFs in the " +
+      "desktop build (there is no HTTP path to states/previews in the packaged app)");
   }
 
   // --- The resource reader is confined to the resource directory -----------
