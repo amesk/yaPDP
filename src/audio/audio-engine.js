@@ -456,6 +456,7 @@
             }
 
             var coastDown = false;
+            var coastStartedAt = 0;
             var ended = false;
             var sources = [fundamental, harmonic];
             if (noiseSource) sources.push(noiseSource);
@@ -475,21 +476,26 @@
                 start: function () {
                     if (ended) return false;
                     var at = ctx.currentTime;
+                    var elapsed = coastDown ? Math.max(0, Math.min(coastSeconds, at - coastStartedAt)) : 0;
+                    var progress = elapsed / coastSeconds;
+                    var frequencyScale = Math.pow(0.62, progress);
+                    var levelScale = Math.pow(0.0001 / 0.026, progress);
                     coastDown = false;
                     [fundamentalGain, harmonicGain, noiseGain].forEach(function (gain, index) {
                         if (!gain) return;
                         try {
+                            var levels = [0.026, 0.006, 0.008];
                             gain.gain.cancelScheduledValues(at);
-                            gain.gain.setValueAtTime(0.0001, at);
-                            gain.gain.linearRampToValueAtTime([0.026, 0.006, 0.008][index], at + 0.45);
+                            gain.gain.setValueAtTime(levels[index] * levelScale, at);
+                            gain.gain.linearRampToValueAtTime(levels[index], at + 0.45);
                         } catch (err) {}
                     });
                     try {
                         fundamental.frequency.cancelScheduledValues(at);
-                        fundamental.frequency.setValueAtTime(nominal * 0.62, at);
+                        fundamental.frequency.setValueAtTime(nominal * frequencyScale, at);
                         fundamental.frequency.exponentialRampToValueAtTime(nominal, at + 0.45);
                         harmonic.frequency.cancelScheduledValues(at);
-                        harmonic.frequency.setValueAtTime(nominal * 1.24, at);
+                        harmonic.frequency.setValueAtTime(nominal * 2 * frequencyScale, at);
                         harmonic.frequency.exponentialRampToValueAtTime(nominal * 2, at + 0.45);
                         sources.forEach(function (source) { source.stop(at + coastSeconds + 0.1); });
                     } catch (err) {}
@@ -499,6 +505,7 @@
                     if (coastDown || ended) return;
                     coastDown = true;
                     var at = ctx.currentTime;
+                    coastStartedAt = at;
                     try {
                         fundamental.frequency.cancelScheduledValues(at);
                         fundamental.frequency.setValueAtTime(nominal, at);
