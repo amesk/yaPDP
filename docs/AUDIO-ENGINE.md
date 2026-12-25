@@ -171,6 +171,7 @@ Initial event vocabulary should cover existing yaPDP behaviour:
 | `printer.paperTear` | `{ device }` | Paper tear effect |
 | `tape.transport` | `{ device, active, direction }` | Reader/punch transport loop |
 | `drive.seek` | `{ device, trackDelta, stroke }` | Rate-limited seek effect |
+| `drive.transfer` | `{ device, operation, position, byteCount }` | Read/write mechanics and transfer transient |
 | `panel.switch` | `{ control, action }` | Switch/latch feedback |
 
 This table is a semantic boundary, not a mandate to add a general-purpose event bus. A small adapter with explicit methods is preferable to a generic event framework unless the implementation demonstrates a real need for one.
@@ -204,7 +205,7 @@ Migrate in controlled slices, keeping the emulator audible and testable after ea
 3. **Terminal feedback:** move VT100 key click and bell helpers from `pdp11-app.js` into the engine. Preserve per-terminal `keyClick` settings and terminal capability checks.
 4. **Model 33 and LP11:** route the existing G60 samples and continuous whirr through the common graph. Preserve independent overlapping playback, the short stop debounce for print bursts, and the difference between Model 33 character pacing and LP11 throughput.
 5. **Paper tape and operator controls:** migrate tape reader/punch and panel switch sounds, then remove direct playback from device/UI modules.
-6. **Disk/tape drive sound:** add motor and seek layers only when their state/telemetry source is well-defined and tested.
+6. **Disk/tape drive sound:** add motor and seek layers only when their state/telemetry source is well-defined and tested. Disk read/write commands now emit one browser-side activity notification per guest transfer (including across asynchronous cache-miss continuation); the first procedural drive sound is routed through `drives`. The initial sound is deliberately an activity transient, not yet a claim of a physically accurate spindle/seek simulation.
 
 Do not combine this work with a Worker migration, a 3D scene, or a broad device-model refactor. The event boundary is deliberately transport-neutral, so a future Worker can deliver the same events without changing sound recipes.
 
@@ -257,5 +258,6 @@ The current implementation on `experiment/audio-engine-import` establishes one s
 - The paper-tear, POWER LOCK and ASR punch-button recordings now use cached `AudioBuffer` playback rather than `HTMLAudioElement`.
 - Global mute synchronizes the engine's master gain.
 - `tests/audio-engine.test.js` covers engine lifecycle, caching, overlap, loops and disposal. `tests/audio-routing.test.js` guards the ownership boundary by rejecting new direct Web Audio/HTML Audio producers outside the engine.
+- Disk read/write activity from RK11, RP11, RL11 and UDA50 passes through the shared `DiskService` host seam into a procedural per-transfer sound on the `drives` bus. A continuation token prevents duplicate sounds when a cache miss resumes the same guest command; the core remains Web-Audio-agnostic. This first slice does not yet model continuous spindle rotation or controller-specific seek timing.
 
 This completes the migration of the legacy sound producers identified in the current codebase. The one-context architecture is now enforced at source level, but it is not considered accepted until the current CI run (unit tests on Node 20/22 and the dependent E2E jobs) passes. Listening checks are still required for timbre, balance and the interaction of fast tape/punch events.
