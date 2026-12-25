@@ -67,6 +67,7 @@ const audio = new AudioEngine(options);
 
 audio.unlock();                 // called directly from a user gesture
 audio.setMuted(trueOrFalse);
+audio.setMasterVolume(0.75);   // normalized engine gain; CONFIG presents 75%
 audio.setEnabled("ambient", trueOrFalse);
 audio.setMachineState(state);
 audio.play(effectName, options);
@@ -124,9 +125,10 @@ The choice is made per sound, not by imposing a synthesis-only or sample-only ru
 
 ### 3.4 Mute, enable flags and gain
 
-There are two distinct controls:
+There are three distinct controls:
 
-- **Global mute** silences every bus immediately, including already-running loops. Unmuting restores the previous bus/source levels; it must not restart one-shot effects that happened while muted.
+- **Global volume** sets the master output gain for every bus. The engine accepts a normalized gain; CONFIG stores an integer percentage and presents it as `0–100%`. It applies immediately and is independent of mute.
+- **Global mute** silences every bus immediately, including already-running loops. Unmuting restores the configured master volume; it must not restart one-shot effects that happened while muted.
 - **Per-feature enable flags** control whether a category is allowed to produce sound. For example, CONFIG `hum` controls ambient machine sound, while `keyClick` remains per terminal.
 
 CONFIG remains the source of user preferences. The engine does not read DOM controls or reach into `Config` on every audio callback. The browser integration observes configuration changes and applies them through the engine API.
@@ -224,7 +226,7 @@ The Audio Engine is ready to replace the current fragmented implementation when 
 - The browser application creates at most one AudioContext for yaPDP audio.
 - No device model or headless module references `Audio`, `AudioContext`, `HTMLAudioElement` or `AudioNode`.
 - All audible sources route through named buses and the master stage.
-- Global mute silences every active source promptly; unmute does not replay missed one-shots.
+- Global volume controls every active source through the master gain; global mute remains independent and unmute restores the configured level without replaying missed one-shots.
 - Per-terminal key-click preferences and the ambient `hum` preference remain intact.
 - Model 33 and LP11 playback can overlap without cutting one another off; LP11 whirr start/stop does not regress at short print-burst boundaries.
 - Pause, page visibility, machine power and global mute have distinct, tested behaviour.
@@ -264,7 +266,7 @@ The current implementation on `experiment/audio-engine-import` establishes one s
 - `src/devices/lp11.js`: paper-feed and paper-tear effects use the shared asset path.
 - Front-panel rotary and momentary switch clicks, Model 33 reader ratchet/punch sounds, and the VT52/VT100 bell in `src/pdp11-app.js` are synthesized through the `panel`, `peripherals` and `terminals` buses. No recipe connects directly to the destination.
 - The paper-tear, POWER LOCK and ASR punch-button recordings now use cached `AudioBuffer` playback rather than `HTMLAudioElement`.
-- Global mute synchronizes the engine's master gain.
+- Global mute and the CONFIG percentage volume synchronize the engine's master gain independently.
 - `tests/audio-engine.test.js` covers engine lifecycle, caching, overlap, loops and disposal. `tests/audio-routing.test.js` guards the ownership boundary by rejecting new direct Web Audio/HTML Audio producers outside the engine.
 - Disk read/write activity from RK11, RP11, RL11 and UDA50 passes through the shared `DiskService` host seam into a procedural per-transfer sound on the `drives` bus. A continuation token prevents duplicate sounds when a cache miss resumes the same guest command; the core remains Web-Audio-agnostic. RK11/RP11/RL11 control blocks now expose their physical track byte span, and all four controller families expose a stable physical drive ID. The browser adapter therefore derives seek-distance classes from actual track crossings where geometry exists, while keeping seek history independent for two drives even when they use the same image URL. UDA50 has no CHS geometry in the current model and deliberately falls back to 512-byte logical-block steps. The transfer transient is layered from a filtered head/medium contact burst and a low mechanical body; a real track change adds a separate family-profiled actuator sweep and carriage noise. RK, RP, RL and RA have distinct sound-design resonances. The event carries the signed track delta, physical drive ID and byte count; staying on the same track does not fabricate a seek. This remains procedural sound design, not a measured recording or a controller-timed seek simulation.
 - A continuous spindle loop is now maintained per physical RK/RP/RL/RA drive. Mount/Quick Boot assignment starts it when the drive binding is committed (shipped/network media are lazy-loaded); media replacement restarts it, unmount/eject stops it, and saved-state restoration reconciles it after the snapshot's media are mounted. A cold/default boot starts the loop on its first actual disk command. The loop has an audible ~1.6 s spin-up ramp and a family-specific approximation. It is intentionally **not** a guest-visible readiness delay: no controller or DiskService timing has been changed, so the first transfer is not held back pending spin-up.

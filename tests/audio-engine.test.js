@@ -66,6 +66,9 @@ async function run() {
     });
 
     // Muting before the first sound must not eagerly allocate an AudioContext.
+    engine.setMasterVolume(0.35);
+    assert.strictEqual(engine.getMasterVolume(), 0.35);
+    assert.strictEqual(engine._context, null, "setting volume does not eagerly allocate AudioContext");
     engine.setMuted(true);
     assert.strictEqual(engine._context, null);
 
@@ -78,8 +81,17 @@ async function run() {
         throw new Error("duplicate loop factory must not run");
     }), first);
 
+    assert.strictEqual(engine._master.gain.value, 0, "muted master remains silent after graph creation");
+    engine.setMasterVolume(0.6);
+    assert.strictEqual(engine._master.gain.value, 0, "changing volume does not unmute the engine");
     engine.setMuted(false);
     assert.strictEqual(engine.isMuted(), false);
+    assert.strictEqual(engine._master.gain.value, 0.6, "unmute restores the configured master volume");
+    engine.setMuted(true);
+    engine.setMasterVolume(0.25);
+    assert.strictEqual(engine._master.gain.value, 0, "volume changes remain inaudible while muted");
+    engine.setMuted(false);
+    assert.strictEqual(engine._master.gain.value, 0.25, "latest volume is restored on unmute");
     assert.strictEqual(engine.setBusGain("ambient", 0.4), true);
     assert.strictEqual(engine.setBusGain("unknown", 0.4), false);
 
