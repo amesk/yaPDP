@@ -85,8 +85,15 @@ async function run() {
     const buffer2 = engine.getNoiseBuffer();
     assert.strictEqual(buffer1, buffer2, "noise buffer is cached");
 
-    assert.strictEqual(engine.playDriveActivity({ write: false, distance: 2 }), true,
-        "disk activity is synthesized through the shared drives bus");
+    assert.strictEqual(engine.playDriveActivity({
+        driveId: "rk0", write: false, distance: 2, trackDelta: 12, byteCount: 4096
+    }), true, "RK seek and read activity are synthesized through the drives bus");
+    assert.strictEqual(engine.playDriveActivity({
+        driveId: "rp0", write: true, distance: 0, trackDelta: 0, byteCount: 512
+    }), true, "RP write activity has a separate family profile and no seek stroke");
+    assert.strictEqual(engine.playDriveActivity({
+        driveId: "rl0", write: false, distance: 1, trackDelta: -1, byteCount: 1024
+    }), true, "RL activity supports reverse seeks");
 
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "mounting a drive starts its spindle loop");
