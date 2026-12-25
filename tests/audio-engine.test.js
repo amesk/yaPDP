@@ -19,6 +19,7 @@ function node() {
     return {
         gain: param(1),
         frequency: param(0),
+        pan: param(0),
         Q: param(0),
         threshold: param(0),
         ratio: param(0),
@@ -41,12 +42,14 @@ function FakeAudioContext() {
     this.sources = [];
     this.oscillators = [];
     this.filters = [];
+    this.panners = [];
 }
 FakeAudioContext.prototype.createGain = function () { this.created++; return node(); };
 FakeAudioContext.prototype.createDynamicsCompressor = function () { return node(); };
 FakeAudioContext.prototype.createOscillator = function () { const oscillator = node(); this.oscillators.push(oscillator); return oscillator; };
 FakeAudioContext.prototype.createBufferSource = function () { const source = node(); this.sources.push(source); return source; };
 FakeAudioContext.prototype.createBiquadFilter = function () { const filter = node(); this.filters.push(filter); return filter; };
+FakeAudioContext.prototype.createStereoPanner = function () { const panner = node(); this.panners.push(panner); return panner; };
 FakeAudioContext.prototype.decodeAudioData = function () { return Promise.resolve({ duration: 1 }); };
 FakeAudioContext.prototype.createBuffer = function (channels, length) {
     const data = new Float32Array(length);
@@ -91,6 +94,30 @@ async function run() {
         "the dynamics stage feeds the final master volume control");
     assert.strictEqual(engine._master.connections[0], engine._context.destination,
         "master volume is the final stage before the audio destination");
+    assert.strictEqual(engine.getBusPan("ambient"), 0,
+        "ambient sound remains centered by default");
+    assert.strictEqual(engine.getBusPan("drives"), 0.35,
+        "disk drives start slightly to the right");
+    assert.strictEqual(engine.getBusPan("peripherals"), -0.35,
+        "printer and peripheral mechanics start slightly to the left");
+    assert.strictEqual(engine.getBusPan("terminals"), 0,
+        "terminal feedback remains centered by default");
+    assert.strictEqual(engine._busPanners.ambient, null,
+        "the centered path bypasses StereoPannerNode to preserve its original level");
+    assert.strictEqual(engine._busPanners.drives.pan.value, 0.35);
+    assert.strictEqual(engine._busPanners.peripherals.pan.value, -0.35);
+    assert.strictEqual(engine.setBusPan("drives", 2), true);
+    assert.strictEqual(engine.getBusPan("drives"), 1,
+        "bus pan is clamped to the supported stereo range");
+    assert.strictEqual(engine._busPanners.drives.pan.value, 1);
+    assert.strictEqual(engine.setBusPan("drives", 0), true);
+    assert.strictEqual(engine.getBusPan("drives"), 0);
+    assert.strictEqual(engine._busPanners.drives, null,
+        "returning to center bypasses the panner rather than applying its center attenuation");
+    assert.strictEqual(engine.setBusPan("drives", 0.35), true);
+    assert.strictEqual(engine._busPanners.drives.pan.value, 0.35);
+    assert.strictEqual(engine.setBusPan("unknown", 0.5), false);
+    assert.strictEqual(engine.setBusPan("ambient", NaN), false);
     assert.strictEqual(engine.startLoop("fan", "ambient", function () {
         throw new Error("duplicate loop factory must not run");
     }), first);
