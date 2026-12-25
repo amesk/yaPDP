@@ -119,6 +119,8 @@ async function run() {
     );
     assert.strictEqual(pendingEngine.stopLoop("cancelled-whirr"), true,
         "a loop waiting for its asset can be cancelled");
+    await Promise.resolve(); // let the deferred fetcher start
+    assert.strictEqual(typeof resolveFetch, "function");
     resolveFetch({
         ok: true,
         arrayBuffer: async function () { return new ArrayBuffer(8); }
