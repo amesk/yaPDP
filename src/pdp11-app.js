@@ -1517,7 +1517,7 @@ function playPanelTransient(amount, bodyFrequency) {
       source.onended = function () {
         try { source.disconnect(); filter.disconnect(); env.gain.disconnect(); } catch (err) {}
       };
-      source.start(env.start, Math.random() * 4);
+      source.start(env.start, Math.random() * Math.max(0, noise.duration - duration));
       source.stop(env.end + 0.005);
     }
 
