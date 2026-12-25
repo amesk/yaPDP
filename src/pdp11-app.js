@@ -1464,37 +1464,99 @@ function playMechanicalTicks(busName, ticks) {
   });
 }
 
+// Front-panel clicks follow the richer Night Shift transient: a short,
+// descending triangular mechanical resonance, a filtered contact-noise layer,
+// and a quieter delayed return tick. Keep the recipe in yaPDP's shared engine;
+// only the timbre is borrowed, not Night Shift's scene/input code.
+function playPanelTransient(amount, bodyFrequency) {
+  var audio = window.yapdpAudio;
+  if (!audio || amount <= 0) return false;
+  var pitch = 0.91 + Math.random() * 0.19;
+
+  return audio.play('panel', function (ctx, bus, now) {
+    var noise = audio.getNoiseBuffer();
+
+    function makeEnvelope(level, duration, delay) {
+      var gain = ctx.createGain();
+      var start = now + delay;
+      var end = start + duration;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(level * amount,
+        start + Math.min(duration * 0.15, 0.035));
+      gain.gain.exponentialRampToValueAtTime(0.00003, end);
+      gain.connect(bus);
+      return { gain: gain, start: start, end: end };
+    }
+
+    function tone(from, to, level, duration, delay) {
+      var env = makeEnvelope(level, duration, delay || 0);
+      var osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(from * pitch, env.start);
+      osc.frequency.exponentialRampToValueAtTime(to * pitch, env.end);
+      osc.connect(env.gain);
+      osc.onended = function () {
+        try { osc.disconnect(); env.gain.disconnect(); } catch (err) {}
+      };
+      osc.start(env.start);
+      osc.stop(env.end + 0.005);
+    }
+
+    function contact(from, to, level, duration) {
+      if (!noise) return;
+      var env = makeEnvelope(level, duration, 0);
+      var source = ctx.createBufferSource();
+      var filter = ctx.createBiquadFilter();
+      source.buffer = noise;
+      filter.type = 'bandpass';
+      filter.Q.value = 0.88;
+      filter.frequency.setValueAtTime(from * pitch, env.start);
+      filter.frequency.exponentialRampToValueAtTime(to * pitch, env.end);
+      source.connect(filter);
+      filter.connect(env.gain);
+      source.onended = function () {
+        try { source.disconnect(); filter.disconnect(); env.gain.disconnect(); } catch (err) {}
+      };
+      source.start(env.start, Math.random() * 4);
+      source.stop(env.end + 0.005);
+    }
+
+    // The main click has a little body and a soft, non-metallic contact layer.
+    tone(710, 138, 0.177, 0.046, 0);
+    contact(3300, 1300, 0.32, 0.051);
+    tone(480, 190, 0.078, 0.044, 0.042);
+
+    // Rockers have a lower mechanical thunk beneath the shared contact click.
+    if (bodyFrequency) tone(bodyFrequency, 91, 0.115, 0.061, 0);
+  });
+};
+
 // Rotary selectors: the indexer releases, engages the next detent, then settles.
 window.playSwitchClick = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playMechanicalTicks('panel', [
-    [0,     0.14, 3800, 2.4, 0.010],
-    [0.026, 0.20, 3000, 2.2, 0.012],
-    [0.052, 0.10, 4300, 2.6, 0.009]
-  ]);
+  playPanelTransient(0.8, 0);
 };
 
-// Front-panel latching toggle: press and release as one mechanical action.
+// Latching data/address rocker: the low mechanical body makes the action feel
+// like a physical switch rather than a pair of dry high-frequency ticks.
 window.playPanelToggle = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playMechanicalTicks('panel', [
-    [0,     0.11, 2600, 2.0, 0.009],
-    [0.055, 0.07, 2100, 1.8, 0.008]
-  ]);
+  playPanelTransient(1, 365);
 };
 
-// Momentary switch press and spring-return sounds remain separate events.
+// Momentary switches have distinct press and spring-return events. The return
+// is deliberately quieter, as in the Night Shift panel interaction.
 window.playPanelPress = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playMechanicalTicks('panel', [[0, 0.11, 2600, 2.0, 0.009]]);
+  playPanelTransient(1, 313);
 };
 window.playPanelRelease = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playMechanicalTicks('panel', [[0, 0.07, 2100, 1.8, 0.008]]);
+  playPanelTransient(0.38, 0);
 };
 
 // Model 33 ASR reader ratchet and punch solenoids are independent one-shots.
