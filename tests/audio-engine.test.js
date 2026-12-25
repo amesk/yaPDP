@@ -107,6 +107,27 @@ async function run() {
     assert.strictEqual(engine.stopLoop("printer-whirr"), true);
     assert.strictEqual(loop1.source.stopped, true);
 
+    let resolveFetch;
+    const pendingEngine = new AudioEngine({
+        AudioContext: FakeAudioContext,
+        fetch: function () {
+            return new Promise(function (resolve) { resolveFetch = resolve; });
+        }
+    });
+    const pendingLoop = pendingEngine.startBufferLoop(
+        "cancelled-whirr", "peripherals", "assets/sounds/slow.mp3"
+    );
+    assert.strictEqual(pendingEngine.stopLoop("cancelled-whirr"), true,
+        "a loop waiting for its asset can be cancelled");
+    resolveFetch({
+        ok: true,
+        arrayBuffer: async function () { return new ArrayBuffer(8); }
+    });
+    assert.strictEqual(await pendingLoop, null,
+        "a cancelled pending loop must not start when decoding completes");
+    assert.strictEqual(pendingEngine._loops["cancelled-whirr"], undefined);
+    pendingEngine.dispose();
+
     assert.strictEqual(engine.stopLoop("fan"), true);
     assert.strictEqual(engine.stopLoop("fan"), false);
 
