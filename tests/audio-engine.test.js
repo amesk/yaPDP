@@ -8,7 +8,10 @@ function param(value) {
     return {
         value: value || 0,
         cancelScheduledValues: function () {},
-        setTargetAtTime: function (v) { this.value = v; }
+        setTargetAtTime: function (v) { this.value = v; },
+        setValueAtTime: function (v) { this.value = v; },
+        linearRampToValueAtTime: function (v) { this.value = v; },
+        exponentialRampToValueAtTime: function (v) { this.value = v; }
     };
 }
 
@@ -16,6 +19,7 @@ function node() {
     return {
         gain: param(1),
         frequency: param(0),
+        Q: param(0),
         threshold: param(0),
         ratio: param(0),
         attack: param(0),
@@ -80,6 +84,9 @@ async function run() {
     const buffer1 = engine.getNoiseBuffer();
     const buffer2 = engine.getNoiseBuffer();
     assert.strictEqual(buffer1, buffer2, "noise buffer is cached");
+
+    assert.strictEqual(engine.playDriveActivity({ write: false, distance: 2 }), true,
+        "disk activity is synthesized through the shared drives bus");
 
     const [asset1, asset2] = await Promise.all([
         engine.loadBuffer("assets/sounds/punch.mp3"),
