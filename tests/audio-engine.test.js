@@ -154,10 +154,17 @@ async function run() {
         "spindle pitch falls gradually over the coast-down interval");
     assert.strictEqual(rkOscillators[1].frequency.lastExponentialRamp.at, 1 + 3.8,
         "the harmonic follows the falling spindle speed");
-    const rkMotorSources = engine._context.sources.slice(sourceCountBeforeSpindle, sourceCountBeforeSpindle + 3);
-    assert.ok(rkMotorSources.every(function (source) {
-        return source.stopAt === 1 + 3.8 + 0.1;
-    }), "all motor sources remain alive through the coast-down");
+    const rkMotorSources = engine._context.sources.filter(function (source) {
+        return source.loop === true;
+    });
+    assert.strictEqual(rkMotorSources.length, 2,
+        "each mounted drive owns one continuous spindle-noise source");
+    assert.strictEqual(rkMotorSources[0].stopAt, 1 + 3.8 + 0.1,
+        "the RK spindle-noise source remains alive through the coast-down");
+    assert.strictEqual(rkOscillators[0].stopAt, 1 + 3.8 + 0.1,
+        "the RK fundamental remains alive through the coast-down");
+    assert.strictEqual(rkOscillators[1].stopAt, 1 + 3.8 + 0.1,
+        "the RK harmonic remains alive through the coast-down");
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "remount during coast-down restarts the existing motor");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
