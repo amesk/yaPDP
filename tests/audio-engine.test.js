@@ -273,7 +273,7 @@ async function run() {
     assert.strictEqual(engine._master.gain.value, 0,
         "volume changes while hidden do not leak audio");
     document.visibilityState = "visible";
-    documentListeners.visibilitychange();
+    engine._visibilityChanged();
     assert.strictEqual(engine._context.state, "running",
         "returning to a visible page does not require context resume");
     assert.strictEqual(engine._master.gain.value, 0.4,
