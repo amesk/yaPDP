@@ -8,7 +8,7 @@
 
 Audio is not decorative feedback layered on top of the emulator. It is an integral part of reconstructing the experience of operating a historical computer system. The soundscape should reflect the actual state and activity of the emulated machine and its peripherals, preserving their characteristic acoustic behaviour and contributing to the sense of presence.
 
-yaPDP needs one coherent audio subsystem for the PDP-11/70 and its historically modelled peripherals. The current implementation has several independent playback paths:
+yaPDP needs one coherent audio subsystem for the PDP-11/70 and its historically modelled peripherals. Before the shared-engine migration, the implementation had several independent playback paths:
 
 - `src/hum.js` owns a dedicated Web Audio context for the power-supply hum and fan noise.
 - `src/g60printer.js` owns an HTML Audio based manager for Model 33 ASR and LP11 samples, including a separate looping printer whirr.
