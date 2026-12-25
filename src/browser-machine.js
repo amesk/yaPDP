@@ -625,11 +625,16 @@
         var audio = window.yapdpAudio;
         if (!audio || typeof audio.setDriveMotor !== "function") return false;
         var url = driveImageUrl(key);
-        // DataLoader presence means the image bytes are actually mounted,
-        // not merely selected in a Storage dropdown or registered as a provider.
-        var mounted = typeof DataLoader !== "undefined" &&
-            typeof DataLoader.get === "function" &&
-            DataLoader.get(url) !== undefined;
+        // An explicit MountMap binding is the committed mount operation.
+        // Shipped/network images are intentionally lazy and may not have bytes
+        // in DataLoader until the first read; a default drive becomes active
+        // when its bytes are mounted or its first real I/O arrives.
+        var explicitlyMounted = typeof MountMap !== "undefined" && MountMap &&
+            typeof MountMap.has === "function" && MountMap.has(key);
+        var mounted = explicitlyMounted ||
+            (typeof DataLoader !== "undefined" &&
+             typeof DataLoader.get === "function" &&
+             DataLoader.get(url) !== undefined);
         var bytes = mounted ? DataLoader.get(url) : undefined;
         var previous = diskAudioMediaByDrive[key];
         var mediaChanged = previous && (previous.url !== url ||
