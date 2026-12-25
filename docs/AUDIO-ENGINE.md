@@ -207,7 +207,7 @@ Migrate in controlled slices, keeping the emulator audible and testable after ea
 5. **Paper tape and operator controls:** migrate tape reader/punch and panel switch sounds, then remove direct playback from device/UI modules.
 6. **Disk/tape drive sound:** disk read/write commands emit one browser-side activity notification per guest transfer (including across asynchronous cache-miss continuation); transfer/seek transients and a per-drive spindle loop are routed through `drives`. The spindle starts when a disk image is successfully assigned/mounted, stops on eject or media removal, and is reconciled after saved-state media restoration. A cold/default boot also starts it on the first actual disk command.
 
-### 5.1 Disk spindle lifecycle
+### Disk spindle lifecycle
 
 The browser adapter owns a desired motor state per physical disk drive (`rkN`, `rpN`, `rlN`, `raN`); the Audio Engine owns the corresponding continuous source. The loop is keyed by physical drive identity, so two drives can run independently and repeated Mount operations cannot layer duplicate motors. Replacing the image in a drive performs a stop/start transition; unmount/eject stops the loop. A pending desired state survives a locked AudioContext and is reconciled on the next gesture unlock.
 
