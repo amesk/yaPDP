@@ -561,7 +561,15 @@
             return true;
         }
         if (!this._ensureGraph()) return false;
-        if (existing && typeof existing.start === "function") return existing.start();
+        if (existing && typeof existing.start === "function") {
+            if (existing.start()) return true;
+            // A coast-down may have reached its scheduled source.stop() while
+            // the browser is still waiting to dispatch the final onended
+            // event (e.g. after a background-tab suspension). Such a handle
+            // is still in _loops, but its oscillators cannot be restarted.
+            // Retire that stale handle and create a fresh motor instead.
+            if (this._loops[name] === existing) delete this._loops[name];
+        }
         return this._startDriveMotor(driveId);
     };
 
