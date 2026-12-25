@@ -326,10 +326,9 @@
         var self = this;
         var request = {};
         request.promise = this.loadBuffer(url).then(function (buffer) {
-            if (!buffer || self._disposed || self._loopRequests[name] !== request) {
-                return null;
-            }
-            delete self._loopRequests[name];
+            var isCurrent = self._loopRequests[name] === request;
+            if (isCurrent) delete self._loopRequests[name];
+            if (!buffer || self._disposed || !isCurrent) return null;
             return self.startLoop(name, busName, function (ctx, bus) {
                 return self._makeBufferSource(buffer, bus, options, true);
             });
