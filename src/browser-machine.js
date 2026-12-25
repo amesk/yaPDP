@@ -65,6 +65,7 @@
     var diskAudioPositions = Object.create(null);
     // Logical image currently associated with each physical drive motor.
     var diskAudioMediaByDrive = Object.create(null);
+    var diskAudioManifestRequests = Object.create(null);
 
     var host = {
         cpu: CPU,
@@ -91,18 +92,6 @@
             var url = String(controlBlock && controlBlock.url || "");
             if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
             var driveId = String(controlBlock.driveId || url).toLowerCase();
-            // A cold/default boot may reach I/O without an explicit MountMap
-            // change. Treat the first real disk command as confirmation that
-            // this physical drive is in use, then keep its spindle running.
-            if (typeof audio.setDriveMotor === "function" && /^(rk|rp|rl|ra)[0-7]$/.test(driveId)) {
-                var activeUrl = driveImageUrl(driveId);
-                diskAudioMediaByDrive[driveId] = {
-                    url: activeUrl,
-                    bytes: typeof DataLoader !== "undefined" && DataLoader.get
-                        ? DataLoader.get(activeUrl) : undefined
-                };
-                audio.setDriveMotor(driveId, true);
-            }
             // RK/RP/RL controllers expose the real byte span of one physical
             // track. UDA50 exposes logical blocks only, so it deliberately
             // falls back to 512-byte LBN steps instead of inventing geometry.
@@ -532,7 +521,10 @@
 
         async function baseBytes() {
             var local = (typeof DataLoader !== "undefined") ? DataLoader.get(url) : undefined;
-            if (local !== undefined) return local;
+            if (local !== undefined) {
+                if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
+                return local;
+            }
             // One network attempt at a time: an unreachable image must not
             // make every cache miss re-fetch. loadBaseBytes() is shared with
             // the exporter (window.exportDiskImage).
@@ -545,7 +537,10 @@
                 // serving zeros forever. Only a FAILED load stays latched.
                 fetched = bytes === undefined;
                 if (fetched) reportMissingImage(url);
-                else delete reportedImageLoads[url];
+                else {
+                    delete reportedImageLoads[url];
+                    if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
+                }
                 return bytes;
             }, function (err) {
                 inflight = null;
@@ -625,17 +620,11 @@
         var audio = window.yapdpAudio;
         if (!audio || typeof audio.setDriveMotor !== "function") return false;
         var url = driveImageUrl(key);
-        // An explicit MountMap binding is the committed mount operation.
-        // Shipped/network images are intentionally lazy and may not have bytes
-        // in DataLoader until the first read; a default drive becomes active
-        // when its bytes are mounted or its first real I/O arrives.
+        var bytes = (typeof DataLoader !== "undefined" &&
+            typeof DataLoader.get === "function") ? DataLoader.get(url) : undefined;
+        var hasBytes = bytes !== undefined;
         var explicitlyMounted = typeof MountMap !== "undefined" && MountMap &&
             typeof MountMap.has === "function" && MountMap.has(key);
-        var mounted = explicitlyMounted ||
-            (typeof DataLoader !== "undefined" &&
-             typeof DataLoader.get === "function" &&
-             DataLoader.get(url) !== undefined);
-        var bytes = mounted ? DataLoader.get(url) : undefined;
         var previous = diskAudioMediaByDrive[key];
         var mediaChanged = previous && (previous.url !== url ||
             (previous.bytes && bytes && previous.bytes !== bytes));
@@ -644,8 +633,49 @@
             // transition; mounting the same payload again remains idempotent.
             audio.setDriveMotor(key, false);
         }
-        diskAudioMediaByDrive[key] = mounted ? { url: url, bytes: bytes } : null;
-        return audio.setDriveMotor(key, mounted);
+
+        if (hasBytes) {
+            delete diskAudioManifestRequests[key];
+            diskAudioMediaByDrive[key] = { url: url, bytes: bytes };
+            return audio.setDriveMotor(key, true);
+        }
+
+        // Shipped images are lazy-loaded, so a committed MountMap binding is
+        // verified against the build manifest before its motor is started.
+        // This keeps a stale/missing assignment silent. The callback checks the
+        // current binding again so a late manifest response cannot resurrect
+        // a drive that has since been unmounted or assigned another image.
+        if (explicitlyMounted && typeof QuickBoot !== "undefined" &&
+            QuickBoot && typeof QuickBoot.manifest === "function") {
+            if (diskAudioManifestRequests[key] !== url) {
+                diskAudioManifestRequests[key] = url;
+                Promise.resolve(QuickBoot.manifest()).then(function (manifest) {
+                    if (diskAudioManifestRequests[key] !== url) return;
+                    delete diskAudioManifestRequests[key];
+                    var stillAssigned = typeof MountMap !== "undefined" && MountMap &&
+                        typeof MountMap.has === "function" && MountMap.has(key) &&
+                        driveImageUrl(key) === url;
+                    var found = Array.isArray(manifest) && manifest.indexOf(url) !== -1;
+                    if (stillAssigned && found) {
+                        diskAudioMediaByDrive[key] = { url: url, bytes: undefined };
+                        audio.setDriveMotor(key, true);
+                    } else {
+                        diskAudioMediaByDrive[key] = null;
+                        audio.setDriveMotor(key, false);
+                    }
+                }, function () {
+                    if (diskAudioManifestRequests[key] !== url) return;
+                    delete diskAudioManifestRequests[key];
+                    diskAudioMediaByDrive[key] = null;
+                    audio.setDriveMotor(key, false);
+                });
+            }
+            return true;
+        }
+
+        delete diskAudioManifestRequests[key];
+        diskAudioMediaByDrive[key] = null;
+        return audio.setDriveMotor(key, false);
     }
 
     function syncAllDriveMotors() {
