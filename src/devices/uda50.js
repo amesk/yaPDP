@@ -339,6 +339,7 @@
                         callback: (cb, code, position, address, count, options) =>
                             this.rqCallback(cb, code, position, address, count, options),
                         url: MountMap.urlFor("ra", unit, ".dsk"),
+                        driveId: "ra" + unit,
                         compressed: true, // Bundled disk images ship as .zst
                         unit,
                     };
