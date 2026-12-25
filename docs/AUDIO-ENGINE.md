@@ -181,7 +181,7 @@ Initial event vocabulary should cover existing yaPDP behaviour:
 
 This table is a semantic boundary, not a mandate to add a general-purpose event bus. A small adapter with explicit methods is preferable to a generic event framework unless the implementation demonstrates a real need for one.
 
-Events must be emitted at meaningful state transitions or physical actions, not inferred from DOM animation frames. High-rate telemetry (for example disk transfers) may be aggregated and rate-limited by the adapter. The audio subsystem must never affect emulation timing.
+Events must be emitted at meaningful state transitions or physical actions, not inferred from DOM animation frames. High-rate telemetry (for example disk transfers) may be aggregated and rate-limited by the adapter. The current disk activity recipe also applies a 75 ms per-physical-drive admission interval: rapid same-drive transfers are suppressed, while a seek may supersede a recent transfer; consecutive seeks remain rate-limited. Different drives have independent limits. This bounds transient layering without changing guest I/O or controller timing. The audio subsystem must never affect emulation timing.
 
 ## 4. Initial module design
 
