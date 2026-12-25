@@ -141,7 +141,7 @@ These states are not interchangeable:
 
 - **Machine power off** changes machine-related loops and effects according to the hardware state. It does not automatically mute unrelated operator-interface sounds.
 - **Emulation paused** stops or freezes sounds whose timing represents ongoing machine activity. A paused emulator must not continue printing, spinning or reading tape audibly. UI sounds may remain available if they are genuinely operator actions.
-- **Page hidden** is a resource/lifecycle policy. The initial implementation should fade down and suspend the context when hidden, then resume only through the browser's allowed lifecycle and user-gesture rules. It must not leave continuous oscillators and noise running inaudibly indefinitely.
+- **Page hidden** silences the output through the master gain but keeps the AudioContext and its continuous sources running. Returning to a visible page restores the current mute/volume setting without requiring another gesture or restarting sources. This mirrors Night Shift's visibility policy and avoids a silent-but-suspended machine after tab switching.
 - **Global mute** is an explicit user preference and remains independent of all the above.
 
 The adapter owns the mapping from yaPDP's existing pause, visibility and power signals to these engine operations. The engine owns the actual node state and transitions.
@@ -259,7 +259,7 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 
 The current implementation on `experiment/audio-engine-import` establishes one shared browser audio graph and routes the existing sound producers through it:
 
-- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility suspension and disposal.
+- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility-aware master muting and disposal.
 - `src/hum.js`: PSU/fan ambience runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
 - VT100 key click in `src/pdp11-app.js`: uses the shared `terminals` bus while preserving per-terminal CONFIG and capability checks.
 - `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
