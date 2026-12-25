@@ -13,12 +13,12 @@
 
     // ====================================================================
     // AudioManager
-    // Uses keypunch2.mp3 (cloned per-play) for single character print,
-    // teletype33-print.mp3 (long) for animated line printing,
+    // Uses decoded AudioBuffers on the shared Audio Engine:
+    // keypunch2.mp3 for individual character punches,
+    // teletype33-print.mp3 for animated line printing and LP11 whirr,
     // teletype33-lf.mp3 for line feed.
     //
-    // Cloning the Audio element for each play avoids overlap/restart issues:
-    // each clone plays independently once and is garbage-collected.
+    // Each one-shot gets its own BufferSource, allowing independent overlap.
     // ====================================================================
     // The global CONFIG "mute" flag silences every sound source. Evaluated at
     // call time (not load time) because config.js loads AFTER this module in
@@ -118,12 +118,13 @@
         }
     };
 
-    // Pre-load sounds
+    // Register sound assets; the shared engine fetches/decodes them lazily
+    // and caches the resulting AudioBuffers.
     G60Audio.load('punch', 'assets/sounds/keypunch2.mp3');      // short punch for single char
     G60Audio.load('print', 'assets/sounds/teletype33-print.mp3'); // long for line animation
     G60Audio.load('linefeed', 'assets/sounds/teletype33-lf.mp3'); // line feed
-    // Dedicated element for the continuous LP11 whirr — separate from the
-    // shared "print" element so the console teletype never stops it.
+    // Dedicated engine loop for the LP11 whirr — separate from the
+    // one-shot "print" source so the console teletype never stops it.
     G60Audio.load('whirr', 'assets/sounds/teletype33-print.mp3');
 
     // ====================================================================
