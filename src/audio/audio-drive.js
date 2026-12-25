@@ -238,6 +238,23 @@
             var trackDelta = Number(options.trackDelta) || 0;
             var distance = Math.max(0, Math.min(3, Math.abs(trackDelta) || Number(options.distance) || 0));
             var seeking = trackDelta !== 0;
+
+            // Disk controllers can report transfers much faster than a human
+            // can distinguish individual mechanical transients. Limit activity
+            // per physical drive, while allowing a real seek to supersede a
+            // recent same-track transfer. Seek events are themselves throttled.
+            if (this._muted || this._disposed || !this._ensureGraph()) return false;
+            var activityNow = this._context.currentTime;
+            var activityState = this._driveActivityState ||
+                (this._driveActivityState = Object.create(null));
+            var previous = activityState[driveId];
+            var minInterval = 0.075;
+            if (previous && activityNow - previous.at < minInterval &&
+                !(seeking && !previous.seeking)) {
+                return false;
+            }
+            activityState[driveId] = { at: activityNow, seeking: seeking };
+
             var noise = this.getNoiseBuffer();
     
             return this.play("drives", function (context, bus, now) {
