@@ -136,7 +136,7 @@
 
     AudioEngine.prototype.setMuted = function (muted) {
         this._muted = !!muted;
-        if (!this._ensureGraph()) return;
+        if (!this._context || !this._master) return;
         this._ramp(this._master.gain, this._muted ? 0 : 1, 0.025);
     };
 
