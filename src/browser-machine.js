@@ -89,6 +89,12 @@
             var url = String(controlBlock && controlBlock.url || "");
             if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
             var driveId = String(controlBlock.driveId || url).toLowerCase();
+            // A cold/default boot may reach I/O without an explicit MountMap
+            // change. Treat the first real disk command as confirmation that
+            // this physical drive is in use, then keep its spindle running.
+            if (typeof audio.setDriveMotor === "function" && /^(rk|rp|rl|ra)[0-7]$/.test(driveId)) {
+                audio.setDriveMotor(driveId, true);
+            }
             // RK/RP/RL controllers expose the real byte span of one physical
             // track. UDA50 exposes logical blocks only, so it deliberately
             // falls back to 512-byte LBN steps instead of inventing geometry.
@@ -591,6 +597,33 @@
     // would otherwise keep serving the previous medium. restore(null) is
     // exactly "forget the mounts, keep the device state" in every disk
     // controller (see the L2 persistence section of each device module).
+    function syncDriveMotor(drive) {
+        var key = String(drive || "").toLowerCase();
+        if (!/^(rk|rp|rl|ra)[0-7]$/.test(key)) return false;
+        var audio = window.yapdpAudio;
+        if (!audio || typeof audio.setDriveMotor !== "function") return false;
+        var family = key.slice(0, 2);
+        var unit = key.slice(2);
+        var url = (typeof MountMap !== "undefined" && MountMap &&
+            typeof MountMap.urlFor === "function")
+            ? MountMap.urlFor(family, unit, ".dsk")
+            : key + ".dsk";
+        // DataLoader presence means the image bytes are actually mounted,
+        // not merely selected in a Storage dropdown or registered as a provider.
+        var mounted = typeof DataLoader !== "undefined" &&
+            typeof DataLoader.get === "function" &&
+            DataLoader.get(url) !== undefined;
+        return audio.setDriveMotor(key, mounted);
+    }
+
+    function syncAllDriveMotors() {
+        ["rk0", "rk1", "rk2", "rk3", "rk4", "rk5", "rk6", "rk7",
+         "rp0", "rp1", "rp2", "rp3", "rp4",
+         "rl0", "rl1", "rl2", "rl3",
+         "ra0", "ra1", "ra2", "ra3"].forEach(syncDriveMotor);
+    }
+    window.__yapdpSyncDriveMotors = syncAllDriveMotors;
+
     function forgetDriveMounts(drive) {
         var key = String(drive || "").toLowerCase();
         if (!/^(rk|rp|rl|tm|ra)[0-7]?$/.test(key)) return;
@@ -603,6 +636,10 @@
             if (!dev || String(dev.id || "").toLowerCase().slice(0, 2) !== family) return;
             if (typeof dev.restore === "function") dev.restore(null);
         });
+        // MountMap has already been updated by the caller. Start only when
+        // the newly resolved image is really present in DataLoader; a missing
+        // image must not make an empty drive sound as if it were spinning.
+        syncDriveMotor(key);
     }
     window.__yapdpForgetDriveMounts = forgetDriveMounts;
 
