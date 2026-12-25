@@ -123,7 +123,7 @@ The engine can use both:
 
 The choice is made per sound, not by imposing a synthesis-only or sample-only rule. Existing Model 33 / LP11 recordings should be retained where they provide the more convincing sound. Assets must be decoded/cached once and played through the common graph (for example, with `AudioBufferSourceNode`), not through detached `HTMLAudioElement` playback.
 
-### 3.4 Mute, enable flags and gain
+### 3.4 Volume, mute, enable flags and gain
 
 There are three distinct controls:
 

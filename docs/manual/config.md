@@ -134,10 +134,9 @@ widths, teletype speed, the 15IE character set, the Upper Case Only and Force PD
 flags, the per-terminal VT100 key click, phosphor and DECscope reverse video, CRT effects, VT52 text
 mode, output volume, machine hum and the photo backdrop apply immediately.
 **Restore defaults** fills the form with
-factory values (committed by **Apply**); output volume is reset immediately, as are the four live BEHAVIOUR options — **Reboot
-confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset
-to their factory values immediately, without waiting for Apply (the machine powers down, since the
-factory state is off).
+factory values (committed by **Apply**). Output volume and the four live BEHAVIOUR options — **Reboot
+confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset immediately,
+without waiting for **Apply** (the machine powers down, since the factory state is off).
 
 The hum is synthesized with Web Audio on its own audio channel, so it never cuts off the
 teletype/printer or the VT100 key-click sounds.
