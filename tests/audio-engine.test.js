@@ -88,6 +88,26 @@ async function run() {
     assert.strictEqual(engine.playDriveActivity({ write: false, distance: 2 }), true,
         "disk activity is synthesized through the shared drives bus");
 
+    assert.strictEqual(engine.setDriveMotor("rk0", true), true,
+        "mounting a drive starts its spindle loop");
+    const spindle = engine._loops["drive-spindle-rk0"];
+    assert.ok(spindle, "spindle loop is registered by physical drive identity");
+    assert.strictEqual(engine.setDriveMotor("rk0", true), true,
+        "repeated mount is idempotent");
+    assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
+        "repeated mount does not layer a second motor");
+    assert.strictEqual(engine.setDriveMotor("rp0", true), true,
+        "another physical drive can run independently");
+    assert.ok(engine._loops["drive-spindle-rp0"]);
+    assert.strictEqual(engine.setDriveMotor("rk0", false), true,
+        "unmount stops the corresponding motor");
+    assert.strictEqual(engine._loops["drive-spindle-rk0"], undefined);
+    assert.ok(engine._loops["drive-spindle-rp0"],
+        "stopping one drive leaves another drive running");
+    assert.strictEqual(engine.setDriveMotor("bogus0", true), false,
+        "unknown drive families are rejected");
+    engine.setDriveMotor("rp0", false);
+
     const [asset1, asset2] = await Promise.all([
         engine.loadBuffer("assets/sounds/punch.mp3"),
         engine.loadBuffer("assets/sounds/punch.mp3")
