@@ -88,10 +88,16 @@
             var url = String(controlBlock && controlBlock.url || "");
             if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
             var driveId = url.toLowerCase();
-            var previous = diskAudioPositions[driveId];
-            var delta = previous == null ? 0 : position - previous;
-            diskAudioPositions[driveId] = position;
-            var distance = Math.min(3, Math.floor(Math.log2(Math.abs(delta) / 512 + 1)));
+            // RK/RP/RL controllers expose the real byte span of one physical
+            // track. UDA50 exposes logical blocks only, so it deliberately
+            // falls back to 512-byte LBN steps instead of inventing geometry.
+            var seekUnitBytes = Number(controlBlock.trackBytes);
+            if (!(seekUnitBytes > 0)) seekUnitBytes = 512;
+            var currentTrack = Math.floor(position / seekUnitBytes);
+            var previousTrack = diskAudioPositions[driveId];
+            var trackDelta = previousTrack == null ? 0 : currentTrack - previousTrack;
+            diskAudioPositions[driveId] = currentTrack;
+            var distance = Math.min(3, Math.floor(Math.log2(Math.abs(trackDelta) + 1)));
             var write = operation === 1; // DiskService.OP_WRITE
             if (typeof audio.playDriveActivity === "function") {
                 audio.playDriveActivity({ write: write, distance: distance });
