@@ -1531,11 +1531,17 @@ function playPanelTransient(amount, bodyFrequency) {
   });
 };
 
-// Rotary selectors: the indexer releases, engages the next detent, then settles.
+// Rotary selectors keep yaPDP's original three-detent mechanical click:
+// release, engage the next detent, then settle. The richer transient is used
+// for the rocker and momentary controls, not the rotary indexer.
 window.playSwitchClick = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playPanelTransient(0.8, 0);
+  playMechanicalTicks('panel', [
+    [0,     0.14, 3800, 2.4, 0.010],
+    [0.026, 0.20, 3000, 2.2, 0.012],
+    [0.052, 0.10, 4300, 2.6, 0.009]
+  ]);
 };
 
 // Latching data/address rocker: the low mechanical body makes the action feel
