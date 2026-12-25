@@ -28,6 +28,7 @@
         this._buses = Object.create(null);
         this._busLevels = Object.create(null);
         this._loops = Object.create(null);
+        this._driveMotors = Object.create(null);
         this._noiseBuffer = null;
         this._assetBuffers = Object.create(null);
         this._assetLoads = Object.create(null);
@@ -108,7 +109,11 @@
         if (!this._ensureGraph() || this._hidden) return Promise.resolve(false);
         if (this._context.state !== "suspended") return Promise.resolve(true);
         try {
+            var self = this;
             return Promise.resolve(this._context.resume()).then(function () {
+                Object.keys(self._driveMotors).forEach(function (driveId) {
+                    if (self._driveMotors[driveId]) self._startDriveMotor(driveId);
+                });
                 return true;
             }, function () { return false; });
         } catch (err) {
@@ -374,6 +379,115 @@
         } catch (err) {
             return false;
         }
+    };
+
+    // Keep a physical drive motor running while a disk image is mounted.
+    // The loop deliberately models spin-up as an audible frequency/level ramp;
+    // it does not gate guest I/O or claim controller-level READY timing.
+    AudioEngine.prototype._startDriveMotor = function (driveId) {
+        var name = "drive-spindle-" + driveId;
+        if (this._disposed || this._loops[name]) return !!this._loops[name];
+        var bus = this._bus("drives");
+        if (!bus) return false;
+        var ctx = this._context;
+        var noise = this.getNoiseBuffer();
+        var family = driveId.slice(0, 2);
+        // Slightly different nominal rates keep drive families from sounding
+        // like identical generic appliances; these are sound-design profiles,
+        // not claims about measured RPM or acoustic spectra.
+        var nominal = { rk: 58, rp: 54, rl: 62, ra: 56 }[family] || 58;
+        var now = ctx.currentTime;
+        var nodes = [];
+        try {
+            var fundamental = ctx.createOscillator();
+            var fundamentalGain = ctx.createGain();
+            fundamental.type = "sine";
+            fundamental.frequency.setValueAtTime(nominal * 0.62, now);
+            fundamental.frequency.exponentialRampToValueAtTime(nominal, now + 1.6);
+            fundamentalGain.gain.setValueAtTime(0.0001, now);
+            fundamentalGain.gain.linearRampToValueAtTime(0.026, now + 1.6);
+            fundamental.connect(fundamentalGain);
+            fundamentalGain.connect(bus);
+            nodes.push(fundamental, fundamentalGain);
+
+            var harmonic = ctx.createOscillator();
+            var harmonicGain = ctx.createGain();
+            harmonic.type = "triangle";
+            harmonic.frequency.setValueAtTime(nominal * 1.24, now);
+            harmonic.frequency.exponentialRampToValueAtTime(nominal * 2, now + 1.6);
+            harmonicGain.gain.setValueAtTime(0.0001, now);
+            harmonicGain.gain.linearRampToValueAtTime(0.006, now + 1.6);
+            harmonic.connect(harmonicGain);
+            harmonicGain.connect(bus);
+            nodes.push(harmonic, harmonicGain);
+
+            var noiseSource = null;
+            var noiseFilter = null;
+            var noiseGain = null;
+            if (noise) {
+                noiseSource = ctx.createBufferSource();
+                noiseFilter = ctx.createBiquadFilter();
+                noiseGain = ctx.createGain();
+                noiseSource.buffer = noise;
+                noiseSource.loop = true;
+                noiseFilter.type = "lowpass";
+                noiseFilter.frequency.value = 240;
+                noiseGain.gain.setValueAtTime(0.0001, now);
+                noiseGain.gain.linearRampToValueAtTime(0.008, now + 1.6);
+                noiseSource.connect(noiseFilter);
+                noiseFilter.connect(noiseGain);
+                noiseGain.connect(bus);
+                nodes.push(noiseSource, noiseFilter, noiseGain);
+            }
+
+            var stopped = false;
+            var handle = {
+                stop: function () {
+                    if (stopped) return;
+                    stopped = true;
+                    var at = ctx.currentTime;
+                    [fundamentalGain, harmonicGain, noiseGain].forEach(function (gain) {
+                        if (!gain) return;
+                        try {
+                            gain.gain.cancelScheduledValues(at);
+                            gain.gain.setTargetAtTime(0.0001, at, 0.035);
+                        } catch (err) {}
+                    });
+                    [fundamental, harmonic, noiseSource].forEach(function (source) {
+                        if (!source) return;
+                        try { source.stop(at + 0.16); } catch (err) {}
+                    });
+                }
+            };
+            [fundamental, harmonic, noiseSource].forEach(function (source) {
+                if (source) source.onended = function () {
+                    try { source.disconnect(); } catch (err) {}
+                };
+            });
+            fundamental.start(now);
+            harmonic.start(now);
+            if (noiseSource) noiseSource.start(now);
+            this._loops[name] = handle;
+            return true;
+        } catch (err) {
+            nodes.forEach(function (node) {
+                try { node.disconnect(); } catch (ignored) {}
+            });
+            return false;
+        }
+    };
+
+    // Idempotent desired-state API. A requested motor remains pending if the
+    // browser has no AudioContext yet and is reconciled on the next unlock.
+    AudioEngine.prototype.setDriveMotor = function (driveId, enabled) {
+        driveId = String(driveId || "").toLowerCase();
+        if (!/^(rk|rp|rl|ra)[0-7]$/.test(driveId) || this._disposed) return false;
+        enabled = !!enabled;
+        this._driveMotors[driveId] = enabled;
+        var name = "drive-spindle-" + driveId;
+        if (!enabled) return this.stopLoop(name);
+        if (!this._ensureGraph()) return false;
+        return this._startDriveMotor(driveId);
     };
 
     // Disk read/write transient. The browser machine adapter supplies only
