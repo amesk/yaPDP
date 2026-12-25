@@ -195,6 +195,10 @@
         var removedTapes = urls.filter(function (u) { return isPtap(u); });
         return dbClear().then(function () {
             urls.forEach(function (url) { DataLoader.unmount(url); });
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpSyncDriveMotors === "function") {
+                window.__yapdpSyncDriveMotors();
+            }
             // Cleared IN PLACE: window.yapdpExportList.userImages hands this
             // very object to the tests, so reassigning it would split the map
             // the page reads from the one that was handed out.
@@ -2199,6 +2203,10 @@
             // Storage unavailable: nothing to wait for, never block a restore.
         }).then(function () {
             if (imagesReady) imagesReady.resolve();
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpSyncDriveMotors === "function") {
+                window.__yapdpSyncDriveMotors();
+            }
         });
 
         // Load the write-back index of saved disk changes and wire up the
@@ -2364,6 +2372,10 @@
                                     MountMap.save(typeof window !== "undefined"
                                         ? window.localStorage : null);
                                 }
+                                // Reconcile each released physical drive after
+                                // MountMap changes, including its default-image
+                                // fallback, before the old bytes are unmounted.
+                                boundHere.forEach(forgetDriveMounts);
                             }
                             removeMounted(url);
                             // The drive is released: clear the row's device so
