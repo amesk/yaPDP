@@ -1549,7 +1549,7 @@ window.playSwitchClick = function () {
 window.playPanelToggle = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playPanelTransient(1, 365);
+  playPanelTransient(0.5, 365);
 };
 
 // Momentary switches have distinct press and spring-return events. The return
