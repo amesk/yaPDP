@@ -2,13 +2,15 @@
 "use strict";
 
 const assert = require("assert");
-const AudioEngine = require("../src/audio/audio-engine.js");
 
 function param(value) {
     return {
         value: value || 0,
         cancelScheduledValues: function () {},
-        setTargetAtTime: function (v) { this.value = v; },
+        setTargetAtTime: function (v, at, timeConstant) {
+            this.value = v;
+            this.lastTargetAtTime = { value: v, at: at, timeConstant: timeConstant };
+        },
         setValueAtTime: function (v) { this.value = v; },
         linearRampToValueAtTime: function (v) { this.value = v; },
         exponentialRampToValueAtTime: function (v, at) { this.value = v; this.lastExponentialRamp = { value: v, at: at }; }
@@ -69,6 +71,9 @@ async function run() {
         addEventListener: function (name, callback) { documentListeners[name] = callback; },
         removeEventListener: function (name) { delete documentListeners[name]; }
     };
+    const AudioEngine = require("../src/audio/audio-engine.js");
+    assert.strictEqual(global.window.yapdpAudio, undefined,
+        "importing the AudioEngine constructor must not create the application singleton");
     let fetchCalls = 0;
     const engine = new AudioEngine({
         AudioContext: FakeAudioContext,
@@ -135,6 +140,34 @@ async function run() {
     assert.strictEqual(engine._master.gain.value, 0.25, "latest volume is restored on unmute");
     assert.strictEqual(engine.setBusGain("ambient", 0.4), true);
     assert.strictEqual(engine.setBusGain("unknown", 0.4), false);
+
+    // Continuous loops may be prepared while muted: the master gain must
+    // keep their output silent, and unmute reveals the existing loop without
+    // creating a duplicate source. One-shots remain suppressed while muted.
+    const mutedLoopEngine = new AudioEngine({
+        AudioContext: FakeAudioContext,
+        fetch: async function () {
+            return { ok: true, arrayBuffer: async function () { return new ArrayBuffer(8); } };
+        }
+    });
+    mutedLoopEngine.setMuted(true);
+    const mutedBufferLoop = await mutedLoopEngine.startBufferLoop(
+        "muted-whirr", "peripherals", "assets/sounds/muted-whirr.mp3"
+    );
+    assert.ok(mutedBufferLoop, "a continuous loop can be prepared while muted");
+    assert.strictEqual(mutedBufferLoop.source.started, true);
+    assert.strictEqual(mutedLoopEngine._master.gain.value, 0,
+        "the master stage keeps a newly created loop inaudible while muted");
+    assert.strictEqual(mutedLoopEngine.play("peripherals", function () {}),
+        false, "procedural one-shots are suppressed while muted");
+    assert.strictEqual(mutedLoopEngine.playBuffer("peripherals", { duration: 1 }),
+        false, "buffer one-shots are suppressed while muted");
+    mutedLoopEngine.setMuted(false);
+    assert.strictEqual(mutedLoopEngine._master.gain.value, 1,
+        "unmute restores output for the already-running loop");
+    assert.strictEqual(mutedLoopEngine._loops["muted-whirr"], mutedBufferLoop,
+        "unmute does not restart or duplicate a continuous loop");
+    mutedLoopEngine.dispose();
 
     const buffer1 = engine.getNoiseBuffer();
     const buffer2 = engine.getNoiseBuffer();
@@ -296,6 +329,8 @@ async function run() {
         "visibility changes do not suspend the AudioContext");
     assert.strictEqual(engine._master.gain.value, 0,
         "hidden pages are silenced through the master gain");
+    assert.strictEqual(engine._master.gain.lastTargetAtTime.timeConstant, 0.06,
+        "hiding the page uses a short fade instead of a near-instant cut");
     engine.setMasterVolume(0.4);
     assert.strictEqual(engine._master.gain.value, 0,
         "volume changes while hidden do not leak audio");
@@ -305,6 +340,8 @@ async function run() {
         "returning to a visible page does not require context resume");
     assert.strictEqual(engine._master.gain.value, 0.4,
         "visibility restoration applies the latest master volume");
+    assert.strictEqual(engine._master.gain.lastTargetAtTime.timeConstant, 0.025,
+        "visible-page audio restores with a responsive ramp");
 
     await engine.suspend();
     assert.strictEqual(engine._context.state, "suspended");
