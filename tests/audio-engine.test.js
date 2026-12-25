@@ -267,6 +267,16 @@ async function run() {
     await pendingMotorEngine.unlock();
     assert.ok(pendingMotorEngine._loops["drive-spindle-rk2"],
         "gesture unlock reconciles a pending mounted-drive motor");
+    // Source onended callbacks may run with a browser-defined this; motor
+    // cleanup must close over its engine rather than depend on callback binding.
+    pendingMotorEngine._context.oscillators.forEach(function (source) {
+        source.onended();
+    });
+    pendingMotorEngine._context.sources.forEach(function (source) {
+        source.onended();
+    });
+    assert.strictEqual(pendingMotorEngine._loops["drive-spindle-rk2"], undefined,
+        "the spindle registry is cleaned after every motor source has ended");
     pendingMotorEngine.dispose();
     console.log("All Audio Engine tests passed.");
 }
