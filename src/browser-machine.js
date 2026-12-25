@@ -87,7 +87,7 @@
             if (!audio || typeof audio.play !== "function") return;
             var url = String(controlBlock && controlBlock.url || "");
             if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
-            var driveId = url.toLowerCase();
+            var driveId = String(controlBlock.driveId || url).toLowerCase();
             // RK/RP/RL controllers expose the real byte span of one physical
             // track. UDA50 exposes logical blocks only, so it deliberately
             // falls back to 512-byte LBN steps instead of inventing geometry.
