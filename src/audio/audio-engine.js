@@ -556,14 +556,35 @@
         driveId = String(driveId || "").toLowerCase();
         if (!/^(rk|rp|rl|ra)[0-7]$/.test(driveId) || this._disposed) return false;
         enabled = !!enabled;
-        this._driveMotors[driveId] = enabled;
         var name = "drive-spindle-" + driveId;
         var existing = this._loops[name];
         if (!enabled) {
+            // TEMPORARY DIAGNOSTIC: identify unexpected spindle stop requests.
+            // Set window.__YAPDP_TRACE_DRIVE_STOPS = false to disable.
+            if (typeof window !== "undefined" &&
+                window.__YAPDP_TRACE_DRIVE_STOPS !== false) {
+                var trace = new Error("[yaPDP audio] Drive motor stop blocked: " + driveId);
+                console.error(
+                    "[yaPDP audio] BLOCKED drive motor stop",
+                    {
+                        driveId: driveId,
+                        wasRequestedOn: this._driveMotors[driveId] === true,
+                        hasLoop: !!existing,
+                        audioContextState: this._context ? this._context.state : "uninitialized",
+                        audioContextTime: this._context ? this._context.currentTime : null,
+                        timestamp: (typeof performance !== "undefined" && performance.now)
+                            ? performance.now() : Date.now()
+                    },
+                    trace
+                );
+                return false;
+            }
+            this._driveMotors[driveId] = false;
             if (!existing) return false;
             if (typeof existing.stop === "function") existing.stop();
             return true;
         }
+        this._driveMotors[driveId] = true;
         if (!this._ensureGraph()) return false;
         if (existing && typeof existing.start === "function") {
             if (existing.start()) return true;
