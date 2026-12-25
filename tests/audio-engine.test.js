@@ -130,6 +130,25 @@ async function run() {
     assert.strictEqual(pendingEngine._loops["cancelled-whirr"], undefined);
     pendingEngine.dispose();
 
+    let attempts = 0;
+    const retryEngine = new AudioEngine({
+        AudioContext: FakeAudioContext,
+        fetch: async function () {
+            attempts++;
+            if (attempts === 1) return { ok: false };
+            return { ok: true, arrayBuffer: async function () { return new ArrayBuffer(8); } };
+        }
+    });
+    assert.strictEqual(await retryEngine.startBufferLoop(
+        "retry-whirr", "peripherals", "assets/sounds/retry.mp3"
+    ), null, "failed asset loads leave the engine silent");
+    const recoveredLoop = await retryEngine.startBufferLoop(
+        "retry-whirr", "peripherals", "assets/sounds/retry.mp3"
+    );
+    assert.ok(recoveredLoop, "a failed loop asset can be retried");
+    assert.strictEqual(attempts, 2);
+    retryEngine.dispose();
+
     assert.strictEqual(engine.stopLoop("fan"), true);
     assert.strictEqual(engine.stopLoop("fan"), false);
 
