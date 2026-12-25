@@ -458,10 +458,14 @@
         }
         if (fp != null) DataLoader.mount(url, raw, source, fp);
         else DataLoader.mount(url, raw, source);
-        // A successful lazy fetch can satisfy an already-assigned drive. This
-        // also records the byte identity so replacing media under the same
-        // logical filename can trigger a real spindle stop/start transition.
-        if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
+        // Only disk images can affect disk spindle state. Paper tapes (.ptap)
+        // use the same byte loader, but are independent of every disk drive;
+        // reconciling all motors after a tape fetch can spuriously stop a
+        // running disk during a paper-tape boot.
+        if (/\\.dsk$/i.test(url) &&
+            typeof syncAllDriveMotors === "function") {
+            syncAllDriveMotors();
+        }
     }
 
     // Reported image load failures, one modal per url and session: a guest
