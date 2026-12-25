@@ -2347,6 +2347,8 @@ function initConfigForm() {
     document.getElementById('config-ie15N2_2')
   ];
   var humEl = document.getElementById('config-hum');
+  var volumeEl = document.getElementById('config-volume');
+  var volumeValueEl = document.getElementById('config-volume-value');
   var pbEl = document.getElementById('config-photoBackdrop');
   var confirmRebootEl = document.getElementById('config-confirmReboot');
   var panelStickerEl = document.getElementById('config-panelSticker');
@@ -2429,6 +2431,8 @@ function initConfigForm() {
     if (el) el.checked = Boolean(storedIe15N2[i]);
   });
   if (humEl) humEl.checked = cfg.hum;
+  if (volumeEl) volumeEl.value = String(cfg.volume);
+  if (volumeValueEl) volumeValueEl.textContent = cfg.volume + '%';
   if (pbEl) pbEl.checked = cfg.photoBackdrop;
   if (confirmRebootEl) confirmRebootEl.checked = cfg.confirmReboot;
   if (panelStickerEl) panelStickerEl.checked = cfg.panelSticker;
@@ -2555,6 +2559,9 @@ function initConfigForm() {
       // reboot confirmation dialog (pdp11-panel.js), which never touches the
       // form DOM. Read it from the persisted config so a stale checkbox cannot
       // mark the form as dirty or be overwritten by Apply.
+      // Volume is live and persisted as the slider moves; read it from Config
+      // so pending structural edits cannot overwrite it.
+      volume: (typeof Config !== 'undefined') ? Config.get().volume : cfg.volume,
       confirmReboot: (typeof Config !== 'undefined')
           ? Config.get().confirmReboot
           : cfg.confirmReboot,
@@ -2642,6 +2649,10 @@ function initConfigForm() {
     applyTerminalPhosphor(f.vt100Phosphor);
     applyVT52TextMode(f.vt52TextMode);
     applyCRTEffects(f.crtEffects);
+    if (window.yapdpAudio) {
+      window.yapdpAudio.setMasterVolume(Number(f.volume) / 100);
+      window.yapdpAudio.setMuted(!!f.mute);
+    }
     applyPhotoBackdrop(f.photoBackdrop);
     applyPanelSticker(f.panelSticker);
     // Per-channel DL11 line rate; harmless when the machine bridge is absent
@@ -2928,6 +2939,24 @@ function initConfigForm() {
       updateDirtyUI();
     });
   }
+  // Overall output volume is live: preview continuously while dragging, then
+  // persist the integer percentage when the slider is committed.
+  function syncVolumeLabel() {
+    if (volumeValueEl && volumeEl) volumeValueEl.textContent = Number(volumeEl.value) + '%';
+  }
+  if (volumeEl) {
+    volumeEl.addEventListener('input', function () {
+      var volume = Number(this.value);
+      syncVolumeLabel();
+      if (window.yapdpAudio) window.yapdpAudio.setMasterVolume(volume / 100);
+    });
+    volumeEl.addEventListener('change', function () {
+      var volume = Number(this.value);
+      if (typeof Config !== 'undefined') Config.set({ volume: volume });
+      if (window.yapdpAudio) window.yapdpAudio.setMasterVolume(volume / 100);
+      updateDirtyUI();
+    });
+  }
   // Ambient power-supply hum applies immediately (no reload): persist the
   // choice; Hum.update() re-reads the config on its next tick.
   if (humEl) {
@@ -3027,6 +3056,10 @@ function initConfigForm() {
         if (el) el.checked = Boolean(dIe15N2[i]);
       });
       if (humEl) humEl.checked = d.hum;
+      if (volumeEl) volumeEl.value = String(d.volume);
+      if (volumeValueEl) volumeValueEl.textContent = d.volume + '%';
+      if (window.yapdpAudio) window.yapdpAudio.setMasterVolume(d.volume / 100);
+      if (typeof Config !== 'undefined') Config.set({ volume: d.volume });
       if (pbEl) pbEl.checked = d.photoBackdrop;
       if (confirmRebootEl) confirmRebootEl.checked = d.confirmReboot;
       if (panelStickerEl) panelStickerEl.checked = d.panelSticker;
@@ -4386,7 +4419,10 @@ function initMuteButton() {
   function sync() {
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var muted = !!(cfg && cfg.mute);
-    if (window.yapdpAudio) window.yapdpAudio.setMuted(muted);
+    if (window.yapdpAudio && cfg) {
+      window.yapdpAudio.setMasterVolume(Number(cfg.volume) / 100);
+      window.yapdpAudio.setMuted(muted);
+    }
     btn.classList.toggle('muted', muted);
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }

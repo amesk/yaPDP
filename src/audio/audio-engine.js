@@ -37,6 +37,7 @@
         this._sourceId = 0;
         this._fetch = options.fetch || null;
         this._muted = false;
+        this._masterVolume = 1;
         this._disposed = false;
         this._hidden = false;
         this._onPointer = this.unlock.bind(this);
@@ -70,7 +71,7 @@
             compressor.ratio.value = 5;
             compressor.attack.value = 0.003;
             compressor.release.value = 0.2;
-            master.gain.value = this._muted ? 0 : 1;
+            master.gain.value = this._muted ? 0 : this._masterVolume;
             master.connect(compressor);
             compressor.connect(ctx.destination);
             var buses = Object.create(null);
@@ -148,7 +149,21 @@
     AudioEngine.prototype.setMuted = function (muted) {
         this._muted = !!muted;
         if (!this._context || !this._master) return;
-        this._ramp(this._master.gain, this._muted ? 0 : 1, 0.025);
+        this._ramp(this._master.gain, this._muted ? 0 : this._masterVolume, 0.025);
+    };
+
+    AudioEngine.prototype.setMasterVolume = function (volume) {
+        volume = Number(volume);
+        if (!isFinite(volume)) return false;
+        this._masterVolume = Math.max(0, Math.min(1, volume));
+        if (this._context && this._master) {
+            this._ramp(this._master.gain, this._muted ? 0 : this._masterVolume, 0.025);
+        }
+        return true;
+    };
+
+    AudioEngine.prototype.getMasterVolume = function () {
+        return this._masterVolume;
     };
 
     AudioEngine.prototype.isMuted = function () {
