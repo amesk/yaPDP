@@ -674,27 +674,46 @@
         // a drive that has since been unmounted or assigned another image.
         if (explicitlyMounted && typeof QuickBoot !== "undefined" &&
             QuickBoot && typeof QuickBoot.manifest === "function") {
-            if (diskAudioManifestRequests[key] !== url) {
-                diskAudioManifestRequests[key] = url;
+            if (!diskAudioManifestRequests[key]) {
+                // Use a per-request token, not the URL: two checks for the same
+                // medium can overlap across an assignment/restore transition.
+                // A late answer from the older check must never stop the newer
+                // drive state merely because the URL happens to be unchanged.
+                var requestToken = {};
+                diskAudioManifestRequests[key] = requestToken;
                 Promise.resolve(QuickBoot.manifest()).then(function (manifest) {
-                    if (diskAudioManifestRequests[key] !== url) return;
+                    if (diskAudioManifestRequests[key] !== requestToken) return;
                     delete diskAudioManifestRequests[key];
                     var stillAssigned = typeof MountMap !== "undefined" && MountMap &&
                         typeof MountMap.has === "function" && MountMap.has(key) &&
                         driveImageUrl(key) === url;
+                    if (!stillAssigned) return;
+
+                    // A manifest miss is authoritative only when a real media
+                    // list was returned. null means unavailable/unknown (e.g.
+                    // file://, offline startup, or a failed manifest fetch),
+                    // not "this assigned disk does not exist".
+                    var bytesNow = (typeof DataLoader !== "undefined" &&
+                        typeof DataLoader.get === "function")
+                        ? DataLoader.get(url) : undefined;
+                    var known = diskAudioMediaByDrive[key];
                     var found = Array.isArray(manifest) && manifest.indexOf(url) !== -1;
-                    if (stillAssigned && found) {
-                        diskAudioMediaByDrive[key] = { url: url, bytes: undefined };
+                    if (found || bytesNow !== undefined ||
+                        (known && known.url === url)) {
+                        diskAudioMediaByDrive[key] = { url: url, bytes: bytesNow };
                         audio.setDriveMotor(key, true);
-                    } else {
+                    } else if (Array.isArray(manifest)) {
+                        // Only a successfully parsed manifest can prove absence.
                         diskAudioMediaByDrive[key] = null;
                         audio.setDriveMotor(key, false);
                     }
+                    // Unknown manifest: leave the current motor state alone.
+                    // The first successful disk fetch will establish identity.
                 }, function () {
-                    if (diskAudioManifestRequests[key] !== url) return;
+                    if (diskAudioManifestRequests[key] !== requestToken) return;
                     delete diskAudioManifestRequests[key];
-                    diskAudioMediaByDrive[key] = null;
-                    audio.setDriveMotor(key, false);
+                    // A failed manifest request is not evidence that the
+                    // assigned medium is absent; do not emit a false coast-down.
                 });
             }
             return true;
@@ -721,6 +740,10 @@
         // the same physical drive. Clearing this before sync is what makes an
         // explicit Unmount authoritative despite the default drive URL fallback.
         delete diskAudioPositions[key];
+        // Invalidate any manifest lookup started for the previous binding.
+        // Object tokens prevent its eventual response from affecting a newer
+        // assignment to the same drive (including the same URL).
+        delete diskAudioManifestRequests[key];
         diskAudioMediaByDrive[key] = null;
         var family = key.slice(0, 2);
         Object.keys(machine.devices).forEach(function (id) {
