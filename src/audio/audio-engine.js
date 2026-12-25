@@ -560,30 +560,8 @@
         var name = "drive-spindle-" + driveId;
         var existing = this._loops[name];
         if (!enabled) {
-            // TEMPORARY DIAGNOSTIC: intercept only a real ON -> OFF transition
-            // or a still-registered spindle. Empty drives are normal during a
-            // full reconciliation and are not useful diagnostic events.
-            // Set window.__YAPDP_TRACE_DRIVE_STOPS = false to disable.
-            var wasRequestedOn = this._driveMotors[driveId] === true;
-            if ((wasRequestedOn || existing) &&
-                typeof window !== "undefined" &&
-                window.__YAPDP_TRACE_DRIVE_STOPS !== false) {
-                var trace = new Error("[yaPDP audio] Drive motor stop blocked: " + driveId);
-                console.error(
-                    "[yaPDP audio] BLOCKED drive motor stop",
-                    {
-                        driveId: driveId,
-                        wasRequestedOn: wasRequestedOn,
-                        hasLoop: !!existing,
-                        audioContextState: this._context ? this._context.state : "uninitialized",
-                        audioContextTime: this._context ? this._context.currentTime : null,
-                        timestamp: (typeof performance !== "undefined" && performance.now)
-                            ? performance.now() : Date.now()
-                    },
-                    trace
-                );
-                return false;
-            }
+            // A stop request changes the desired state immediately, while an
+            // existing spindle handle performs its own audible coast-down.
             this._driveMotors[driveId] = false;
             if (!existing) return false;
             if (typeof existing.stop === "function") existing.stop();
