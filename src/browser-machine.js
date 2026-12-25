@@ -93,43 +93,9 @@
             diskAudioPositions[driveId] = position;
             var distance = Math.min(3, Math.floor(Math.log2(Math.abs(delta) / 512 + 1)));
             var write = operation === 1; // DiskService.OP_WRITE
-            audio.play("drives", function (ctx, bus, now) {
-                var master = ctx.createGain();
-                master.gain.setValueAtTime(0.0001, now);
-                master.gain.linearRampToValueAtTime(write ? 0.12 : 0.095, now + 0.012);
-                master.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-                master.connect(bus);
-                var motor = ctx.createOscillator();
-                var motorGain = ctx.createGain();
-                motor.type = "triangle";
-                motor.frequency.setValueAtTime(92, now);
-                motor.frequency.exponentialRampToValueAtTime(72, now + 0.24);
-                motorGain.gain.setValueAtTime(0.18, now);
-                motorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-                motor.connect(motorGain);
-                motorGain.connect(master);
-                motor.start(now);
-                motor.stop(now + 0.26);
-                var noise = audio.getNoiseBuffer();
-                if (noise) {
-                    var ticks = Math.max(1, distance + 1);
-                    for (var i = 0; i < ticks; i++) {
-                        var at = now + 0.018 + i * 0.035;
-                        var source = ctx.createBufferSource();
-                        var filter = ctx.createBiquadFilter();
-                        var clickGain = ctx.createGain();
-                        source.buffer = noise;
-                        filter.type = "bandpass";
-                        filter.frequency.setValueAtTime(write ? 1250 : 1750, at);
-                        filter.Q.value = 0.9;
-                        clickGain.gain.setValueAtTime(0.0001, at);
-                        clickGain.gain.linearRampToValueAtTime(0.32 / ticks, at + 0.003);
-                        clickGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.035);
-                        source.connect(filter); filter.connect(clickGain); clickGain.connect(master);
-                        source.start(at); source.stop(at + 0.04);
-                    }
-                }
-            });
+            if (typeof audio.playDriveActivity === "function") {
+                audio.playDriveActivity({ write: write, distance: distance });
+            }
         },
         scheduleCallback: function (fn) {
             pendingCallbacks.push({ fn: fn, args: Array.prototype.slice.call(arguments, 1) });
