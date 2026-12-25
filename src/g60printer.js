@@ -47,8 +47,19 @@
 
         load: function(name, url) {
             // Keep the asset URL only. Audio decoding and caching belong to the
-            // shared engine and happen on first use, never through HTMLAudioElement.
+            // shared engine and happen through AudioBuffer, never HTMLAudioElement.
             this._sounds[name] = url;
+        },
+
+        preload: function() {
+            var engine = this._engine();
+            if (!engine) return;
+            var self = this;
+            Object.keys(this._sounds).forEach(function(name) {
+                engine.loadBuffer(self._sounds[name]);
+            });
+            // LP11's operator tear effect is not part of the Model 33 sound set.
+            engine.loadBuffer('assets/sounds/paper-rip-sound-effect.mp3');
         },
 
         playCloned: function(name) {
@@ -126,6 +137,15 @@
     // Dedicated engine loop for the LP11 whirr — separate from the
     // one-shot "print" source so the console teletype never stops it.
     G60Audio.load('whirr', 'assets/sounds/teletype33-print.mp3');
+
+    // Decode the mechanical samples after the shared engine has been created.
+    // This preserves the old preload behaviour without starting playback and
+    // removes network/decode latency from the first keystroke or print burst.
+    if (typeof document !== 'undefined') {
+        document.addEventListener('DOMContentLoaded', function() {
+            G60Audio.preload();
+        }, { once: true });
+    }
 
     // ====================================================================
     // Google60-style Line Printer
