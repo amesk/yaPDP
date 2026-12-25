@@ -185,11 +185,25 @@ async function run() {
     await engine.suspend();
     assert.strictEqual(engine._context.state, "suspended");
 
+    engine.setDriveMotor("rl0", true);
     const context = engine._context;
     engine.dispose();
     assert.strictEqual(context.state, "closed");
     assert.strictEqual(engine._context, null);
+    assert.deepStrictEqual(Object.keys(engine._driveMotors), [],
+        "disposing the engine clears desired spindle states");
     engine.dispose(); // idempotent
+
+    // A drive can be mounted before the browser permits audio playback.
+    // Its desired state must survive until the first gesture unlock.
+    const pendingMotorEngine = new AudioEngine();
+    assert.strictEqual(pendingMotorEngine.setDriveMotor("rk2", true), false,
+        "without Web Audio the desired motor is retained but no source is created");
+    pendingMotorEngine._Context = FakeAudioContext;
+    await pendingMotorEngine.unlock();
+    assert.ok(pendingMotorEngine._loops["drive-spindle-rk2"],
+        "gesture unlock reconciles a pending mounted-drive motor");
+    pendingMotorEngine.dispose();
     console.log("All Audio Engine tests passed.");
 }
 
