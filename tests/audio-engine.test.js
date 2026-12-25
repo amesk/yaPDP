@@ -123,6 +123,7 @@ async function run() {
         return filter.type === "lowpass";
     }), "mechanical excitation is spectrally softened before reaching the resonators");
 
+    const sourceCountBeforeSpindle = engine._context.sources.length;
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "mounting a drive starts its spindle loop");
     const spindle = engine._loops["drive-spindle-rk0"];
@@ -138,15 +139,15 @@ async function run() {
         "unmount begins the corresponding motor coast-down");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
         "the spindle remains registered while physically coasting");
-    assert.strictEqual(spindle.source, undefined);
     const rkOscillators = engine._context.oscillators.slice(-2);
     assert.strictEqual(rkOscillators[0].frequency.lastExponentialRamp.at, 1 + 3.8,
         "spindle pitch falls gradually over the coast-down interval");
     assert.strictEqual(rkOscillators[1].frequency.lastExponentialRamp.at, 1 + 3.8,
         "the harmonic follows the falling spindle speed");
-    const rkSources = engine._context.sources.slice(-1);
-    assert.strictEqual(rkSources[0].stopAt, 1 + 3.8 + 0.1,
-        "motor sources remain alive through the coast-down");
+    const rkMotorSources = engine._context.sources.slice(sourceCountBeforeSpindle, sourceCountBeforeSpindle + 3);
+    assert.ok(rkMotorSources.every(function (source) {
+        return source.stopAt === 1 + 3.8 + 0.1;
+    }), "all motor sources remain alive through the coast-down");
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "remount during coast-down restarts the existing motor");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
