@@ -455,37 +455,76 @@
                 nodes.push(noiseSource, noiseFilter, noiseGain);
             }
 
-            var stopped = false;
+            var coastDown = false;
+            var ended = false;
             var sources = [fundamental, harmonic];
             if (noiseSource) sources.push(noiseSource);
             var remainingSources = sources.length;
+            var coastSeconds = 3.8;
             function cleanup() {
+                if (ended) return;
+                ended = true;
                 nodes.forEach(function (node) {
                     try { node.disconnect(); } catch (err) {}
                 });
+                if (this._loops[name] === handle) delete this._loops[name];
             }
             var handle = {
-                stop: function () {
-                    if (stopped) return;
-                    stopped = true;
+                // A remount during coast-down cancels the scheduled stop and
+                // returns the same physical motor to nominal speed.
+                start: function () {
+                    if (ended) return false;
                     var at = ctx.currentTime;
+                    coastDown = false;
+                    [fundamentalGain, harmonicGain, noiseGain].forEach(function (gain, index) {
+                        if (!gain) return;
+                        try {
+                            gain.gain.cancelScheduledValues(at);
+                            gain.gain.setValueAtTime(0.0001, at);
+                            gain.gain.linearRampToValueAtTime([0.026, 0.006, 0.008][index], at + 0.45);
+                        } catch (err) {}
+                    });
+                    try {
+                        fundamental.frequency.cancelScheduledValues(at);
+                        fundamental.frequency.setValueAtTime(nominal * 0.62, at);
+                        fundamental.frequency.exponentialRampToValueAtTime(nominal, at + 0.45);
+                        harmonic.frequency.cancelScheduledValues(at);
+                        harmonic.frequency.setValueAtTime(nominal * 1.24, at);
+                        harmonic.frequency.exponentialRampToValueAtTime(nominal * 2, at + 0.45);
+                        sources.forEach(function (source) { source.stop(at + coastSeconds + 0.1); });
+                    } catch (err) {}
+                    return true;
+                },
+                stop: function () {
+                    if (coastDown || ended) return;
+                    coastDown = true;
+                    var at = ctx.currentTime;
+                    try {
+                        fundamental.frequency.cancelScheduledValues(at);
+                        fundamental.frequency.setValueAtTime(nominal, at);
+                        fundamental.frequency.exponentialRampToValueAtTime(nominal * 0.62, at + coastSeconds);
+                        harmonic.frequency.cancelScheduledValues(at);
+                        harmonic.frequency.setValueAtTime(nominal * 2, at);
+                        harmonic.frequency.exponentialRampToValueAtTime(nominal * 1.24, at + coastSeconds);
+                    } catch (err) {}
                     [fundamentalGain, harmonicGain, noiseGain].forEach(function (gain) {
                         if (!gain) return;
                         try {
                             gain.gain.cancelScheduledValues(at);
-                            gain.gain.setTargetAtTime(0.0001, at, 0.035);
+                            gain.gain.setValueAtTime(gain.gain.value || 0.0001, at);
+                            gain.gain.exponentialRampToValueAtTime(0.0001, at + coastSeconds);
                         } catch (err) {}
                     });
                     sources.forEach(function (source) {
-                        try { source.stop(at + 0.16); } catch (err) {}
+                        try { source.stop(at + coastSeconds + 0.1); } catch (err) {}
                     });
                 }
             };
             sources.forEach(function (source) {
                 source.onended = function () {
                     remainingSources--;
-                    if (remainingSources === 0) cleanup();
-                };
+                    if (remainingSources === 0) cleanup.call(this);
+                }.bind(this);
             });
             fundamental.start(now);
             harmonic.start(now);
@@ -508,8 +547,14 @@
         enabled = !!enabled;
         this._driveMotors[driveId] = enabled;
         var name = "drive-spindle-" + driveId;
-        if (!enabled) return this.stopLoop(name);
+        var existing = this._loops[name];
+        if (!enabled) {
+            if (!existing) return false;
+            if (typeof existing.stop === "function") existing.stop();
+            return true;
+        }
         if (!this._ensureGraph()) return false;
+        if (existing && typeof existing.start === "function") return existing.start();
         return this._startDriveMotor(driveId);
     };
 
