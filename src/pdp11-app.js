@@ -1397,40 +1397,34 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
 // Synthesized with Web Audio (no binary asset needed). The CONFIG "keyClick"
 // setting is checked live on every keystroke.
 // ==================================================================
+// VT100 key click — routed through the shared Audio Engine.
 (function installKeyClick() {
-  var audioCtx = null;
   window.playKeyClick = function (unit) {
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    // The global "mute" flag silences every sound source, including this one.
     if (!cfg || cfg.mute) return;
-    // keyClick is a per-terminal array [console, TT1, TT2]. A legacy scalar
-    // still broadcasts to every slot so old callers keep working.
     var enabled = Array.isArray(cfg.keyClick)
         ? !!cfg.keyClick[unit]
         : !!cfg.keyClick;
     if (!enabled) return;
-    // Ask the terminal that received the keystroke. Absent unit (an older caller
-    // that has not been updated) means "no click" rather than a click on a
-    // DECscope: silence is the safe default now that the click is not universal.
     var t = (typeof unit === 'number' &&
              typeof window.yapdpCore !== 'undefined' && window.yapdpCore.terminals)
         ? window.yapdpCore.terminals.get(unit) : null;
-    if (!t || !t.acceptsKeyClick) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      var osc = audioCtx.createOscillator();
-      var gain = audioCtx.createGain();
+    if (!t || !t.acceptsKeyClick || !window.yapdpAudio) return;
+    window.yapdpAudio.play('terminals', function (ctx, bus, now) {
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
       osc.type = 'square';
       osc.frequency.value = 2000;
-      gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.03);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.03);
-    } catch (err) { /* ignore audio errors */ }
+      gain.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.03);
+      osc.onended = function () {
+        try { osc.disconnect(); gain.disconnect(); } catch (err) {}
+      };
+    });
   };
 })();
 
