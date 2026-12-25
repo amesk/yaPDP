@@ -60,6 +60,12 @@ async function run() {
     // Exercise browser-side stop handling: the engine must not suppress a
     // legitimate unmount merely because a window global exists.
     global.window = {};
+    const documentListeners = {};
+    global.document = {
+        visibilityState: "visible",
+        addEventListener: function (name, callback) { documentListeners[name] = callback; },
+        removeEventListener: function (name) { delete documentListeners[name]; }
+    };
     let fetchCalls = 0;
     const engine = new AudioEngine({
         AudioContext: FakeAudioContext,
@@ -249,6 +255,25 @@ async function run() {
 
     await engine.unlock();
     assert.strictEqual(engine._context.state, "running");
+
+    // Hiding the page silences the output without suspending the shared
+    // context; returning restores the latest configured master level.
+    document.visibilityState = "hidden";
+    documentListeners.visibilitychange();
+    assert.strictEqual(engine._context.state, "running",
+        "visibility changes do not suspend the AudioContext");
+    assert.strictEqual(engine._master.gain.value, 0,
+        "hidden pages are silenced through the master gain");
+    engine.setMasterVolume(0.4);
+    assert.strictEqual(engine._master.gain.value, 0,
+        "volume changes while hidden do not leak audio");
+    document.visibilityState = "visible";
+    documentListeners.visibilitychange();
+    assert.strictEqual(engine._context.state, "running",
+        "returning to a visible page does not require context resume");
+    assert.strictEqual(engine._master.gain.value, 0.4,
+        "visibility restoration applies the latest master volume");
+
     await engine.suspend();
     assert.strictEqual(engine._context.state, "suspended");
 
