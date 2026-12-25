@@ -1481,7 +1481,7 @@ function playPanelTransient(amount, bodyFrequency) {
       var start = now + delay;
       var end = start + duration;
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(level * amount,
+      gain.gain.linearRampToValueAtTime(level * amount * 0.72,
         start + Math.min(duration * 0.15, 0.035));
       gain.gain.exponentialRampToValueAtTime(0.00003, end);
       gain.connect(bus);
