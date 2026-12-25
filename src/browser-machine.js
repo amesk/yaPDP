@@ -95,7 +95,12 @@
             // change. Treat the first real disk command as confirmation that
             // this physical drive is in use, then keep its spindle running.
             if (typeof audio.setDriveMotor === "function" && /^(rk|rp|rl|ra)[0-7]$/.test(driveId)) {
-                diskAudioMediaByDrive[driveId] = driveImageUrl(driveId);
+                var activeUrl = driveImageUrl(driveId);
+                diskAudioMediaByDrive[driveId] = {
+                    url: activeUrl,
+                    bytes: typeof DataLoader !== "undefined" && DataLoader.get
+                        ? DataLoader.get(activeUrl) : undefined
+                };
                 audio.setDriveMotor(driveId, true);
             }
             // RK/RP/RL controllers expose the real byte span of one physical
@@ -458,6 +463,10 @@
         }
         if (fp != null) DataLoader.mount(url, raw, source, fp);
         else DataLoader.mount(url, raw, source);
+        // A successful lazy fetch can satisfy an already-assigned drive. This
+        // also records the byte identity so replacing media under the same
+        // logical filename can trigger a real spindle stop/start transition.
+        if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
     }
 
     // Reported image load failures, one modal per url and session: a guest
@@ -621,13 +630,16 @@
         var mounted = typeof DataLoader !== "undefined" &&
             typeof DataLoader.get === "function" &&
             DataLoader.get(url) !== undefined;
-        var previousUrl = diskAudioMediaByDrive[key];
-        if (previousUrl && previousUrl !== url) {
+        var bytes = mounted ? DataLoader.get(url) : undefined;
+        var previous = diskAudioMediaByDrive[key];
+        var mediaChanged = previous && (previous.url !== url ||
+            (previous.bytes && bytes && previous.bytes !== bytes));
+        if (mediaChanged) {
             // Swapping media in a still-mounted drive is a real stop/start
-            // transition; mounting the same image again remains idempotent.
+            // transition; mounting the same payload again remains idempotent.
             audio.setDriveMotor(key, false);
         }
-        diskAudioMediaByDrive[key] = mounted ? url : null;
+        diskAudioMediaByDrive[key] = mounted ? { url: url, bytes: bytes } : null;
         return audio.setDriveMotor(key, mounted);
     }
 
