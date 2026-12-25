@@ -86,9 +86,8 @@
             var audio = window.yapdpAudio;
             if (!audio || typeof audio.play !== "function") return;
             var url = String(controlBlock && controlBlock.url || "");
-            var match = url.match(/^(rk|rp|rl|ra)([0-7])(?:\.dsk)?$/i);
-            if (!match) return;
-            var driveId = match[1].toLowerCase() + match[2];
+            if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
+            var driveId = url.toLowerCase();
             var previous = diskAudioPositions[driveId];
             var delta = previous == null ? 0 : position - previous;
             diskAudioPositions[driveId] = position;
