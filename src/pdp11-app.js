@@ -1429,264 +1429,125 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
 })();
 
 // ==================================================================
-// Audible click for the front-panel rotary selectors and the teletype
-// CCU / tape-reader switches. Synthesized with Web Audio on a dedicated
-// context so it never clashes with the teletype/printer, the VT52 key
-// click or the bell. Always on — the click is authentic switch hardware
-// behaviour — but the global "mute" flag silences it like every other
-// sound source. The click models a rotary detent switch (a wafer switch):
-// the spring-loaded indexer snapping through the notch as a cascade of
-// crisp micro-ticks. The POWER LOCK key, the ASR punch buttons and every
-// teletype key use their own mp3 assets (playComputerButton / playButtonPress).
 // ==================================================================
-(function installSwitchClick() {
-  var audioCtx = null;
-  var noiseBuf = null; // shared short noise burst (lazy, per context)
-
-  // One metallic tick: band-passed noise with a fast decay.
-  function playTick(ctx, t, gain, center, q, dur) {
-    var src = ctx.createBufferSource();
-    src.buffer = ensureNoise(ctx);
-    var bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = center;
-    bp.Q.value = q;
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(ctx.destination);
-    src.start(t);
-    src.stop(t + dur);
-  }
-
-  function ensureNoise(ctx) {
-    if (noiseBuf) return noiseBuf;
-    var len = Math.max(1, Math.floor(ctx.sampleRate * 0.02));
-    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    var data = noiseBuf.getChannelData(0);
-    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    return noiseBuf;
-  }
-
-  window.playSwitchClick = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      // The operator has just clicked a switch, so the context is usable;
-      // resuming here keeps the very first click audible too.
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      // Rotary detent (wafer switch) ratchet: release from the previous
-      // detent, engage the next (loudest), then a settling micro-tick.
-      playTick(audioCtx, t0,         0.14, 3800, 2.4, 0.01);
-      playTick(audioCtx, t0 + 0.026, 0.20, 3000, 2.2, 0.012);
-      playTick(audioCtx, t0 + 0.052, 0.10, 4300, 2.6, 0.009);
-    } catch (err) { /* ignore audio errors */ }
-  };
-
-  // Front-panel latching toggle switch (data/address rocker, ENABLE/HALT,
-  // LAMP TEST, S INST/S BUS): a single press+release pair played together,
-  // matching a bat-handle toggle that snaps to its new position.
-  window.playPanelToggle = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      playTick(audioCtx, t0,         0.11, 2600, 2.0, 0.009);
-      playTick(audioCtx, t0 + 0.055, 0.07, 2100, 1.8, 0.008);
-    } catch (err) { /* ignore audio errors */ }
-  };
-
-  // The press half of a momentary (self-returning) switch, e.g. LOAD ADRS,
-  // EXAM, DEP, CONT, START: a single click on the way down. The matching
-  // release click (playPanelRelease) fires when the switch springs back.
-  window.playPanelPress = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      playTick(audioCtx, t0, 0.11, 2600, 2.0, 0.009);
-    } catch (err) { /* ignore audio errors */ }
-  };
-
-  // The release half of a momentary switch: a slightly softer, lower click
-  // as the switch springs back to centre after its ~350 ms throw.
-  window.playPanelRelease = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = audioCtx || new Ctx();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      playTick(audioCtx, t0, 0.07, 2100, 1.8, 0.008);
-    } catch (err) { /* ignore audio errors */ }
-  };
-})();
-
+// Shared mechanical sound recipes. Every source is routed through the
+// page-wide Audio Engine; no UI module owns an AudioContext or connects
+// directly to AudioContext.destination.
 // ==================================================================
-// Audible Model 33 ASR tape-unit sounds: the reader's tape-advance
-// ratchet chatter and the punch's solenoid clicks. Synthesized with
-// Web Audio on a dedicated context so they never clash with the switch
-// click, the teletype/printer, the VT52 key click or the bell. Always
-// on — the ratchet and the punch clicks are authentic ASR-33 mechanics —
-// but the global "mute" flag silences them like every other sound source.
-//
-// The reader's ratchet chatter models the spring-loaded wheel driving
-// the tape forward: each byte read advances the sprocket holes past the
-// read head, so the sound is a short cascade of crisp micro-ticks at a
-// slightly descending pitch (the mechanical step of the indexer).
-// The punch solenoid click is a single, louder, sharper burst — the
-// punch pins striking the paper. Punching an empty byte (NUL, only the
-// feed hole) fires no pins, so it is the same ratchet but quiet and
-// soft — just the tape indexing with no solenoid strike.
-// ==================================================================
-(function installTtyMechanicalSounds() {
-  var audioCtx = null;
-  var noiseBuf = null; // shared short noise burst (lazy, per context)
+function playMechanicalTicks(busName, ticks) {
+  var audio = window.yapdpAudio;
+  if (!audio) return false;
+  return audio.play(busName, function (ctx, bus, now) {
+    var noise = audio.getNoiseBuffer();
+    if (!noise) return;
+    ticks.forEach(function (tick) {
+      var at = now + tick[0];
+      var duration = tick[4];
+      var source = ctx.createBufferSource();
+      var filter = ctx.createBiquadFilter();
+      var gain = ctx.createGain();
+      source.buffer = noise;
+      filter.type = 'bandpass';
+      filter.frequency.value = tick[2];
+      filter.Q.value = tick[3];
+      gain.gain.setValueAtTime(tick[1], at);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      source.onended = function () {
+        try { source.disconnect(); filter.disconnect(); gain.disconnect(); } catch (err) {}
+      };
+      source.start(at);
+      source.stop(at + duration);
+    });
+  });
+}
 
-  // One metallic tick: band-passed noise with a fast decay.
-  function playTick(ctx, t, gain, center, q, dur) {
-    var src = ctx.createBufferSource();
-    src.buffer = ensureNoise(ctx);
-    var bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = center;
-    bp.Q.value = q;
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(ctx.destination);
-    src.start(t);
-    src.stop(t + dur);
-  }
+// Rotary selectors: the indexer releases, engages the next detent, then settles.
+window.playSwitchClick = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('panel', [
+    [0,     0.14, 3800, 2.4, 0.010],
+    [0.026, 0.20, 3000, 2.2, 0.012],
+    [0.052, 0.10, 4300, 2.6, 0.009]
+  ]);
+};
 
-  function ensureNoise(ctx) {
-    if (noiseBuf) return noiseBuf;
-    var len = Math.max(1, Math.floor(ctx.sampleRate * 0.02));
-    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    var data = noiseBuf.getChannelData(0);
-    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    return noiseBuf;
-  }
+// Front-panel latching toggle: press and release as one mechanical action.
+window.playPanelToggle = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('panel', [
+    [0,     0.11, 2600, 2.0, 0.009],
+    [0.055, 0.07, 2100, 1.8, 0.008]
+  ]);
+};
 
-  // Shared lazy context so the reader and the punch never spawn their own.
-  function ensureCtx() {
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    audioCtx = audioCtx || new Ctx();
-    // The very first byte may arrive outside a user gesture (e.g. the boot
-    // reader in AUTO), so resuming here keeps that first click audible.
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    return audioCtx;
-  }
+// Momentary switch press and spring-return sounds remain separate events.
+window.playPanelPress = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('panel', [[0, 0.11, 2600, 2.0, 0.009]]);
+};
+window.playPanelRelease = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('panel', [[0, 0.07, 2100, 1.8, 0.008]]);
+};
 
-  // Reader ratchet: three quick ticks, pitch falling as the ratchet
-  // indexes the sprocket holes past the read head.
-  window.playReaderRatchet = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var ctx = ensureCtx();
-      if (!ctx) return;
-      var t0 = ctx.currentTime;
-      playTick(ctx, t0,         0.12, 3400, 2.6, 0.009);
-      playTick(ctx, t0 + 0.016, 0.10, 2900, 2.4, 0.010);
-      playTick(ctx, t0 + 0.032, 0.07, 2400, 2.2, 0.011);
-    } catch (err) { /* ignore audio errors */ }
-  };
+// Model 33 ASR reader ratchet and punch solenoids are independent one-shots.
+window.playReaderRatchet = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('peripherals', [
+    [0,     0.12, 3400, 2.6, 0.009],
+    [0.016, 0.10, 2900, 2.4, 0.010],
+    [0.032, 0.07, 2400, 2.2, 0.011]
+  ]);
+};
+window.playPunchClick = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('peripherals', [
+    [0,     0.30, 1900, 2.2, 0.014],
+    [0.010, 0.22, 3100, 2.8, 0.010]
+  ]);
+};
+window.playPunchQuiet = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return;
+  playMechanicalTicks('peripherals', [
+    [0,     0.05, 3000, 2.4, 0.009],
+    [0.018, 0.04, 2600, 2.2, 0.010]
+  ]);
+};
 
-  // Punch solenoid: a single crisp, louder burst — the pins striking the
-  // paper. A slightly lower, thockier centre gives it the "solenoid clack".
-  window.playPunchClick = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var ctx = ensureCtx();
-      if (!ctx) return;
-      var t0 = ctx.currentTime;
-      playTick(ctx, t0,         0.30, 1900, 2.2, 0.014);
-      playTick(ctx, t0 + 0.010, 0.22, 3100, 2.8, 0.010);
-    } catch (err) { /* ignore audio errors */ }
-  };
-
-  // Empty byte (NUL — only the feed hole): no solenoid fires, so just a
-  // soft, quiet ratchet of the tape indexing one step.
-  window.playPunchQuiet = function () {
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return;
-    try {
-      var ctx = ensureCtx();
-      if (!ctx) return;
-      var t0 = ctx.currentTime;
-      playTick(ctx, t0,         0.05, 3000, 2.4, 0.009);
-      playTick(ctx, t0 + 0.018, 0.04, 2600, 2.2, 0.010);
-    } catch (err) { /* ignore audio errors */ }
-  };
-})();
-
-// ==================================================================
-// Audible VT52 bell (BEL, 0x07). Synthesized with Web Audio on a
-// dedicated context so it never clashes with the key-click sound. The
-// "ding" is modelled as a mechanical bell: a bright fundamental plus
-// two metallic partials that decay over ~0.4 s. Returns true when a
-// sound was actually produced (false when audio is unavailable), so
-// src/vt52.js keeps the visual flash as a fallback. Always on — the
-// bell is authentic VT52 hardware behaviour, unlike keyClick.
-// ==================================================================
-(function installBell() {
-  var audioCtx = null;
-  window.playBell = function () {
-    // The global "mute" flag silences the bell too, but return false so the
-    // VT52 visual bell flash (src/vt52.js) still fires as a fallback.
-    var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
-    if (cfg && cfg.mute) return false;
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return false;
-      audioCtx = audioCtx || new Ctx();
-      // Browsers start an AudioContext suspended until a user gesture;
-      // the operator is typing by the time a program rings the bell, so
-      // resuming here keeps the very first bell audible too.
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      [
-        [880, 0.5],   // fundamental
-        [1760, 0.25], // first metallic partial
-        [2637, 0.12]  // second metallic partial
-      ].forEach(function (p) {
-        var osc = audioCtx.createOscillator();
-        var gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = p[0];
-        gain.gain.setValueAtTime(0.08 * p[1], t0);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.4);
-      });
-      return true;
-    } catch (err) { /* ignore audio errors */ }
-    return false;
-  };
-})();
+// VT52/VT100 bell: preserve the three-partial mechanical bell and visual fallback.
+window.playBell = function () {
+  var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
+  if (cfg && cfg.mute) return false;
+  var audio = window.yapdpAudio;
+  if (!audio) return false;
+  return audio.play('terminals', function (ctx, bus, now) {
+    [[880, 0.5], [1760, 0.25], [2637, 0.12]].forEach(function (partial) {
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = partial[0];
+      gain.gain.setValueAtTime(0.08 * partial[1], now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.onended = function () {
+        try { osc.disconnect(); gain.disconnect(); } catch (err) {}
+      };
+      osc.start(now);
+      osc.stop(now + 0.4);
+    });
+  });
+};
 
 // ---- Sidebar visibility according to the configuration ----
 function setNavVisible(page, visible) {
@@ -4473,57 +4334,31 @@ function initMuteButton() {
   });
 }
 
-// Play the paper-tear sound (same asset as the LP11 Tear paper button on the
-// PRINTER page). The Audio element is created lazily on the first tear (inside
-// the click handler, so autoplay is not blocked) and replayed from 0 each time.
-var tearAudio = null;
+// Sampled operator sounds are decoded and played by the shared Audio Engine.
+// BufferSource instances are independent, so repeated presses can overlap.
 function playTearSound() {
   try {
     if (typeof Config !== 'undefined' && Config.get().mute) return;
-    if (!tearAudio && typeof Audio !== 'undefined') {
-      tearAudio = new Audio('assets/sounds/paper-rip-sound-effect.mp3');
-      tearAudio.preload = 'auto';
-    }
-    if (tearAudio) {
-      tearAudio.currentTime = 0;
-      tearAudio.play().catch(function () {});
+    if (window.yapdpAudio) {
+      window.yapdpAudio.playAsset('peripherals', 'assets/sounds/paper-rip-sound-effect.mp3');
     }
   } catch (e) { /* ignore audio errors */ }
 }
 
-// Play the computer-button press sound (pressing-a-computer-button.mp3): used
-// for the POWER LOCK key on the front panel and for every teletype keyboard
-// key. The Audio element is created lazily on the first press (inside the
-// click handler, so autoplay is not blocked) and replayed from 0 each time.
-var computerButtonAudio = null;
 function playComputerButton() {
   try {
     if (typeof Config !== 'undefined' && Config.get().mute) return;
-    if (!computerButtonAudio && typeof Audio !== 'undefined') {
-      computerButtonAudio = new Audio('assets/sounds/pressing-a-computer-button.mp3');
-      computerButtonAudio.preload = 'auto';
-    }
-    if (computerButtonAudio) {
-      computerButtonAudio.currentTime = 0;
-      computerButtonAudio.play().catch(function () {});
+    if (window.yapdpAudio) {
+      window.yapdpAudio.playAsset('panel', 'assets/sounds/pressing-a-computer-button.mp3');
     }
   } catch (e) { /* ignore audio errors */ }
 }
 
-// Play the ASR punch-button press sound (pressing a ballpoint pen on the
-// table — the crisp click the operator hears when pressing ON/OFF/BSP/REL).
-// Lazy Audio element, same pattern as playComputerButton above.
-var punchButtonAudio = null;
 function playButtonPress() {
   try {
     if (typeof Config !== 'undefined' && Config.get().mute) return;
-    if (!punchButtonAudio && typeof Audio !== 'undefined') {
-      punchButtonAudio = new Audio('assets/sounds/pressing-a-button-on-a-ballpoint-pen-on-the-table.mp3');
-      punchButtonAudio.preload = 'auto';
-    }
-    if (punchButtonAudio) {
-      punchButtonAudio.currentTime = 0;
-      punchButtonAudio.play().catch(function () {});
+    if (window.yapdpAudio) {
+      window.yapdpAudio.playAsset('peripherals', 'assets/sounds/pressing-a-button-on-a-ballpoint-pen-on-the-table.mp3');
     }
   } catch (e) { /* ignore audio errors */ }
 }
