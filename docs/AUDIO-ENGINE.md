@@ -75,6 +75,7 @@ audio.start(loopName, options);
 audio.update(loopName, options);
 audio.stop(loopName);
 audio.setBusGain(busName, gain);
+audio.setBusPan(busName, pan);   // -1 left, 0 center, +1 right
 audio.suspend();
 audio.resume();                 // after a valid user gesture when required
 audio.dispose();
@@ -261,7 +262,7 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 
 The current implementation on `experiment/audio-engine-import` establishes one shared browser audio graph and routes the existing sound producers through it:
 
-- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility-aware master muting and disposal.
+- `src/audio/audio-engine.js`: one lazy AudioContext, named buses with restrained stereo positioning (peripherals left, drives right, ambience centered), master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility-aware master muting and disposal.
 - `src/hum.js`: PSU/fan ambience runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
 - VT100 key click in `src/pdp11-app.js`: uses the shared `terminals` bus while preserving per-terminal CONFIG and capability checks.
 - `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
