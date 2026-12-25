@@ -176,7 +176,10 @@
         // its sources alive, but silence the output while the page is hidden.
         // Restoring visibility restores the current mute/volume preference
         // without requiring another user gesture or restarting any source.
-        this._applyMasterGain(0.035);
+        // setTargetAtTime uses a time constant, not a total duration.
+        // 60 ms reaches roughly 95% attenuation in 180 ms, avoiding a hard
+        // tab-switch cut while keeping visibility restoration responsive.
+        this._applyMasterGain(this._hidden ? 0.06 : 0.025);
     };
 
     AudioEngine.prototype._applyMasterGain = function (seconds) {
