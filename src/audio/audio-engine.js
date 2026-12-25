@@ -498,36 +498,54 @@
         return this._startDriveMotor(driveId);
     };
 
-    // Disk activity is a combination of two distinct mechanical events:
-    // a head-positioning stroke when the requested track changes, and a short
-    // head/medium interaction for the actual transfer. It is intentionally
-    // not another spindle tone: the continuous motor loop remains underneath.
+    // Experimental physical drive model.
+    //
+    // A transfer excites a small set of damped structural modes instead of
+    // layering bright noise and sawtooth sweeps. The modes stand in for the
+    // drive frame, actuator assembly and head/medium structure. Their
+    // frequencies and decay times are deliberately conservative sound-design
+    // parameters, not measured modal data for the historical mechanisms.
     AudioEngine.prototype.playDriveActivity = function (options) {
         options = options || {};
         var write = !!options.write;
         var driveId = String(options.driveId || "rk0").toLowerCase();
         var family = driveId.slice(0, 2);
         var profiles = {
-            rk: { actuator: 470, settle: 175, head: 118, read: 1850, write: 1050, seekTime: 0.085 },
-            rp: { actuator: 390, settle: 125, head: 92, read: 1550, write: 820, seekTime: 0.125 },
-            rl: { actuator: 560, settle: 220, head: 145, read: 2150, write: 1280, seekTime: 0.065 },
-            ra: { actuator: 430, settle: 155, head: 108, read: 1750, write: 960, seekTime: 0.10 }
+            rk: {
+                contactCutoff: 430, actuatorCutoff: 310, seekTime: 0.090,
+                transferModes: [62, 108, 176], seekModes: [48, 82, 132],
+                transferDecay: 0.135, seekDecay: 0.19
+            },
+            rp: {
+                contactCutoff: 360, actuatorCutoff: 260, seekTime: 0.132,
+                transferModes: [48, 86, 142], seekModes: [39, 68, 108],
+                transferDecay: 0.17, seekDecay: 0.24
+            },
+            rl: {
+                contactCutoff: 510, actuatorCutoff: 360, seekTime: 0.070,
+                transferModes: [76, 132, 218], seekModes: [58, 102, 164],
+                transferDecay: 0.11, seekDecay: 0.16
+            },
+            ra: {
+                contactCutoff: 390, actuatorCutoff: 285, seekTime: 0.105,
+                transferModes: [56, 96, 158], seekModes: [44, 76, 122],
+                transferDecay: 0.15, seekDecay: 0.21
+            }
         };
         var profile = profiles[family] || profiles.rk;
         var trackDelta = Number(options.trackDelta) || 0;
-        var distance = Math.max(0, Math.min(3, Number(options.distance) || 0));
+        var distance = Math.max(0, Math.min(3, Math.abs(trackDelta) || Number(options.distance) || 0));
         var seeking = trackDelta !== 0;
-        var ctx = this._context;
         var noise = this.getNoiseBuffer();
+
         return this.play("drives", function (context, bus, now) {
             var output = context.createGain();
-            var endTime = seeking ? 0.24 : 0.105;
             output.gain.setValueAtTime(0.0001, now);
-            output.gain.linearRampToValueAtTime(write ? 0.105 : 0.082, now + 0.004);
-            output.gain.exponentialRampToValueAtTime(0.0001, now + endTime);
+            output.gain.linearRampToValueAtTime(0.72, now + 0.012);
+            output.gain.setValueAtTime(0.72, now + (seeking ? 0.20 : 0.13));
+            output.gain.exponentialRampToValueAtTime(0.0001, now + (seeking ? 0.46 : 0.34));
             output.connect(bus);
 
-            var sources = [];
             var nodes = [output];
             var remaining = 0;
             var cleaned = false;
@@ -537,7 +555,6 @@
             }
             function attach(source, at, duration) {
                 remaining++;
-                sources.push(source);
                 source.onended = function () {
                     remaining--;
                     if (remaining === 0 && !cleaned) {
@@ -550,72 +567,104 @@
                 source.start(at);
                 source.stop(at + duration);
             }
+            function addModalSet(frequencies, at, peak, decay, directionScale) {
+                frequencies.forEach(function (frequency, index) {
+                    var oscillator = remember(context.createOscillator());
+                    var modalGain = remember(context.createGain());
+                    oscillator.type = "sine";
+                    // A tiny direction-dependent detuning avoids an identical
+                    // signature for forward and reverse carriage movement.
+                    oscillator.frequency.setValueAtTime(
+                        frequency * (directionScale || 1) * (1 + index * 0.0015), at
+                    );
+                    modalGain.gain.setValueAtTime(0.0001, at);
+                    modalGain.gain.linearRampToValueAtTime(
+                        peak / (1 + index * 0.42), at + 0.009
+                    );
+                    modalGain.gain.exponentialRampToValueAtTime(
+                        0.0001, at + decay * (1 + index * 0.16)
+                    );
+                    oscillator.connect(modalGain);
+                    modalGain.connect(output);
+                    attach(oscillator, at, decay * (1 + index * 0.16) + 0.02);
+                });
+            }
 
-            // Head/medium contact: a restrained, filtered burst rather than
-            // the old generic low triangle and synthetic "digital" ticks.
+            // The transfer is a soft mechanical excitation. A low-passed
+            // noise impulse excites the drive's damped modes; it is not heard
+            // as a standalone broadband click.
             if (noise) {
                 var contact = remember(context.createBufferSource());
                 var contactFilter = remember(context.createBiquadFilter());
                 var contactGain = remember(context.createGain());
                 contact.buffer = noise;
-                contactFilter.type = "bandpass";
-                contactFilter.frequency.setValueAtTime(write ? profile.write : profile.read, now);
-                contactFilter.Q.value = write ? 1.15 : 0.72;
+                contactFilter.type = "lowpass";
+                contactFilter.frequency.setValueAtTime(
+                    profile.contactCutoff * (write ? 0.88 : 1), now
+                );
+                contactFilter.Q.value = 0.48;
                 contactGain.gain.setValueAtTime(0.0001, now);
-                contactGain.gain.linearRampToValueAtTime(write ? 0.19 : 0.13, now + 0.002);
-                contactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+                contactGain.gain.linearRampToValueAtTime(write ? 0.018 : 0.014, now + 0.012);
+                contactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
                 contact.connect(contactFilter);
                 contactFilter.connect(contactGain);
                 contactGain.connect(output);
-                attach(contact, now, 0.056);
+                attach(contact, now, 0.10);
             }
+            addModalSet(
+                profile.transferModes,
+                now + 0.002,
+                write ? 0.012 : 0.009,
+                profile.transferDecay,
+                1
+            );
 
-            // A low mechanical body gives the transfer a physical weight.
-            var body = remember(context.createOscillator());
-            var bodyGain = remember(context.createGain());
-            body.type = "triangle";
-            body.frequency.setValueAtTime(profile.head * (write ? 0.82 : 1), now);
-            body.frequency.exponentialRampToValueAtTime(profile.head * 0.58, now + 0.075);
-            bodyGain.gain.setValueAtTime(0.0001, now);
-            bodyGain.gain.linearRampToValueAtTime(write ? 0.095 : 0.065, now + 0.003);
-            bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.082);
-            body.connect(bodyGain);
-            bodyGain.connect(output);
-            attach(body, now, 0.086);
-
-            // A seek is a separate servo/actuator stroke. Longer moves have a
-            // longer, slightly stronger sweep; the drive family shapes its
-            // resonance. No seek is fabricated when the head stays on-track.
             if (seeking) {
-                var stroke = profile.seekTime * (1 + distance * 0.28);
-                var servo = remember(context.createOscillator());
-                var servoGain = remember(context.createGain());
-                servo.type = "sawtooth";
-                servo.frequency.setValueAtTime(profile.actuator, now + 0.008);
-                servo.frequency.exponentialRampToValueAtTime(profile.settle, now + stroke);
-                servoGain.gain.setValueAtTime(0.0001, now + 0.008);
-                servoGain.gain.linearRampToValueAtTime(0.055 + distance * 0.012, now + 0.018);
-                servoGain.gain.exponentialRampToValueAtTime(0.0001, now + stroke + 0.025);
-                servo.connect(servoGain);
-                servoGain.connect(output);
-                attach(servo, now + 0.008, stroke + 0.03);
+                var stroke = profile.seekTime * (1 + Math.min(3, distance) * 0.16);
+                var directionScale = trackDelta < 0 ? 0.992 : 1.008;
 
+                // Carriage acceleration is represented by a restrained,
+                // low-passed force pulse whose duration follows seek distance.
                 if (noise) {
                     var carriage = remember(context.createBufferSource());
                     var carriageFilter = remember(context.createBiquadFilter());
                     var carriageGain = remember(context.createGain());
                     carriage.buffer = noise;
-                    carriageFilter.type = "bandpass";
-                    carriageFilter.frequency.setValueAtTime(profile.actuator * 1.35, now + 0.008);
-                    carriageFilter.Q.value = 0.48;
+                    carriageFilter.type = "lowpass";
+                    carriageFilter.frequency.setValueAtTime(profile.actuatorCutoff, now + 0.008);
+                    carriageFilter.frequency.exponentialRampToValueAtTime(
+                        profile.actuatorCutoff * 0.68, now + stroke
+                    );
+                    carriageFilter.Q.value = 0.42;
                     carriageGain.gain.setValueAtTime(0.0001, now + 0.008);
-                    carriageGain.gain.linearRampToValueAtTime(0.10 + distance * 0.018, now + 0.016);
-                    carriageGain.gain.exponentialRampToValueAtTime(0.0001, now + stroke + 0.018);
+                    carriageGain.gain.linearRampToValueAtTime(
+                        0.024 + Math.min(3, distance) * 0.002, now + 0.025
+                    );
+                    carriageGain.gain.exponentialRampToValueAtTime(
+                        0.0001, now + stroke + 0.055
+                    );
                     carriage.connect(carriageFilter);
                     carriageFilter.connect(carriageGain);
                     carriageGain.connect(output);
-                    attach(carriage, now + 0.008, stroke + 0.022);
+                    attach(carriage, now + 0.008, stroke + 0.06);
                 }
+                addModalSet(
+                    profile.seekModes,
+                    now + 0.009,
+                    0.014 + Math.min(3, distance) * 0.0015,
+                    profile.seekDecay,
+                    directionScale
+                );
+
+                // A quiet settling impulse marks the end of the carriage
+                // travel; it is intentionally dull rather than a sharp click.
+                addModalSet(
+                    profile.seekModes.slice(0, 2),
+                    now + stroke + 0.012,
+                    0.0055,
+                    profile.seekDecay * 0.72,
+                    directionScale
+                );
             }
         });
     };
