@@ -72,13 +72,13 @@
             compressor.attack.value = 0.003;
             compressor.release.value = 0.2;
             master.gain.value = this._muted ? 0 : this._masterVolume;
-            master.connect(compressor);
-            compressor.connect(ctx.destination);
+            compressor.connect(master);
+            master.connect(ctx.destination);
             var buses = Object.create(null);
             BUS_NAMES.forEach(function (name) {
                 var gain = ctx.createGain();
                 gain.gain.value = this._busLevels[name] == null ? 1 : this._busLevels[name];
-                gain.connect(master);
+                gain.connect(compressor);
                 buses[name] = gain;
             }, this);
             this._context = ctx;

@@ -24,7 +24,8 @@ function node() {
         ratio: param(0),
         attack: param(0),
         release: param(0),
-        connect: function () {},
+        connections: [],
+        connect: function (target) { this.connections.push(target); },
         disconnect: function () {},
         start: function () { this.started = true; },
         stop: function () { this.stopped = true; }
@@ -77,6 +78,10 @@ async function run() {
     });
     assert.ok(first);
     assert.strictEqual(engine._context instanceof FakeAudioContext, true);
+    assert.strictEqual(engine._compressor.connections[0], engine._master,
+        "the dynamics stage feeds the final master volume control");
+    assert.strictEqual(engine._master.connections[0], engine._context.destination,
+        "master volume is the final stage before the audio destination");
     assert.strictEqual(engine.startLoop("fan", "ambient", function () {
         throw new Error("duplicate loop factory must not run");
     }), first);

@@ -102,7 +102,7 @@ The initial graph has a small, explicit set of buses:
 | `panel` | Front-panel switch and operator-interface feedback |
 | `master` | Global gain, mute and final dynamics processing |
 
-Each bus has an independent gain and a well-defined route to the master. The graph ends in a master gain and a dynamics processor/limiter before the destination. Initial limiter values may use the Night Shift starting point (threshold -12 dB, ratio 5), but must be tuned by listening and must not be treated as historically meaningful parameters.
+Each bus has an independent gain and a well-defined route through the dynamics processor, then the final master gain, before the destination. Initial limiter values may use the Night Shift starting point (threshold -12 dB, ratio 5), but must be tuned by listening and must not be treated as historically meaningful parameters.
 
 Do not create a bus for every sound effect. Per-device sub-buses or spatial positioning can be added when a concrete use case justifies them. Device identity should be carried in event metadata from the beginning.
 
