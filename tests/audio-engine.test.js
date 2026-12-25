@@ -38,12 +38,14 @@ function FakeAudioContext() {
     this.destination = node();
     this.created = 0;
     this.sources = [];
+    this.oscillators = [];
+    this.filters = [];
 }
 FakeAudioContext.prototype.createGain = function () { this.created++; return node(); };
 FakeAudioContext.prototype.createDynamicsCompressor = function () { return node(); };
-FakeAudioContext.prototype.createOscillator = function () { return node(); };
+FakeAudioContext.prototype.createOscillator = function () { const oscillator = node(); this.oscillators.push(oscillator); return oscillator; };
 FakeAudioContext.prototype.createBufferSource = function () { const source = node(); this.sources.push(source); return source; };
-FakeAudioContext.prototype.createBiquadFilter = function () { return node(); };
+FakeAudioContext.prototype.createBiquadFilter = function () { const filter = node(); this.filters.push(filter); return filter; };
 FakeAudioContext.prototype.decodeAudioData = function () { return Promise.resolve({ duration: 1 }); };
 FakeAudioContext.prototype.createBuffer = function (channels, length) {
     const data = new Float32Array(length);
@@ -94,6 +96,15 @@ async function run() {
     assert.strictEqual(engine.playDriveActivity({
         driveId: "rl0", write: false, distance: 1, trackDelta: -1, byteCount: 1024
     }), true, "RL activity supports reverse seeks");
+
+    assert.ok(engine._context.oscillators.length > 0,
+        "the physical model excites damped structural modes");
+    assert.ok(engine._context.oscillators.every(function (oscillator) {
+        return oscillator.type === "sine";
+    }), "drive transients use smooth modal oscillations, not harsh sawtooth sweeps");
+    assert.ok(engine._context.filters.some(function (filter) {
+        return filter.type === "lowpass";
+    }), "mechanical excitation is spectrally softened before reaching the resonators");
 
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "mounting a drive starts its spindle loop");
