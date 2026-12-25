@@ -156,8 +156,12 @@ async function run() {
     );
     assert.ok(mutedBufferLoop, "a continuous loop can be prepared while muted");
     assert.strictEqual(mutedBufferLoop.source.started, true);
+    assert.strictEqual(mutedLoopEngine.setDriveMotor("rk1", true), true,
+        "a mounted disk can create its spindle loop while global mute is active");
+    const mutedMotorLoop = mutedLoopEngine._loops["drive-spindle-rk1"];
+    assert.ok(mutedMotorLoop, "the disk spindle recipe remains registered while muted");
     assert.strictEqual(mutedLoopEngine._master.gain.value, 0,
-        "the master stage keeps a newly created loop inaudible while muted");
+        "the master stage keeps newly created buffer and motor loops inaudible while muted");
     assert.strictEqual(mutedLoopEngine.play("peripherals", function () {}),
         false, "procedural one-shots are suppressed while muted");
     assert.strictEqual(mutedLoopEngine.playBuffer("peripherals", { duration: 1 }),
@@ -167,6 +171,8 @@ async function run() {
         "unmute restores output for the already-running loop");
     assert.strictEqual(mutedLoopEngine._loops["muted-whirr"], mutedBufferLoop,
         "unmute does not restart or duplicate a continuous loop");
+    assert.strictEqual(mutedLoopEngine._loops["drive-spindle-rk1"], mutedMotorLoop,
+        "unmute reveals the existing spindle loop without recreating it");
     mutedLoopEngine.dispose();
 
     const buffer1 = engine.getNoiseBuffer();
