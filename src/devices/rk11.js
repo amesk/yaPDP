@@ -128,6 +128,7 @@
                     callback: (cb, code, position, address, count, options) =>
                         this.rkCallback(cb, code, position, address, count, options),
                     url: MountMap.urlFor("rk", drive, ".dsk"),
+                    trackBytes: RK_SECTOR_SIZE * geometry[drive].sectors,
                     compressed: true,
                     drive,
                 };
