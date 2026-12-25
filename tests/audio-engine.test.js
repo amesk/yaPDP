@@ -175,6 +175,30 @@ async function run() {
         "unmute reveals the existing spindle loop without recreating it");
     mutedLoopEngine.dispose();
 
+    // Disk activity is rate-limited independently per physical drive. A seek
+    // may supersede a recent transfer, but repeated seeks are still throttled.
+    const activityEngine = new AudioEngine({ AudioContext: FakeAudioContext });
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rk0", write: false, trackDelta: 0
+    }), true, "the first transfer on a drive plays immediately");
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rk0", write: true, trackDelta: 0
+    }), false, "rapid transfers on the same drive are suppressed");
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rp0", write: false, trackDelta: 0
+    }), true, "another physical drive has an independent rate limit");
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rk0", write: false, trackDelta: 4
+    }), true, "a real seek can supersede a recent transfer");
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rk0", write: false, trackDelta: -2
+    }), false, "rapid consecutive seeks on one drive are suppressed");
+    activityEngine._context.currentTime += 0.076;
+    assert.strictEqual(activityEngine.playDriveActivity({
+        driveId: "rk0", write: true, trackDelta: 0
+    }), true, "activity is admitted again after the per-drive interval");
+    activityEngine.dispose();
+
     const buffer1 = engine.getNoiseBuffer();
     const buffer2 = engine.getNoiseBuffer();
     assert.strictEqual(buffer1, buffer2, "noise buffer is cached");
