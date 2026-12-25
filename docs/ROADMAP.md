@@ -167,7 +167,7 @@ linked docs/issues. Known emulator bugs are tracked separately in
   disassembly, breakpoints, single-stepping and execution tracing. Keep
   debugger functionality separate from the machine execution core.
 
-## Done (0.5.0) — 2026-12-21
+## Done (0.5.0) — 2026-12-25
 
 - **The Soviet 15IE-00-013 video terminal joins the console list.** A
   VT52-compatible "Elektronika" tube with the KOI-7 N2 character generator:

@@ -1,6 +1,6 @@
 # yaPDP v0.5.0 — Release Notes
 
-- **Release date:** 2026-12-21
+- **Release date:** 2026-12-25
 - **Baseline:** [releases/v0.4.0](https://github.com/amesk/yaPDP/releases/tag/releases%2Fv0.4.0) (2026-10-30)
 - **Full diff:** [releases/v0.4.0...releases/v0.5.0](https://github.com/amesk/yaPDP/compare/releases/v0.4.0...releases/v0.5.0)
 
