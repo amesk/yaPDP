@@ -376,6 +376,61 @@
         }
     };
 
+    // Disk read/write transient. The browser machine adapter supplies only
+    // semantic transfer metadata; synthesis and graph ownership stay here.
+    AudioEngine.prototype.playDriveActivity = function (options) {
+        options = options || {};
+        var write = !!options.write;
+        var distance = Math.max(0, Math.min(3, Number(options.distance) || 0));
+        return this.play("drives", function (ctx, bus, now) {
+            var master = ctx.createGain();
+            master.gain.setValueAtTime(0.0001, now);
+            master.gain.linearRampToValueAtTime(write ? 0.18 : 0.14, now + 0.012);
+            master.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+            master.connect(bus);
+
+            var motor = ctx.createOscillator();
+            var motorGain = ctx.createGain();
+            motor.type = "triangle";
+            motor.frequency.setValueAtTime(92, now);
+            motor.frequency.exponentialRampToValueAtTime(72, now + 0.24);
+            motorGain.gain.setValueAtTime(0.35, now);
+            motorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+            motor.connect(motorGain);
+            motorGain.connect(master);
+            motor.onended = function () {
+                try { motor.disconnect(); motorGain.disconnect(); } catch (err) {}
+            };
+            motor.start(now);
+            motor.stop(now + 0.26);
+
+            var noise = this.getNoiseBuffer();
+            if (!noise) return;
+            var ticks = Math.max(1, distance + 1);
+            for (var i = 0; i < ticks; i++) {
+                var at = now + 0.018 + i * 0.035;
+                var source = ctx.createBufferSource();
+                var filter = ctx.createBiquadFilter();
+                var clickGain = ctx.createGain();
+                source.buffer = noise;
+                filter.type = "bandpass";
+                filter.frequency.setValueAtTime(write ? 1250 : 1750, at);
+                filter.Q.value = 0.9;
+                clickGain.gain.setValueAtTime(0.0001, at);
+                clickGain.gain.linearRampToValueAtTime(0.45 / ticks, at + 0.003);
+                clickGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.035);
+                source.connect(filter);
+                filter.connect(clickGain);
+                clickGain.connect(master);
+                source.onended = function () {
+                    try { source.disconnect(); filter.disconnect(); clickGain.disconnect(); } catch (err) {}
+                };
+                source.start(at);
+                source.stop(at + 0.04);
+            }
+        }.bind(this));
+    };
+
     AudioEngine.prototype.dispose = function () {
         if (this._disposed) return;
         this._disposed = true;
