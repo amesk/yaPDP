@@ -527,10 +527,7 @@
 
         async function baseBytes() {
             var local = (typeof DataLoader !== "undefined") ? DataLoader.get(url) : undefined;
-            if (local !== undefined) {
-                if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
-                return local;
-            }
+            if (local !== undefined) return local;
             // One network attempt at a time: an unreachable image must not
             // make every cache miss re-fetch. loadBaseBytes() is shared with
             // the exporter (window.exportDiskImage).
@@ -545,7 +542,6 @@
                 if (fetched) reportMissingImage(url);
                 else {
                     delete reportedImageLoads[url];
-                    if (typeof syncAllDriveMotors === "function") syncAllDriveMotors();
                 }
                 return bytes;
             }, function (err) {
