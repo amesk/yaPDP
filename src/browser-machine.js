@@ -60,7 +60,8 @@
     }
 
     var pendingCallbacks = [];
-    // Last byte address accessed per drive; presentation-only seek shaping.
+    // Last physical track (or logical block for UDA50) accessed per drive.
+    // This is presentation-only state and is reset whenever a drive is rebound.
     var diskAudioPositions = Object.create(null);
 
     var host = {
@@ -593,6 +594,9 @@
     function forgetDriveMounts(drive) {
         var key = String(drive || "").toLowerCase();
         if (!/^(rk|rp|rl|tm|ra)[0-7]?$/.test(key)) return;
+        // A newly assigned medium must not inherit the previous medium's
+        // seek origin, even when it occupies the same physical drive.
+        delete diskAudioPositions[key];
         var family = key.slice(0, 2);
         Object.keys(machine.devices).forEach(function (id) {
             var dev = machine.devices[id];
