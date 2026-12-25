@@ -476,7 +476,11 @@
                 start: function () {
                     if (ended) return false;
                     var at = ctx.currentTime;
-                    var elapsed = coastDown ? Math.max(0, Math.min(coastSeconds, at - coastStartedAt)) : 0;
+                    var elapsed = coastDown ? Math.max(0, at - coastStartedAt) : 0;
+                    // Once the coast-down deadline has passed, the one-shot
+                    // oscillators may already have ended even if onended has
+                    // not yet removed this handle from the loop registry.
+                    if (coastDown && elapsed >= coastSeconds) return false;
                     var progress = elapsed / coastSeconds;
                     var frequencyScale = Math.pow(0.62, progress);
                     var levelScale = Math.pow(0.0001 / 0.026, progress);
