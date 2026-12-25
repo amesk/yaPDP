@@ -17,6 +17,15 @@
     }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
     var BUS_NAMES = ["ambient", "drives", "peripherals", "terminals", "panel"];
+    // Initial stereo layout: printer/peripheral mechanics to the left,
+    // disk drives to the right; ambience, terminals and controls stay centered.
+    var DEFAULT_BUS_PANS = {
+        ambient: 0,
+        drives: 0.35,
+        peripherals: -0.35,
+        terminals: 0,
+        panel: 0
+    };
     var RAMP_SECONDS = 0.04;
 
     function AudioEngine(options) {
@@ -26,7 +35,12 @@
         this._master = null;
         this._compressor = null;
         this._buses = Object.create(null);
+        this._busPanners = Object.create(null);
         this._busLevels = Object.create(null);
+        this._busPans = Object.create(null);
+        BUS_NAMES.forEach(function (name) {
+            this._busPans[name] = DEFAULT_BUS_PANS[name] || 0;
+        }, this);
         this._loops = Object.create(null);
         this._driveMotors = Object.create(null);
         this._noiseBuffer = null;
@@ -78,8 +92,21 @@
             BUS_NAMES.forEach(function (name) {
                 var gain = ctx.createGain();
                 gain.gain.value = this._busLevels[name] == null ? 1 : this._busLevels[name];
-                gain.connect(compressor);
+                var pan = this._busPans[name];
+                var panner = null;
+                if (pan !== 0 && typeof ctx.createStereoPanner === "function") {
+                    panner = ctx.createStereoPanner();
+                    panner.pan.value = pan;
+                    gain.connect(panner);
+                    panner.connect(compressor);
+                } else {
+                    // Keep the neutral path identical to the original graph:
+                    // a centered StereoPannerNode would apply its equal-power
+                    // -3 dB per-channel pan law even when pan is zero.
+                    gain.connect(compressor);
+                }
                 buses[name] = gain;
+                this._busPanners[name] = panner;
             }, this);
             this._context = ctx;
             this._master = master;
@@ -91,6 +118,7 @@
             this._master = null;
             this._compressor = null;
             this._buses = Object.create(null);
+            this._busPanners = Object.create(null);
             return false;
         }
     };
@@ -182,6 +210,49 @@
         this._busLevels[name] = gain;
         if (this._ensureGraph()) this._ramp(this._buses[name].gain, gain);
         return true;
+    };
+
+    AudioEngine.prototype.setBusPan = function (name, pan) {
+        if (BUS_NAMES.indexOf(name) < 0) return false;
+        pan = Number(pan);
+        if (!isFinite(pan)) return false;
+        pan = Math.max(-1, Math.min(1, pan));
+        this._busPans[name] = pan;
+        if (!this._ensureGraph()) return true;
+
+        var gain = this._buses[name];
+        var panner = this._busPanners[name];
+        if (pan === 0) {
+            if (panner) {
+                try { gain.disconnect(); } catch (err) {}
+                try { panner.disconnect(); } catch (err) {}
+                gain.connect(this._compressor);
+                this._busPanners[name] = null;
+            }
+            return true;
+        }
+
+        if (!panner && typeof this._context.createStereoPanner === "function") {
+            try {
+                panner = this._context.createStereoPanner();
+                gain.disconnect();
+                gain.connect(panner);
+                panner.connect(this._compressor);
+                this._busPanners[name] = panner;
+            } catch (err) {
+                try { gain.disconnect(); } catch (ignored) {}
+                gain.connect(this._compressor);
+                this._busPanners[name] = null;
+                return false;
+            }
+        }
+        if (panner) this._ramp(panner.pan, pan);
+        return true;
+    };
+
+    AudioEngine.prototype.getBusPan = function (name) {
+        if (BUS_NAMES.indexOf(name) < 0) return null;
+        return this._busPans[name];
     };
 
     AudioEngine.prototype._bus = function (name) {
@@ -785,6 +856,7 @@
         this._master = null;
         this._compressor = null;
         this._buses = Object.create(null);
+        this._busPanners = Object.create(null);
         this._loops = Object.create(null);
         this._driveMotors = Object.create(null);
         this._noiseBuffer = null;
