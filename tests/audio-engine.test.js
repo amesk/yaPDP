@@ -157,6 +157,15 @@ async function run() {
         "remount ramps the spindle back to nominal speed");
     assert.strictEqual(engine.setDriveMotor("rk0", false), true,
         "the restarted spindle can coast down again");
+    const coastedSpindle = engine._loops["drive-spindle-rk0"];
+    const oscillatorCountBeforeRestart = engine._context.oscillators.length;
+    engine._context.currentTime = 1 + 4.0; // beyond the 3.8 s coast-down deadline
+    assert.strictEqual(engine.setDriveMotor("rk0", true), true,
+        "mount after a completed coast-down starts a fresh spindle");
+    assert.notStrictEqual(engine._loops["drive-spindle-rk0"], coastedSpindle,
+        "an expired coast-down handle is not reused");
+    assert.strictEqual(engine._context.oscillators.length, oscillatorCountBeforeRestart + 2,
+        "a fresh pair of motor oscillators is created after the old sources have expired");
     assert.ok(engine._loops["drive-spindle-rp0"],
         "stopping one drive leaves another drive running");
     assert.strictEqual(engine.setDriveMotor("bogus0", true), false,
