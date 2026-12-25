@@ -104,7 +104,13 @@
             var distance = Math.min(3, Math.floor(Math.log2(Math.abs(trackDelta) + 1)));
             var write = operation === 1; // DiskService.OP_WRITE
             if (typeof audio.playDriveActivity === "function") {
-                audio.playDriveActivity({ write: write, distance: distance });
+                audio.playDriveActivity({
+                    driveId: driveId,
+                    write: write,
+                    distance: distance,
+                    trackDelta: trackDelta,
+                    byteCount: count
+                });
             }
         },
         scheduleCallback: function (fn) {
