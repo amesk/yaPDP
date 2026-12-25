@@ -264,7 +264,7 @@ async function run() {
     // Hiding the page silences the output without suspending the shared
     // context; returning restores the latest configured master level.
     document.visibilityState = "hidden";
-    documentListeners.visibilitychange();
+    engine._visibilityChanged();
     assert.strictEqual(engine._context.state, "running",
         "visibility changes do not suspend the AudioContext");
     assert.strictEqual(engine._master.gain.value, 0,
