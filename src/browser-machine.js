@@ -656,7 +656,14 @@
         // Explicit mount changes go through forgetDriveMounts(), which clears
         // this remembered identity before reconciling. That is the authoritative
         // stop/replacement edge; transient absence here is not.
-        if (!explicitlyMounted && previous && previous.url === url && !mediaChanged) {
+        if (previous && previous.url === url && !mediaChanged) {
+            // Once this drive has a confirmed medium identity, keep its motor
+            // running across temporary DataLoader cache misses even when the
+            // MountMap has an explicit assignment. The manifest is only a
+            // startup availability check; re-running it here can report a
+            // false negative during boot and stop a physically mounted drive.
+            // Real assignment/eject transitions invalidate this identity via
+            // forgetDriveMounts(), so they still take the stop/reconcile path.
             return audio.setDriveMotor(key, true);
         }
 
