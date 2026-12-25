@@ -248,11 +248,13 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 
 The first implementation slice on `experiment/audio-engine-import` establishes the shared engine and migrates two sources:
 
-- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise buffer, loop ownership, gesture unlock, visibility suspension and disposal.
+- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility suspension and disposal.
 - `src/hum.js`: PSU/fan ambience now runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
 - VT100 key click in `src/pdp11-app.js`: now uses the shared `terminals` bus.
+- `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr now use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
+- `src/devices/lp11.js`: paper-feed and paper-tear effects now use the same shared asset path; no direct `Audio` construction remains in this module.
 - Global mute button synchronizes the engine's master gain.
 - `tests/audio-engine.test.js`: covers lazy creation, loop identity, bus validation, noise-buffer caching, lifecycle and disposal.
 
-This is intentionally an intermediate state. The remaining switch/panel/tape/bell synthesizers, G60/LP11 sample playback and direct audio calls in peripheral code still need migration. Therefore the single-context acceptance criterion is **not yet met**. The first test run must be performed in the project checkout; this environment could not reach GitHub to clone the branch, so no passing test result is claimed here.
+This is intentionally an intermediate state. The remaining switch/panel/tape/bell synthesizers and other peripheral sound producers still need migration. Therefore the single-context acceptance criterion is **not yet met**. The asset cache, concurrent one-shot playback and buffer-loop lifecycle are covered by `tests/audio-engine.test.js`; CI on the PR is the validation gate for this migration slice.
 
