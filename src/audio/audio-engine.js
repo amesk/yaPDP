@@ -462,13 +462,14 @@
             if (noiseSource) sources.push(noiseSource);
             var remainingSources = sources.length;
             var coastSeconds = 3.8;
+            var engine = this;
             function cleanup() {
                 if (ended) return;
                 ended = true;
                 nodes.forEach(function (node) {
                     try { node.disconnect(); } catch (err) {}
                 });
-                if (this._loops[name] === handle) delete this._loops[name];
+                if (engine._loops[name] === handle) delete engine._loops[name];
             }
             var handle = {
                 // A remount during coast-down cancels the scheduled stop and
@@ -534,8 +535,8 @@
             sources.forEach(function (source) {
                 source.onended = function () {
                     remainingSources--;
-                    if (remainingSources === 0) cleanup.call(this);
-                }.bind(this);
+                    if (remainingSources === 0) cleanup();
+                };
             });
             fundamental.start(now);
             harmonic.start(now);
