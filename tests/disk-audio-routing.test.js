@@ -32,6 +32,8 @@ async function run() {
     assert.strictEqual(activity[0][1], OP_READ);
     assert.strictEqual(activity[0][2], 4096);
     assert.strictEqual(activity[0][3], 512);
+    assert.strictEqual(activity[0][0].trackBytes, 6144,
+        "controller geometry remains available to the browser audio adapter");
     assert.strictEqual(callbacks.length, 1, "cache miss schedules continuation");
 
     const continuation = callbacks.shift();
