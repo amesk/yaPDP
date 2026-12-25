@@ -38,103 +38,83 @@
 
     var G60Audio = {
         _sounds: {},
+        _active: Object.create(null),
+        _generation: Object.create(null),
 
-        load: function(name, url) {
-            try {
-                var audio = new Audio(url);
-                audio.preload = 'auto';
-                this._sounds[name] = audio;
-            } catch(e) {}
+        _engine: function() {
+            return (typeof window !== 'undefined') ? window.yapdpAudio : null;
         },
 
-        /**
-         * Play a sound by cloning the pre-loaded Audio element.
-         * The clone plays independently, so rapid calls never collide.
-         */
+        load: function(name, url) {
+            // Keep the asset URL only. Audio decoding and caching belong to the
+            // shared engine and happen on first use, never through HTMLAudioElement.
+            this._sounds[name] = url;
+        },
+
         playCloned: function(name) {
             if (audioMuted()) return;
-            try {
-                var s = this._sounds[name];
-                if (s) {
-                    var clone = s.cloneNode();
-                    clone.volume = 0.5;
-                    clone.play().catch(function() {});
-                }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds[name];
+            if (engine && url) engine.playAsset('peripherals', url, { volume: 0.5 });
+        },
+
+        _stopActive: function(name) {
+            var active = this._active[name];
+            if (active && typeof active.stop === 'function') {
+                try { active.stop(0.015); } catch(e) {}
+            }
+            delete this._active[name];
         },
 
         play: function(name) {
             if (audioMuted()) return;
-            try {
-                var s = this._sounds[name];
-                if (s) { s.currentTime = 0; s.play().catch(function() {}); }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds[name];
+            if (!engine || !url) return;
+            var generation = (this._generation[name] || 0) + 1;
+            this._generation[name] = generation;
+            var self = this;
+            engine.loadBuffer(url).then(function(buffer) {
+                if (!buffer || audioMuted() || self._generation[name] !== generation) return;
+                self._stopActive(name);
+                self._active[name] = engine.playBuffer('peripherals', buffer);
+            });
         },
 
-        // Start the dedicated line-printer whirr if it is not already playing.
-        // Uses a SEPARATE audio element ("whirr") so the console teletype's
-        // handling of the shared "print" sound can never cut it off. Driven by
-        // the element's paused state so an autoplay-blocked attempt is retried
-        // on the next tick once the user gesture unlocks audio.
+        // The printer whirr is an engine-owned buffer loop, independent from
+        // the one-shot "print" sound used by the Model 33 animation.
         startWhirr: function() {
-            // Global mute: silence a running whirr right away and never
-            // (re)start it. Called on every print tick, so a whirr that was
-            // already playing stops within one tick of muting. The stop must
-            // be immediate (stopWhirrNow), not the debounced stopWhirr():
-            // while output keeps flowing, the next tick's startWhirr() would
-            // re-arm the 150 ms debounce and the pause would never fire.
             if (audioMuted()) { this.stopWhirrNow(); return; }
-            try {
-                var s = this._sounds['whirr'];
-                if (s && s.paused) { s.loop = true; s.currentTime = 0; s.play().catch(function() {}); }
-                // Output is flowing again — cancel any pending debounced stop so
-                // a short gap between bursts does not cut the whirr (the stop is
-                // deferred for WHIRR_STOP_MS, see stopWhirr below).
-                if (this._whirrStopTimer) {
-                    clearTimeout(this._whirrStopTimer);
-                    this._whirrStopTimer = null;
-                }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds['whirr'];
+            if (engine && url) engine.startBufferLoop('g60-line-printer-whirr', 'peripherals', url);
+            if (this._whirrStopTimer) {
+                clearTimeout(this._whirrStopTimer);
+                this._whirrStopTimer = null;
+            }
         },
 
-        // Pause the line-printer whirr immediately, cancelling any pending
-        // debounced stop. Used when the global mute kicks in while output is
-        // still flowing: the debounced stopWhirr() would be re-armed by every
-        // subsequent print tick (startWhirr runs each tick and defers the stop
-        // again), so a mute during continuous printing would never silence it.
         stopWhirrNow: function() {
             if (this._whirrStopTimer) {
                 clearTimeout(this._whirrStopTimer);
                 this._whirrStopTimer = null;
             }
-            try {
-                var s = this._sounds['whirr'];
-                if (s && !s.paused) { s.pause(); s.currentTime = 0; s.loop = false; }
-            } catch(e) {}
+            var engine = this._engine();
+            if (engine) engine.stopLoop('g60-line-printer-whirr');
         },
 
-        // Stop the line-printer whirr if it is currently playing.
         stopWhirr: function() {
             var self = this;
-            // Defer the actual pause: the renderer calls startWhirr() and
-            // stopWhirr() in the SAME tick when the print buffer drains within
-            // one render pass (≤charsPerTick characters), so an immediate
-            // pause() would abort the just-started play() (AbortError) and
-            // silence the whirr entirely. Deferring the stop gives play() time
-            // to take effect and leaves a short audible tail after the output
-            // pauses; resumed output cancels the pending stop (startWhirr).
             if (self._whirrStopTimer) clearTimeout(self._whirrStopTimer);
-            self._whirrStopTimer = setTimeout(function () {
+            self._whirrStopTimer = setTimeout(function() {
                 self._whirrStopTimer = null;
                 self.stopWhirrNow();
             }, WHIRR_STOP_MS);
         },
 
         stopSound: function(name) {
-            try {
-                var s = this._sounds[name];
-                if (s) { s.pause(); s.currentTime = 0; s.loop = false; }
-            } catch(e) {}
+            this._generation[name] = (this._generation[name] || 0) + 1;
+            this._stopActive(name);
         }
     };
 
