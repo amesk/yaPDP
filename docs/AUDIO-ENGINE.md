@@ -1,0 +1,241 @@
+# Audio Engine — Contract and Design
+
+**Status:** design baseline for the `experiment/audio-engine-import` branch. This document records the architectural contract and the first implementation design; it does not claim that the engine is implemented.
+
+## 1. Purpose
+
+yaPDP needs one coherent audio subsystem for the PDP-11/70 and its historically modelled peripherals. The current implementation has several independent playback paths:
+
+- `src/hum.js` owns a dedicated Web Audio context for the power-supply hum and fan noise.
+- `src/g60printer.js` owns an HTML Audio based manager for Model 33 ASR and LP11 samples, including a separate looping printer whirr.
+- `src/pdp11-app.js` creates another Web Audio context for VT100 key clicks and exposes other sound helpers.
+- `src/devices/lp11.js` creates HTML Audio elements directly for paper feed and tear sounds.
+
+These paths have independent gain, mute, autoplay and lifecycle behaviour. The goal is to centralize playback without flattening the distinct mechanical character of the devices.
+
+The reference implementation in Night Shift Boot is a useful architectural starting point: one lazily created AudioContext, a central graph, a master dynamics stage, reusable noise, continuous sound layers and short scheduled effects. yaPDP should adopt that model, not copy its Three.js-, camera-, DOM- or story-specific code.
+
+## 2. Architectural decision
+
+Use **one browser-side AudioContext per running yaPDP page**, owned by an Audio Engine instance.
+
+All audible sources must eventually pass through this engine:
+
+```text
+Machine / UI / peripheral events
+              |
+       MachineAudio adapter
+              |
+          Audio Engine
+              |
+    named buses and source nodes
+              |
+       master gain / limiter
+              |
+       AudioContext.destination
+```
+
+The Audio Engine is a presentation subsystem. It is not part of the PDP-11 machine model.
+
+### Ownership boundaries
+
+| Area | Owns | Must not own |
+|---|---|---|
+| CPU, bus and device models | Hardware state and hardware events | Web Audio nodes, HTML Audio, browser timers for sound |
+| Browser/UI integration | Translating machine and operator actions into audio events; reading CONFIG | Sound synthesis or independent playback contexts |
+| MachineAudio adapter | Mapping domain events and machine state to engine operations | Hardware emulation or UI layout |
+| Audio Engine | AudioContext, graph, buses, assets, synthesis, scheduling, mute and lifecycle | CPU/device state, DOM, Three.js or a specific visual representation |
+
+A device may report that a mechanical action occurred. It must not instantiate `Audio`, create an AudioContext or import the Audio Engine. This keeps the core and headless machine usable in Node and other non-browser environments.
+
+## 3. Contract
+
+The following is the proposed public contract. Names are provisional until the first implementation review, but the responsibilities and behavioural rules are normative.
+
+### 3.1 Engine lifecycle
+
+The browser composition root creates one engine instance. Creation is cheap and does not start audible playback.
+
+Proposed surface:
+
+```js
+const audio = new AudioEngine(options);
+
+audio.unlock();                 // called directly from a user gesture
+audio.setMuted(trueOrFalse);
+audio.setEnabled("ambient", trueOrFalse);
+audio.setMachineState(state);
+audio.play(effectName, options);
+audio.start(loopName, options);
+audio.update(loopName, options);
+audio.stop(loopName);
+audio.setBusGain(busName, gain);
+audio.suspend();
+audio.resume();                 // after a valid user gesture when required
+audio.dispose();
+```
+
+The implementation may refine signatures, but must preserve these semantics:
+
+- **Lazy creation:** the AudioContext and graph are created only when audio is first requested or explicitly unlocked. No audio work is required to construct the emulator or run headless tests.
+- **Gesture unlock:** `unlock()` is invoked synchronously from a real pointer or keyboard gesture. No polling loop may repeatedly call `resume()` as a substitute for a user gesture.
+- **Single owner:** no sound-producing module creates a second AudioContext.
+- **Idempotence:** repeated unlock/resume/start/stop calls must not create duplicate graphs or duplicate continuous sources.
+- **Failure isolation:** missing Web Audio support, autoplay rejection, a missing asset or a failed source must leave the emulator operational and silent rather than breaking machine execution.
+- **Disposal:** `dispose()` stops sources, clears scheduled work, disconnects nodes and closes the context when possible. It is safe to call more than once.
+
+### 3.2 Audio graph and buses
+
+The initial graph has a small, explicit set of buses:
+
+| Bus | Intended sources |
+|---|---|
+| `ambient` | PSU hum, cooling fans and other continuous room/machine ambience |
+| `drives` | Disk and tape motors, seek and transport mechanisms |
+| `peripherals` | Model 33 ASR, LP11, paper tape reader/punch and other mechanical peripherals |
+| `terminals` | VT100 key clicks, terminal bell and terminal-local feedback |
+| `panel` | Front-panel switch and operator-interface feedback |
+| `master` | Global gain, mute and final dynamics processing |
+
+Each bus has an independent gain and a well-defined route to the master. The graph ends in a master gain and a dynamics processor/limiter before the destination. Initial limiter values may use the Night Shift starting point (threshold -12 dB, ratio 5), but must be tuned by listening and must not be treated as historically meaningful parameters.
+
+Do not create a bus for every sound effect. Per-device sub-buses or spatial positioning can be added when a concrete use case justifies them. Device identity should be carried in event metadata from the beginning.
+
+### 3.3 Effects, loops and assets
+
+The engine supports two playback classes:
+
+1. **One-shot effects** — short synthesized or sampled events such as a key click, switch click, bell, latch, paper tear or disk seek.
+2. **Continuous loops** — sustained sounds such as PSU/fan ambience, disk spindle, tape transport and printer whirr.
+
+A loop has a stable identity. Starting it twice updates or reuses the existing loop instead of layering a duplicate. Stopping a loop is immediate at the API level and uses a short gain ramp to avoid clicks. A restart may cancel a pending fade-out.
+
+Effects are scheduled against `AudioContext.currentTime`, not wall-clock timers, so envelopes and frequency sweeps remain stable under UI load.
+
+The engine can use both:
+- Web Audio synthesis for tonal/mechanical components and procedural noise;
+- decoded audio assets for recordings whose timbre is better preserved as samples.
+
+The choice is made per sound, not by imposing a synthesis-only or sample-only rule. Existing Model 33 / LP11 recordings should be retained where they provide the more convincing sound. Assets must be decoded/cached once and played through the common graph (for example, with `AudioBufferSourceNode`), not through detached `HTMLAudioElement` playback.
+
+### 3.4 Mute, enable flags and gain
+
+There are two distinct controls:
+
+- **Global mute** silences every bus immediately, including already-running loops. Unmuting restores the previous bus/source levels; it must not restart one-shot effects that happened while muted.
+- **Per-feature enable flags** control whether a category is allowed to produce sound. For example, CONFIG `hum` controls ambient machine sound, while `keyClick` remains per terminal.
+
+CONFIG remains the source of user preferences. The engine does not read DOM controls or reach into `Config` on every audio callback. The browser integration observes configuration changes and applies them through the engine API.
+
+Gain changes use short parameter ramps to avoid clicks. Avoid scattering hard-coded global-mute checks through individual devices and sound producers.
+
+### 3.5 Visibility, pause and machine power
+
+These states are not interchangeable:
+
+- **Machine power off** changes machine-related loops and effects according to the hardware state. It does not automatically mute unrelated operator-interface sounds.
+- **Emulation paused** stops or freezes sounds whose timing represents ongoing machine activity. A paused emulator must not continue printing, spinning or reading tape audibly. UI sounds may remain available if they are genuinely operator actions.
+- **Page hidden** is a resource/lifecycle policy. The initial implementation should fade down and suspend the context when hidden, then resume only through the browser's allowed lifecycle and user-gesture rules. It must not leave continuous oscillators and noise running inaudibly indefinitely.
+- **Global mute** is an explicit user preference and remains independent of all the above.
+
+The adapter owns the mapping from yaPDP's existing pause, visibility and power signals to these engine operations. The engine owns the actual node state and transitions.
+
+### 3.6 Spatialization boundary
+
+The engine must not depend on Three.js, SVG coordinates, DOM geometry or a particular room model.
+
+For the first 2D implementation, per-device panning may be absent or supplied as a normalized value by the caller. A future 3D presentation can provide position/orientation through a separate spatial adapter. The engine should be able to accept a spatial descriptor without knowing where it came from.
+
+Night Shift's `StereoPannerNode` plus distance attenuation is a useful simple baseline, not a requirement to import its camera calculations. HRTF/3D positioning is explicitly outside this phase.
+
+### 3.7 Event boundary
+
+Sound producers report **what happened**, not how to play it. The adapter translates events to engine calls.
+
+Initial event vocabulary should cover existing yaPDP behaviour:
+
+| Event | Example payload | Audio intent |
+|---|---|---|
+| `machine.power` | `{ on }` | Start/fade machine ambience and drive state |
+| `machine.runState` | `{ state }` | Adjust ambience level where appropriate |
+| `terminal.key` | `{ unit }` | Per-terminal key click if enabled and supported |
+| `terminal.bell` | `{ unit }` | Terminal/teletype bell |
+| `teletype.print` | `{ unit, mode }` | Model 33 punch/print feedback |
+| `teletype.lineFeed` | `{ unit }` | Paper/line-feed sound |
+| `printer.activity` | `{ device, active }` | Start/stop LP11 continuous print sound |
+| `printer.paperFeed` | `{ device, kind }` | Paper feed or form-feed effect |
+| `printer.paperTear` | `{ device }` | Paper tear effect |
+| `tape.transport` | `{ device, active, direction }` | Reader/punch transport loop |
+| `drive.seek` | `{ device, trackDelta, stroke }` | Rate-limited seek effect |
+| `panel.switch` | `{ control, action }` | Switch/latch feedback |
+
+This table is a semantic boundary, not a mandate to add a general-purpose event bus. A small adapter with explicit methods is preferable to a generic event framework unless the implementation demonstrates a real need for one.
+
+Events must be emitted at meaningful state transitions or physical actions, not inferred from DOM animation frames. High-rate telemetry (for example disk transfers) may be aggregated and rate-limited by the adapter. The audio subsystem must never affect emulation timing.
+
+## 4. Initial module design
+
+Keep the first implementation deliberately small. Suggested responsibility split:
+
+```text
+src/audio/
+  audio-engine.js       AudioContext, graph, buses, lifecycle, public API
+  audio-assets.js       Asset loading/decoding and buffer cache
+  audio-effects.js      Shared one-shot synthesis primitives
+  audio-ambient.js      PSU hum and fan layers
+  audio-peripherals.js  Model 33, LP11, paper tape and terminal sound recipes
+  machine-audio.js      Browser-side mapping from yaPDP state/events to audio
+```
+
+This is a responsibility map, not a requirement to create empty files or split every sound into its own module. Start with the smallest set that keeps the engine testable. Avoid one file per device until complexity warrants it.
+
+The engine should expose a narrow API to the adapter. Sound recipes may be internal modules that receive the engine's context/bus helpers; they must not create their own contexts or connect directly to `destination`.
+
+## 5. Migration plan
+
+Migrate in controlled slices, keeping the emulator audible and testable after each one:
+
+1. **Foundation:** implement the engine, buses, master gain/limiter, mute, gesture unlock, visibility/pause lifecycle and deterministic disposal. Add unit tests with a fake Web Audio implementation.
+2. **Ambient:** move `hum.js` synthesis into the engine's ambient recipe. Preserve the existing CONFIG `hum` behaviour and machine power/run-state distinction.
+3. **Terminal feedback:** move VT100 key click and bell helpers from `pdp11-app.js` into the engine. Preserve per-terminal `keyClick` settings and terminal capability checks.
+4. **Model 33 and LP11:** route the existing G60 samples and continuous whirr through the common graph. Preserve independent overlapping playback, the short stop debounce for print bursts, and the difference between Model 33 character pacing and LP11 throughput.
+5. **Paper tape and operator controls:** migrate tape reader/punch and panel switch sounds, then remove direct playback from device/UI modules.
+6. **Disk/tape drive sound:** add motor and seek layers only when their state/telemetry source is well-defined and tested.
+
+Do not combine this work with a Worker migration, a 3D scene, or a broad device-model refactor. The event boundary is deliberately transport-neutral, so a future Worker can deliver the same events without changing sound recipes.
+
+## 6. Acceptance criteria
+
+The Audio Engine is ready to replace the current fragmented implementation when all of the following hold:
+
+- The browser application creates at most one AudioContext for yaPDP audio.
+- No device model or headless module references `Audio`, `AudioContext`, `HTMLAudioElement` or `AudioNode`.
+- All audible sources route through named buses and the master stage.
+- Global mute silences every active source promptly; unmute does not replay missed one-shots.
+- Per-terminal key-click preferences and the ambient `hum` preference remain intact.
+- Model 33 and LP11 playback can overlap without cutting one another off; LP11 whirr start/stop does not regress at short print-burst boundaries.
+- Pause, page visibility, machine power and global mute have distinct, tested behaviour.
+- Audio failures never stop CPU execution, device I/O, state save/restore or headless tests.
+- Repeated start/stop/unlock and teardown do not leak loops, timers, nodes or contexts.
+- Existing browser and E2E tests remain green; audio-specific tests cover the lifecycle and event mapping.
+
+## 7. Explicit non-goals for this phase
+
+- Worker conversion or changes to CPU execution architecture.
+- Three.js, 3D room geometry, camera-based spatialization or HRTF.
+- Night Shift story/voice/dialogue systems.
+- Replacing historically useful recordings with synthesis merely for architectural purity.
+- Rewriting device models to know about audio.
+- A generic plugin/event framework or a sound-editor UI.
+
+## 8. Open design questions for review
+
+These should be resolved against the actual sound assets and listening tests before final tuning:
+
+1. Which existing samples should remain recordings, and which sounds benefit from synthesis?
+2. Should hidden-page handling suspend the AudioContext immediately or after a short fade/grace period?
+3. Which machine pause states should stop all mechanical loops, and which operator sounds remain available?
+4. Which disk/tape telemetry is sufficiently meaningful to drive seek and transport sounds without inventing motion?
+5. What default bus levels and limiter settings produce a balanced machine-room mix on typical desktop speakers and headphones?
+
+The contract above intentionally fixes ownership, lifecycle and routing now while leaving timbre, gain values and optional spatial behaviour open to measurement and listening.
