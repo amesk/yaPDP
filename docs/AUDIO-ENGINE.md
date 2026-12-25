@@ -239,3 +239,16 @@ These should be resolved against the actual sound assets and listening tests bef
 5. What default bus levels and limiter settings produce a balanced machine-room mix on typical desktop speakers and headphones?
 
 The contract above intentionally fixes ownership, lifecycle and routing now while leaving timbre, gain values and optional spatial behaviour open to measurement and listening.
+
+## 9. Implementation progress
+
+The first implementation slice on `experiment/audio-engine-import` establishes the shared engine and migrates two sources:
+
+- `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise buffer, loop ownership, gesture unlock, visibility suspension and disposal.
+- `src/hum.js`: PSU/fan ambience now runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
+- VT100 key click in `src/pdp11-app.js`: now uses the shared `terminals` bus.
+- Global mute button synchronizes the engine's master gain.
+- `tests/audio-engine.test.js`: covers lazy creation, loop identity, bus validation, noise-buffer caching, lifecycle and disposal.
+
+This is intentionally an intermediate state. The remaining switch/panel/tape/bell synthesizers, G60/LP11 sample playback and direct audio calls in peripheral code still need migration. Therefore the single-context acceptance criterion is **not yet met**. The first test run must be performed in the project checkout; this environment could not reach GitHub to clone the branch, so no passing test result is claimed here.
+
