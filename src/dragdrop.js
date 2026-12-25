@@ -2376,12 +2376,11 @@
                                     MountMap.save(typeof window !== "undefined"
                                         ? window.localStorage : null);
                                 }
-                                // Reconcile each released physical drive after
-                                // MountMap changes, including its default-image
-                                // fallback, before the old bytes are unmounted.
-                                boundHere.forEach(forgetDriveMounts);
                             }
+                            // Remove the old payload first, then reconcile the
+                            // released drives against their post-unmount fallback.
                             removeMounted(url);
+                            boundHere.forEach(forgetDriveMounts);
                             // The drive is released: clear the row's device so
                             // the slot is visibly free and Boot cannot fire at
                             // a drive that no longer holds this image.
