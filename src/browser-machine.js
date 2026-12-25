@@ -462,7 +462,7 @@
         // use the same byte loader, but are independent of every disk drive;
         // reconciling all motors after a tape fetch can spuriously stop a
         // running disk during a paper-tape boot.
-        if (/\\.dsk$/i.test(url) &&
+        if (/\.dsk$/i.test(url) &&
             typeof syncAllDriveMotors === "function") {
             syncAllDriveMotors();
         }
