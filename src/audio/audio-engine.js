@@ -409,9 +409,9 @@
             var ticks = Math.max(1, distance + 1);
             for (var i = 0; i < ticks; i++) {
                 var at = now + 0.018 + i * 0.035;
-                var source = ctx.createBufferSource();
-                var filter = ctx.createBiquadFilter();
-                var clickGain = ctx.createGain();
+                let source = ctx.createBufferSource();
+                let filter = ctx.createBiquadFilter();
+                let clickGain = ctx.createGain();
                 source.buffer = noise;
                 filter.type = "bandpass";
                 filter.frequency.setValueAtTime(write ? 1250 : 1750, at);
