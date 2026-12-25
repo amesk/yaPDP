@@ -580,6 +580,8 @@
         this._master = null;
         this._compressor = null;
         this._buses = Object.create(null);
+        this._loops = Object.create(null);
+        this._driveMotors = Object.create(null);
         this._noiseBuffer = null;
         this._assetBuffers = Object.create(null);
         this._assetLoads = Object.create(null);
