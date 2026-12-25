@@ -304,7 +304,10 @@ async function main() {
             const setDriveMotor = audio.setDriveMotor;
             audio.setDriveMotor = function (drive, enabled) {
                 if (String(drive).toLowerCase() === "rk1") {
-                    window.__rk1MotorEvents.push(!!enabled);
+                    window.__rk1MotorEvents.push({
+                        enabled: !!enabled,
+                        stack: enabled ? null : (new Error("RK1 motor stop").stack || "")
+                    });
                 }
                 return setDriveMotor.apply(this, arguments);
             };
@@ -314,10 +317,12 @@ async function main() {
         await h.launchDevice(page, "rk1tty");
         const booted = await h.waitStable(page, 3000, 150000);
         const motor = await page.evaluate(() => window.__rk1MotorEvents.slice());
-        const firstMotorStart = motor.indexOf(true);
+        const firstMotorStart = motor.findIndex((event) => event.enabled);
+        const unexpectedStops = firstMotorStart === -1 ? [] :
+            motor.slice(firstMotorStart + 1).filter((event) => !event.enabled);
         h.check("RK1 spindle never coasts down during uninterrupted RT-11 boot",
-            firstMotorStart !== -1 && !motor.slice(firstMotorStart + 1).includes(false),
-            JSON.stringify(motor));
+            firstMotorStart !== -1 && unexpectedStops.length === 0,
+            JSON.stringify({ motor, unexpectedStops }));
         let st = await machineState(page);
         h.check("RT-11 boots from the gallery as rk1.dsk", booted &&
             (await h.outputContains(page, ".")) &&
