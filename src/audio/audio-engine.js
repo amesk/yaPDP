@@ -441,6 +441,14 @@
             }
 
             var stopped = false;
+            var sources = [fundamental, harmonic];
+            if (noiseSource) sources.push(noiseSource);
+            var remainingSources = sources.length;
+            function cleanup() {
+                nodes.forEach(function (node) {
+                    try { node.disconnect(); } catch (err) {}
+                });
+            }
             var handle = {
                 stop: function () {
                     if (stopped) return;
@@ -453,15 +461,15 @@
                             gain.gain.setTargetAtTime(0.0001, at, 0.035);
                         } catch (err) {}
                     });
-                    [fundamental, harmonic, noiseSource].forEach(function (source) {
-                        if (!source) return;
+                    sources.forEach(function (source) {
                         try { source.stop(at + 0.16); } catch (err) {}
                     });
                 }
             };
-            [fundamental, harmonic, noiseSource].forEach(function (source) {
-                if (source) source.onended = function () {
-                    try { source.disconnect(); } catch (err) {}
+            sources.forEach(function (source) {
+                source.onended = function () {
+                    remainingSources--;
+                    if (remainingSources === 0) cleanup();
                 };
             });
             fundamental.start(now);
