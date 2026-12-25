@@ -37,8 +37,9 @@ function FakeAudioContext() {
 FakeAudioContext.prototype.createGain = function () { this.created++; return node(); };
 FakeAudioContext.prototype.createDynamicsCompressor = function () { return node(); };
 FakeAudioContext.prototype.createOscillator = function () { return node(); };
-FakeAudioContext.prototype.createBufferSource = function () { return node(); };
+FakeAudioContext.prototype.createBufferSource = function () { const source = node(); this.sources.push(source); return source; };
 FakeAudioContext.prototype.createBiquadFilter = function () { return node(); };
+FakeAudioContext.prototype.decodeAudioData = function () { return Promise.resolve({ duration: 1 }); };
 FakeAudioContext.prototype.createBuffer = function (channels, length) {
     const data = new Float32Array(length);
     return { getChannelData: function () { return data; } };
@@ -48,7 +49,14 @@ FakeAudioContext.prototype.suspend = function () { this.state = "suspended"; ret
 FakeAudioContext.prototype.close = function () { this.state = "closed"; return Promise.resolve(); };
 
 async function run() {
-    const engine = new AudioEngine({ AudioContext: FakeAudioContext });
+    let fetchCalls = 0;
+    const engine = new AudioEngine({
+        AudioContext: FakeAudioContext,
+        fetch: async function () {
+            fetchCalls++;
+            return { ok: true, arrayBuffer: async function () { return new ArrayBuffer(8); } };
+        }
+    });
 
     // Muting before the first sound must not eagerly allocate an AudioContext.
     engine.setMuted(true);
@@ -71,6 +79,33 @@ async function run() {
     const buffer1 = engine.getNoiseBuffer();
     const buffer2 = engine.getNoiseBuffer();
     assert.strictEqual(buffer1, buffer2, "noise buffer is cached");
+
+    const [asset1, asset2] = await Promise.all([
+        engine.loadBuffer("assets/sounds/punch.mp3"),
+        engine.loadBuffer("assets/sounds/punch.mp3")
+    ]);
+    assert.ok(asset1);
+    assert.strictEqual(asset1, asset2, "concurrent asset loads share one decoded buffer");
+    assert.strictEqual(fetchCalls, 1, "asset is fetched once");
+
+    const hit1 = engine.playBuffer("peripherals", asset1, { volume: 0.5 });
+    const hit2 = engine.playBuffer("peripherals", asset1, { volume: 0.5 });
+    assert.ok(hit1 && hit2 && hit1 !== hit2, "one-shot sources can overlap");
+    hit1.stop(0);
+    assert.strictEqual(hit1.source.stopped, true);
+
+    const loopPromise = engine.startBufferLoop(
+        "printer-whirr", "peripherals", "assets/sounds/whirr.mp3"
+    );
+    const sameLoopPromise = engine.startBufferLoop(
+        "printer-whirr", "peripherals", "assets/sounds/whirr.mp3"
+    );
+    const [loop1, loop2] = await Promise.all([loopPromise, sameLoopPromise]);
+    assert.ok(loop1);
+    assert.strictEqual(loop1, loop2, "concurrent loop starts share one loop");
+    assert.strictEqual(loop1.source.loop, true);
+    assert.strictEqual(engine.stopLoop("printer-whirr"), true);
+    assert.strictEqual(loop1.source.stopped, true);
 
     assert.strictEqual(engine.stopLoop("fan"), true);
     assert.strictEqual(engine.stopLoop("fan"), false);
