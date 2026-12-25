@@ -1557,12 +1557,12 @@ window.playPanelToggle = function () {
 window.playPanelPress = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playPanelTransient(0.38, 313);
+  playPanelTransient(0.25, 313);
 };
 window.playPanelRelease = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playPanelTransient(0.38, 0);
+  playPanelTransient(0.25, 0);
 };
 
 // Model 33 ASR reader ratchet and punch solenoids are independent one-shots.
