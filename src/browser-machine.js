@@ -93,7 +93,7 @@
             var delta = previous == null ? 0 : position - previous;
             diskAudioPositions[driveId] = position;
             var distance = Math.min(3, Math.floor(Math.log2(Math.abs(delta) / 512 + 1)));
-            var write = operation === core.DiskService.OP_WRITE;
+            var write = operation === 1; // DiskService.OP_WRITE
             audio.play("drives", function (ctx, bus, now) {
                 var master = ctx.createGain();
                 master.gain.setValueAtTime(0.0001, now);
