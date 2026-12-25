@@ -33,6 +33,7 @@ function FakeAudioContext() {
     this.state = "suspended";
     this.destination = node();
     this.created = 0;
+    this.sources = [];
 }
 FakeAudioContext.prototype.createGain = function () { this.created++; return node(); };
 FakeAudioContext.prototype.createDynamicsCompressor = function () { return node(); };
