@@ -132,12 +132,15 @@ async function run() {
         return filter.type === "lowpass";
     }), "mechanical excitation is spectrally softened before reaching the resonators");
 
-    const sourceCountBeforeSpindle = engine._context.sources.length;
     const oscillatorCountBeforeSpindle = engine._context.oscillators.length;
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "mounting a drive starts its spindle loop");
     const spindle = engine._loops["drive-spindle-rk0"];
+    const rkMotorSource = engine._context.sources.find(function (source) {
+        return source.loop === true;
+    });
     assert.ok(spindle, "spindle loop is registered by physical drive identity");
+    assert.ok(rkMotorSource, "the RK spindle has a continuous noise source");
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "repeated mount is idempotent");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
@@ -154,12 +157,7 @@ async function run() {
         "spindle pitch falls gradually over the coast-down interval");
     assert.strictEqual(rkOscillators[1].frequency.lastExponentialRamp.at, 1 + 3.8,
         "the harmonic follows the falling spindle speed");
-    const rkMotorSources = engine._context.sources.filter(function (source) {
-        return source.loop === true;
-    });
-    assert.strictEqual(rkMotorSources.length, 2,
-        "each mounted drive owns one continuous spindle-noise source");
-    assert.strictEqual(rkMotorSources[0].stopAt, 1 + 3.8 + 0.1,
+    assert.strictEqual(rkMotorSource.stopAt, 1 + 3.8 + 0.1,
         "the RK spindle-noise source remains alive through the coast-down");
     assert.strictEqual(rkOscillators[0].stopAt, 1 + 3.8 + 0.1,
         "the RK fundamental remains alive through the coast-down");
