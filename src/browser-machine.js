@@ -63,6 +63,8 @@
     // Last physical track (or logical block for UDA50) accessed per drive.
     // This is presentation-only state and is reset whenever a drive is rebound.
     var diskAudioPositions = Object.create(null);
+    // Logical image currently associated with each physical drive motor.
+    var diskAudioMediaByDrive = Object.create(null);
 
     var host = {
         cpu: CPU,
@@ -93,6 +95,7 @@
             // change. Treat the first real disk command as confirmation that
             // this physical drive is in use, then keep its spindle running.
             if (typeof audio.setDriveMotor === "function" && /^(rk|rp|rl|ra)[0-7]$/.test(driveId)) {
+                diskAudioMediaByDrive[driveId] = driveImageUrl(driveId);
                 audio.setDriveMotor(driveId, true);
             }
             // RK/RP/RL controllers expose the real byte span of one physical
@@ -597,22 +600,34 @@
     // would otherwise keep serving the previous medium. restore(null) is
     // exactly "forget the mounts, keep the device state" in every disk
     // controller (see the L2 persistence section of each device module).
+    function driveImageUrl(drive) {
+        var key = String(drive || "").toLowerCase();
+        var family = key.slice(0, 2);
+        var unit = key.slice(2);
+        return (typeof MountMap !== "undefined" && MountMap &&
+            typeof MountMap.urlFor === "function")
+            ? MountMap.urlFor(family, unit, ".dsk")
+            : key + ".dsk";
+    }
+
     function syncDriveMotor(drive) {
         var key = String(drive || "").toLowerCase();
         if (!/^(rk|rp|rl|ra)[0-7]$/.test(key)) return false;
         var audio = window.yapdpAudio;
         if (!audio || typeof audio.setDriveMotor !== "function") return false;
-        var family = key.slice(0, 2);
-        var unit = key.slice(2);
-        var url = (typeof MountMap !== "undefined" && MountMap &&
-            typeof MountMap.urlFor === "function")
-            ? MountMap.urlFor(family, unit, ".dsk")
-            : key + ".dsk";
+        var url = driveImageUrl(key);
         // DataLoader presence means the image bytes are actually mounted,
         // not merely selected in a Storage dropdown or registered as a provider.
         var mounted = typeof DataLoader !== "undefined" &&
             typeof DataLoader.get === "function" &&
             DataLoader.get(url) !== undefined;
+        var previousUrl = diskAudioMediaByDrive[key];
+        if (previousUrl && previousUrl !== url) {
+            // Swapping media in a still-mounted drive is a real stop/start
+            // transition; mounting the same image again remains idempotent.
+            audio.setDriveMotor(key, false);
+        }
+        diskAudioMediaByDrive[key] = mounted ? url : null;
         return audio.setDriveMotor(key, mounted);
     }
 
