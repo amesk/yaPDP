@@ -1584,6 +1584,10 @@
     function removeMounted(url) {
         if (!url) return;
         DataLoader.unmount(url);
+        if (typeof window !== "undefined" &&
+            typeof window.__yapdpSyncDriveMotors === "function") {
+            window.__yapdpSyncDriveMotors();
+        }
         refreshMountedList();
     }
 
