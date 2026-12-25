@@ -144,7 +144,7 @@ These states are not interchangeable:
 
 - **Machine power off** changes machine-related loops and effects according to the hardware state. It does not automatically mute unrelated operator-interface sounds.
 - **Emulation paused** stops or freezes sounds whose timing represents ongoing machine activity. A paused emulator must not continue printing, spinning or reading tape audibly. UI sounds may remain available if they are genuinely operator actions.
-- **Page hidden** silences the output through the master gain but keeps the AudioContext and its continuous sources running. Returning to a visible page restores the current mute/volume setting without requiring another gesture or restarting sources. This mirrors Night Shift's visibility policy and avoids a silent-but-suspended machine after tab switching.
+- **Page hidden** fades the master output to silence with a 60 ms `setTargetAtTime` time constant (about 180 ms to reach 95% attenuation), while keeping the AudioContext and continuous sources running. Returning to a visible page restores the current mute/volume setting with a 25 ms time constant, without requiring another gesture or restarting sources. This mirrors Night Shift's visibility policy without an abrupt tab-switch cut.
 - **Global mute** is an explicit user preference and remains independent of all the above.
 
 The adapter owns the mapping from yaPDP's existing pause, visibility and power signals to these engine operations. The engine owns the actual node state and transitions.
@@ -190,6 +190,7 @@ Keep the first implementation deliberately small. Suggested responsibility split
 ```text
 src/audio/
   audio-engine.js       AudioContext, graph, buses, lifecycle, public API
+  audio-drive.js        Per-drive spindle motors, coast-down and activity synthesis
   audio-assets.js       Asset loading/decoding and buffer cache
   audio-effects.js      Shared one-shot synthesis primitives
   audio-ambient.js      PSU hum and fan layers
@@ -263,6 +264,8 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 The current implementation on `experiment/audio-engine-import` establishes one shared browser audio graph and routes the existing sound producers through it:
 
 - `src/audio/audio-engine.js`: one lazy AudioContext, named buses with restrained stereo positioning (peripherals left, drives right, ambience centered), master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility-aware master muting and disposal.
+- `src/audio/audio-drive.js`: per-drive spindle motors, coast-down/restart handling and family-specific read/write/seek activity synthesis; installed onto the shared engine without owning another context.
+- `src/audio/audio-bootstrap.js`: the browser composition root creates the single `window.yapdpAudio` instance after the engine and drive capabilities load; importing the engine constructor has no singleton-creation side effect.
 - `src/hum.js`: PSU/fan ambience runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
 - VT100 key click in `src/pdp11-app.js`: uses the shared `terminals` bus while preserving per-terminal CONFIG and capability checks.
 - `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
