@@ -57,6 +57,9 @@ FakeAudioContext.prototype.suspend = function () { this.state = "suspended"; ret
 FakeAudioContext.prototype.close = function () { this.state = "closed"; return Promise.resolve(); };
 
 async function run() {
+    // Exercise browser-side stop handling: the engine must not suppress a
+    // legitimate unmount merely because a window global exists.
+    global.window = {};
     let fetchCalls = 0;
     const engine = new AudioEngine({
         AudioContext: FakeAudioContext,
