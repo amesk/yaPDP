@@ -95,7 +95,15 @@
                 var pan = this._busPans[name];
                 var panner = null;
                 if (pan !== 0 && typeof ctx.createStereoPanner === "function") {
-                    panner = ctx.createStereoPanner();
+                    try {
+                        panner = ctx.createStereoPanner();
+                    } catch (err) {
+                        // Stereo positioning is an enhancement; failure to
+                        // create a panner must never disable the audio graph.
+                        panner = null;
+                    }
+                }
+                if (panner) {
                     panner.pan.value = pan;
                     gain.connect(panner);
                     panner.connect(compressor);
