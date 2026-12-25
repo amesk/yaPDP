@@ -338,6 +338,23 @@ async function run() {
     assert.strictEqual(pendingMotorEngine._loops["drive-spindle-rk2"], undefined,
         "the spindle registry is cleaned after every motor source has ended");
     pendingMotorEngine.dispose();
+
+    // Stereo panning is optional: older or restricted implementations retain
+    // the original centered graph instead of losing all audio.
+    function NoStereoPannerContext() { FakeAudioContext.call(this); }
+    NoStereoPannerContext.prototype = Object.create(FakeAudioContext.prototype);
+    NoStereoPannerContext.prototype.constructor = NoStereoPannerContext;
+    NoStereoPannerContext.prototype.createStereoPanner = undefined;
+    const fallbackEngine = new AudioEngine({ AudioContext: NoStereoPannerContext });
+    assert.ok(fallbackEngine.startLoop("fallback", "drives", function () {
+        return { stop: function () {} };
+    }));
+    assert.strictEqual(fallbackEngine._busPanners.drives, null,
+        "missing StereoPannerNode falls back to centered routing");
+    assert.strictEqual(fallbackEngine._buses.drives.connections[0], fallbackEngine._compressor,
+        "fallback bus remains connected to the dynamics stage");
+    fallbackEngine.dispose();
+
     console.log("All Audio Engine tests passed.");
 }
 
