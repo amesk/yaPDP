@@ -98,6 +98,7 @@ const ORDER = [
     "vt11.test.js",
     "contextmenu.test.js",
     "fullscreen.test.js",
+    "audio-engine.test.js",
     "hum.test.js",
     "model33-keyboard.test.js",
     "navactivity.test.js",
