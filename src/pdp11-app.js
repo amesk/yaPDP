@@ -1551,7 +1551,7 @@ window.playPanelToggle = function () {
 window.playPanelPress = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
   if (cfg && cfg.mute) return;
-  playPanelTransient(1, 313);
+  playPanelTransient(0.38, 313);
 };
 window.playPanelRelease = function () {
   var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
