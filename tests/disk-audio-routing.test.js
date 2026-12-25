@@ -21,6 +21,7 @@ async function run() {
     const controlBlock = {
         url: "rk0.dsk",
         drive: 0,
+        trackBytes: 6144, // RK05: 12 sectors × 512 bytes per physical track
         cache: [],
         callback: () => {},
     };
