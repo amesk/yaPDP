@@ -498,59 +498,126 @@
         return this._startDriveMotor(driveId);
     };
 
-    // Disk read/write transient. The browser machine adapter supplies only
-    // semantic transfer metadata; synthesis and graph ownership stay here.
+    // Disk activity is a combination of two distinct mechanical events:
+    // a head-positioning stroke when the requested track changes, and a short
+    // head/medium interaction for the actual transfer. It is intentionally
+    // not another spindle tone: the continuous motor loop remains underneath.
     AudioEngine.prototype.playDriveActivity = function (options) {
         options = options || {};
         var write = !!options.write;
+        var driveId = String(options.driveId || "rk0").toLowerCase();
+        var family = driveId.slice(0, 2);
+        var profiles = {
+            rk: { actuator: 470, settle: 175, head: 118, read: 1850, write: 1050, seekTime: 0.085 },
+            rp: { actuator: 390, settle: 125, head: 92, read: 1550, write: 820, seekTime: 0.125 },
+            rl: { actuator: 560, settle: 220, head: 145, read: 2150, write: 1280, seekTime: 0.065 },
+            ra: { actuator: 430, settle: 155, head: 108, read: 1750, write: 960, seekTime: 0.10 }
+        };
+        var profile = profiles[family] || profiles.rk;
+        var trackDelta = Number(options.trackDelta) || 0;
         var distance = Math.max(0, Math.min(3, Number(options.distance) || 0));
-        return this.play("drives", function (ctx, bus, now) {
-            var master = ctx.createGain();
-            master.gain.setValueAtTime(0.0001, now);
-            master.gain.linearRampToValueAtTime(write ? 0.18 : 0.14, now + 0.012);
-            master.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-            master.connect(bus);
+        var seeking = trackDelta !== 0;
+        var ctx = this._context;
+        var noise = this.getNoiseBuffer();
+        return this.play("drives", function (context, bus, now) {
+            var output = context.createGain();
+            var endTime = seeking ? 0.24 : 0.105;
+            output.gain.setValueAtTime(0.0001, now);
+            output.gain.linearRampToValueAtTime(write ? 0.105 : 0.082, now + 0.004);
+            output.gain.exponentialRampToValueAtTime(0.0001, now + endTime);
+            output.connect(bus);
 
-            var motor = ctx.createOscillator();
-            var motorGain = ctx.createGain();
-            motor.type = "triangle";
-            motor.frequency.setValueAtTime(92, now);
-            motor.frequency.exponentialRampToValueAtTime(72, now + 0.24);
-            motorGain.gain.setValueAtTime(0.35, now);
-            motorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-            motor.connect(motorGain);
-            motorGain.connect(master);
-            motor.onended = function () {
-                try { motor.disconnect(); motorGain.disconnect(); } catch (err) {}
-            };
-            motor.start(now);
-            motor.stop(now + 0.26);
-
-            var noise = this.getNoiseBuffer();
-            if (!noise) return;
-            var ticks = Math.max(1, distance + 1);
-            for (var i = 0; i < ticks; i++) {
-                var at = now + 0.018 + i * 0.035;
-                let source = ctx.createBufferSource();
-                let filter = ctx.createBiquadFilter();
-                let clickGain = ctx.createGain();
-                source.buffer = noise;
-                filter.type = "bandpass";
-                filter.frequency.setValueAtTime(write ? 1250 : 1750, at);
-                filter.Q.value = 0.9;
-                clickGain.gain.setValueAtTime(0.0001, at);
-                clickGain.gain.linearRampToValueAtTime(0.45 / ticks, at + 0.003);
-                clickGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.035);
-                source.connect(filter);
-                filter.connect(clickGain);
-                clickGain.connect(master);
+            var sources = [];
+            var nodes = [output];
+            var remaining = 0;
+            var cleaned = false;
+            function remember(node) {
+                nodes.push(node);
+                return node;
+            }
+            function attach(source, at, duration) {
+                remaining++;
+                sources.push(source);
                 source.onended = function () {
-                    try { source.disconnect(); filter.disconnect(); clickGain.disconnect(); } catch (err) {}
+                    remaining--;
+                    if (remaining === 0 && !cleaned) {
+                        cleaned = true;
+                        nodes.forEach(function (node) {
+                            try { node.disconnect(); } catch (err) {}
+                        });
+                    }
                 };
                 source.start(at);
-                source.stop(at + 0.04);
+                source.stop(at + duration);
             }
-        }.bind(this));
+
+            // Head/medium contact: a restrained, filtered burst rather than
+            // the old generic low triangle and synthetic "digital" ticks.
+            if (noise) {
+                var contact = remember(context.createBufferSource());
+                var contactFilter = remember(context.createBiquadFilter());
+                var contactGain = remember(context.createGain());
+                contact.buffer = noise;
+                contactFilter.type = "bandpass";
+                contactFilter.frequency.setValueAtTime(write ? profile.write : profile.read, now);
+                contactFilter.Q.value = write ? 1.15 : 0.72;
+                contactGain.gain.setValueAtTime(0.0001, now);
+                contactGain.gain.linearRampToValueAtTime(write ? 0.19 : 0.13, now + 0.002);
+                contactGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+                contact.connect(contactFilter);
+                contactFilter.connect(contactGain);
+                contactGain.connect(output);
+                attach(contact, now, 0.056);
+            }
+
+            // A low mechanical body gives the transfer a physical weight.
+            var body = remember(context.createOscillator());
+            var bodyGain = remember(context.createGain());
+            body.type = "triangle";
+            body.frequency.setValueAtTime(profile.head * (write ? 0.82 : 1), now);
+            body.frequency.exponentialRampToValueAtTime(profile.head * 0.58, now + 0.075);
+            bodyGain.gain.setValueAtTime(0.0001, now);
+            bodyGain.gain.linearRampToValueAtTime(write ? 0.095 : 0.065, now + 0.003);
+            bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.082);
+            body.connect(bodyGain);
+            bodyGain.connect(output);
+            attach(body, now, 0.086);
+
+            // A seek is a separate servo/actuator stroke. Longer moves have a
+            // longer, slightly stronger sweep; the drive family shapes its
+            // resonance. No seek is fabricated when the head stays on-track.
+            if (seeking) {
+                var stroke = profile.seekTime * (1 + distance * 0.28);
+                var servo = remember(context.createOscillator());
+                var servoGain = remember(context.createGain());
+                servo.type = "sawtooth";
+                servo.frequency.setValueAtTime(profile.actuator, now + 0.008);
+                servo.frequency.exponentialRampToValueAtTime(profile.settle, now + stroke);
+                servoGain.gain.setValueAtTime(0.0001, now + 0.008);
+                servoGain.gain.linearRampToValueAtTime(0.055 + distance * 0.012, now + 0.018);
+                servoGain.gain.exponentialRampToValueAtTime(0.0001, now + stroke + 0.025);
+                servo.connect(servoGain);
+                servoGain.connect(output);
+                attach(servo, now + 0.008, stroke + 0.03);
+
+                if (noise) {
+                    var carriage = remember(context.createBufferSource());
+                    var carriageFilter = remember(context.createBiquadFilter());
+                    var carriageGain = remember(context.createGain());
+                    carriage.buffer = noise;
+                    carriageFilter.type = "bandpass";
+                    carriageFilter.frequency.setValueAtTime(profile.actuator * 1.35, now + 0.008);
+                    carriageFilter.Q.value = 0.48;
+                    carriageGain.gain.setValueAtTime(0.0001, now + 0.008);
+                    carriageGain.gain.linearRampToValueAtTime(0.10 + distance * 0.018, now + 0.016);
+                    carriageGain.gain.exponentialRampToValueAtTime(0.0001, now + stroke + 0.018);
+                    carriage.connect(carriageFilter);
+                    carriageFilter.connect(carriageGain);
+                    carriageGain.connect(output);
+                    attach(carriage, now + 0.008, stroke + 0.022);
+                }
+            }
+        });
     };
 
     AudioEngine.prototype.dispose = function () {
