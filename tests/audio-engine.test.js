@@ -11,7 +11,7 @@ function param(value) {
         setTargetAtTime: function (v) { this.value = v; },
         setValueAtTime: function (v) { this.value = v; },
         linearRampToValueAtTime: function (v) { this.value = v; },
-        exponentialRampToValueAtTime: function (v) { this.value = v; }
+        exponentialRampToValueAtTime: function (v, at) { this.value = v; this.lastExponentialRamp = { value: v, at: at }; }
     };
 }
 
@@ -28,7 +28,7 @@ function node() {
         connect: function (target) { this.connections.push(target); },
         disconnect: function () {},
         start: function () { this.started = true; },
-        stop: function () { this.stopped = true; }
+        stop: function (at) { this.stopped = true; this.stopAt = at; }
     };
 }
 
@@ -135,8 +135,26 @@ async function run() {
         "another physical drive can run independently");
     assert.ok(engine._loops["drive-spindle-rp0"]);
     assert.strictEqual(engine.setDriveMotor("rk0", false), true,
-        "unmount stops the corresponding motor");
-    assert.strictEqual(engine._loops["drive-spindle-rk0"], undefined);
+        "unmount begins the corresponding motor coast-down");
+    assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
+        "the spindle remains registered while physically coasting");
+    assert.strictEqual(spindle.source, undefined);
+    const rkOscillators = engine._context.oscillators.slice(-2);
+    assert.strictEqual(rkOscillators[0].frequency.lastExponentialRamp.at, 1 + 3.8,
+        "spindle pitch falls gradually over the coast-down interval");
+    assert.strictEqual(rkOscillators[1].frequency.lastExponentialRamp.at, 1 + 3.8,
+        "the harmonic follows the falling spindle speed");
+    const rkSources = engine._context.sources.slice(-1);
+    assert.strictEqual(rkSources[0].stopAt, 1 + 3.8 + 0.1,
+        "motor sources remain alive through the coast-down");
+    assert.strictEqual(engine.setDriveMotor("rk0", true), true,
+        "remount during coast-down restarts the existing motor");
+    assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
+        "remount cancels coast-down without layering a second spindle");
+    assert.strictEqual(rkOscillators[0].frequency.lastExponentialRamp.at, 1 + 0.45,
+        "remount ramps the spindle back to nominal speed");
+    assert.strictEqual(engine.setDriveMotor("rk0", false), true,
+        "the restarted spindle can coast down again");
     assert.ok(engine._loops["drive-spindle-rp0"],
         "stopping one drive leaves another drive running");
     assert.strictEqual(engine.setDriveMotor("bogus0", true), false,
