@@ -1,6 +1,6 @@
 # Audio Engine — Contract and Design
 
-**Status:** design baseline for the `experiment/audio-engine-import` branch. This document records the architectural contract and the first implementation design; it does not claim that the engine is implemented.
+**Status:** implementation in progress on `experiment/audio-engine-import`. The architectural contract is implemented in successive migration slices; the acceptance criteria remain the release gate.
 
 ## 1. Purpose
 
@@ -246,15 +246,16 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 
 ## 9. Implementation progress
 
-The first implementation slice on `experiment/audio-engine-import` establishes the shared engine and migrates two sources:
+The current implementation on `experiment/audio-engine-import` establishes one shared browser audio graph and routes the existing sound producers through it:
 
 - `src/audio/audio-engine.js`: one lazy AudioContext, named buses, master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility suspension and disposal.
-- `src/hum.js`: PSU/fan ambience now runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
-- VT100 key click in `src/pdp11-app.js`: now uses the shared `terminals` bus.
-- `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr now use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
-- `src/devices/lp11.js`: paper-feed and paper-tear effects now use the same shared asset path; no direct `Audio` construction remains in this module.
-- Global mute button synchronizes the engine's master gain.
-- `tests/audio-engine.test.js`: covers lazy creation, loop identity, bus validation, noise-buffer caching, lifecycle and disposal.
+- `src/hum.js`: PSU/fan ambience runs as a recipe on the `ambient` bus; the module no longer owns an AudioContext or polls `resume()`.
+- VT100 key click in `src/pdp11-app.js`: uses the shared `terminals` bus while preserving per-terminal CONFIG and capability checks.
+- `src/g60printer.js`: Model 33 punch/print/line-feed samples and LP11 whirr use decoded buffers on the shared `peripherals` bus; the 150 ms whirr stop debounce and independent overlapping punch events are preserved.
+- `src/devices/lp11.js`: paper-feed and paper-tear effects use the shared asset path.
+- Front-panel rotary and momentary switch clicks, Model 33 reader ratchet/punch sounds, and the VT52/VT100 bell in `src/pdp11-app.js` are synthesized through the `panel`, `peripherals` and `terminals` buses. No recipe connects directly to the destination.
+- The paper-tear, POWER LOCK and ASR punch-button recordings now use cached `AudioBuffer` playback rather than `HTMLAudioElement`.
+- Global mute synchronizes the engine's master gain.
+- `tests/audio-engine.test.js` covers engine lifecycle, caching, overlap, loops and disposal. `tests/audio-routing.test.js` guards the ownership boundary by rejecting new direct Web Audio/HTML Audio producers outside the engine.
 
-This is intentionally an intermediate state. The remaining switch/panel/tape/bell synthesizers and other peripheral sound producers still need migration. Therefore the single-context acceptance criterion is **not yet met**. The asset cache, concurrent one-shot playback and buffer-loop lifecycle are covered by `tests/audio-engine.test.js`; CI on the PR is the validation gate for this migration slice.
-
+This completes the migration of the legacy sound producers identified in the current codebase. The one-context architecture is now enforced at source level, but it is not considered accepted until the current CI run (unit tests on Node 20/22 and the dependent E2E jobs) passes. Listening checks are still required for timbre, balance and the interaction of fast tape/punch events.
