@@ -104,7 +104,9 @@ The initial graph has a small, explicit set of buses:
 
 Each bus has an independent gain and a well-defined route through the dynamics processor, then the final master gain, before the destination. Initial limiter values may use the Night Shift starting point (threshold -12 dB, ratio 5), but must be tuned by listening and must not be treated as historically meaningful parameters.
 
-Do not create a bus for every sound effect. Per-device sub-buses or spatial positioning can be added when a concrete use case justifies them. Device identity should be carried in event metadata from the beginning.
+The engine also supports a normalized stereo pan per bus through `setBusPan(name, pan)`, where -1 is full left, 0 is center and +1 is full right. Initial positions are deliberately restrained: `peripherals` -0.35 (left), `drives` +0.35 (right), and `ambient`, `terminals` and `panel` centered. The neutral path bypasses `StereoPannerNode` so existing centered sounds retain their original level. Browsers without stereo-panner support fall back to the original centered routing.
+
+Do not create a bus for every sound effect. Bus-level positioning is the first 2D mix; per-device overrides can be added when a concrete use case justifies them. Device identity should be carried in event metadata from the beginning.
 
 ### 3.3 Effects, loops and assets
 
@@ -150,7 +152,7 @@ The adapter owns the mapping from yaPDP's existing pause, visibility and power s
 
 The engine must not depend on Three.js, SVG coordinates, DOM geometry or a particular room model.
 
-For the first 2D implementation, per-device panning may be absent or supplied as a normalized value by the caller. A future 3D presentation can provide position/orientation through a separate spatial adapter. The engine should be able to accept a spatial descriptor without knowing where it came from.
+For the first 2D implementation, each named bus has a normalized pan value supplied through `setBusPan()`. A future 3D presentation can provide per-device position/orientation through a separate spatial adapter. The engine should be able to accept a spatial descriptor without knowing where it came from.
 
 Night Shift's `StereoPannerNode` plus distance attenuation is a useful simple baseline, not a requirement to import its camera calculations. HRTF/3D positioning is explicitly outside this phase.
 
