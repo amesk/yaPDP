@@ -646,6 +646,20 @@
             return audio.setDriveMotor(key, true);
         }
 
+        // DataLoader is a byte cache, not the physical media-presence model.
+        // During boot/normal I/O a drive can temporarily have no resident base
+        // bytes (e.g. reads are satisfied by DiskStore first). Do not interpret
+        // that cache miss as an eject: otherwise syncAllDriveMotors() can start
+        // a coast-down in the middle of boot, and the next uncached read will
+        // fetch the image and appear to spin the drive up again.
+        //
+        // Explicit mount changes go through forgetDriveMounts(), which clears
+        // this remembered identity before reconciling. That is the authoritative
+        // stop/replacement edge; transient absence here is not.
+        if (!explicitlyMounted && previous && previous.url === url && !mediaChanged) {
+            return audio.setDriveMotor(key, true);
+        }
+
         // Shipped images are lazy-loaded, so a committed MountMap binding is
         // verified against the build manifest before its motor is started.
         // This keeps a stale/missing assignment silent. The callback checks the
@@ -695,9 +709,12 @@
     function forgetDriveMounts(drive) {
         var key = String(drive || "").toLowerCase();
         if (!/^(rk|rp|rl|tm|ra)[0-7]?$/.test(key)) return;
-        // A newly assigned medium must not inherit the previous medium's
-        // seek origin, even when it occupies the same physical drive.
+        // A newly assigned/ejected medium must not inherit the previous
+        // medium's seek origin or motor-presence identity, even when it occupies
+        // the same physical drive. Clearing this before sync is what makes an
+        // explicit Unmount authoritative despite the default drive URL fallback.
         delete diskAudioPositions[key];
+        diskAudioMediaByDrive[key] = null;
         var family = key.slice(0, 2);
         Object.keys(machine.devices).forEach(function (id) {
             var dev = machine.devices[id];
