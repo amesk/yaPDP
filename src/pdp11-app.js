@@ -4457,6 +4457,7 @@ function initMuteButton() {
   function sync() {
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var muted = !!(cfg && cfg.mute);
+    if (window.yapdpAudio) window.yapdpAudio.setMuted(muted);
     btn.classList.toggle('muted', muted);
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
