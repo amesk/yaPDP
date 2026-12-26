@@ -147,7 +147,8 @@ async function run() {
     assert.ok(runAt > switchAt && runDrainAt > runAt && runDrainAt < runEndAt,
         "RUN callbacks retain their existing per-instruction dispatch point");
     assert.ok(
-        cpuSource.slice(processorAt, waitGuardAt).includes("if (CPU.runState === STATE_WAIT"),
+        waitGuardAt >= 0 &&
+        cpuSource.slice(waitGuardAt, waitDrainAt).includes("CPU.runState === STATE_WAIT &&"),
         "pre-dispatch callback drain is restricted to WAIT");
     assert.ok(waitDrainAt < switchAt,
         "callback dispatch completes before the state switch re-reads runState");
