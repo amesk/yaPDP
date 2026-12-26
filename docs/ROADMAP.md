@@ -80,6 +80,13 @@ linked docs/issues. Known emulator bugs are tracked separately in
 
 ## Backlog / ideas
 
+- **Unified Audio Engine.** Replace the independent Web Audio and HTML Audio
+  paths with one browser-side engine, named buses, a master dynamics stage and
+  an explicit machine-event adapter. Preserve device-specific sound behaviour;
+  keep audio outside the CPU/device model and usable without Worker or 3D.
+  Contract and staged design: [AUDIO-ENGINE.md](AUDIO-ENGINE.md).
+
+
 - **OverlayArbiter — one authority over the modal overlays.** Every dialog
   decides on its own how to coexist with the quick-boot autoload: `imgerror`
   calls `window.__autoloadAbort()`, `quickboot` holds the input gate and its
