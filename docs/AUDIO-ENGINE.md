@@ -1,6 +1,6 @@
 # Audio Engine — Contract and Design
 
-**Status:** implementation in progress on `experiment/audio-engine-import`. The architectural contract is implemented in successive migration slices; the acceptance criteria remain the release gate.
+**Status:** implemented on `integrate/audio-engine` (migrated from `experiment/audio-engine-import`). The architectural contract is in place and the legacy producers listed in §1 route through the shared engine; the acceptance criteria in §6 and the listening checks for timbre and balance remain the release gate.
 
 ## 1. Purpose
 
@@ -261,7 +261,7 @@ The contract above intentionally fixes ownership, lifecycle and routing now whil
 
 ## 9. Implementation progress
 
-The current implementation on `experiment/audio-engine-import` establishes one shared browser audio graph and routes the existing sound producers through it:
+The implementation on `integrate/audio-engine` establishes one shared browser audio graph and routes the existing sound producers through it:
 
 - `src/audio/audio-engine.js`: one lazy AudioContext, named buses with restrained stereo positioning (peripherals left, drives right, ambience centered), master gain/compressor, cached noise and decoded asset buffers, overlapping sample playback, buffer-backed loops, gesture unlock, visibility-aware master muting and disposal.
 - `src/audio/audio-drive.js`: per-drive spindle motors, coast-down/restart handling and family-specific read/write/seek activity synthesis; installed onto the shared engine without owning another context.
@@ -277,4 +277,4 @@ The current implementation on `experiment/audio-engine-import` establishes one s
 - Disk read/write activity from RK11, RP11, RL11 and UDA50 passes through the shared `DiskService` host seam into a procedural per-transfer sound on the `drives` bus. A continuation token prevents duplicate sounds when a cache miss resumes the same guest command; the core remains Web-Audio-agnostic. RK11/RP11/RL11 control blocks now expose their physical track byte span, and all four controller families expose a stable physical drive ID. The browser adapter therefore derives seek-distance classes from actual track crossings where geometry exists, while keeping seek history independent for two drives even when they use the same image URL. UDA50 has no CHS geometry in the current model and deliberately falls back to 512-byte logical-block steps. The transfer transient is layered from a filtered head/medium contact burst and a low mechanical body; a real track change adds a separate family-profiled actuator sweep and carriage noise. RK, RP, RL and RA have distinct sound-design resonances. The event carries the signed track delta, physical drive ID and byte count; staying on the same track does not fabricate a seek. This remains procedural sound design, not a measured recording or a controller-timed seek simulation.
 - A continuous spindle loop is now maintained per physical RK/RP/RL/RA drive. Mount/Quick Boot assignment starts it when the drive binding is committed (shipped/network media are lazy-loaded); media replacement restarts it, unmount/eject stops it, and saved-state restoration reconciles it after the snapshot's media are mounted. A cold/default boot starts the loop on its first actual disk command. The loop has an audible ~1.6 s spin-up ramp and a family-specific approximation. It is intentionally **not** a guest-visible readiness delay: no controller or DiskService timing has been changed, so the first transfer is not held back pending spin-up.
 
-This completes the migration of the legacy sound producers identified in the current codebase. The one-context architecture is now enforced at source level, but it is not considered accepted until the current CI run (unit tests on Node 20/22 and the dependent E2E jobs) passes. Listening checks are still required for timbre, balance and the interaction of fast tape/punch events.
+This completes the migration of the legacy sound producers identified in the current codebase. The one-context architecture is enforced at source level and covered by the audio-engine and audio-routing tests; the repository CI runs the unit suites on Node 20/22 and the dependent E2E jobs. Listening checks remain important for timbre, balance and the interaction of fast tape/punch events.

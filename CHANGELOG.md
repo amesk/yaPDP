@@ -8,6 +8,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **One shared audio engine for the whole machine.** Every sound yaPDP makes — the
+  power-supply hum, the Model 33 ASR key clicks and punch, the LP11 whirr, the
+  front-panel switch clicks, the VT52/VT100 bell and the per-drive spindle motors
+  — now runs through a single `AudioContext` with named buses (ambience centered,
+  peripherals left, drives right) and a master gain/compressor stage, so the
+  sounds can overlap and mix instead of cutting each other off. The recorded
+  samples (paper tear, POWER LOCK, ASR punch) play from cached buffers instead of
+  separate `HTMLAudioElement` players. (`src/audio/audio-engine.js`,
+  `src/audio/audio-drive.js`, `src/audio/audio-bootstrap.js`, `src/hum.js`,
+  `src/g60printer.js`, `src/pdp11-app.js`, `src/devices/lp11.js`,
+  `tests/audio-engine.test.js`, `tests/audio-routing.test.js`,
+  `docs/AUDIO-ENGINE.md`)
+
+- **A global output volume in CONFIG.** The Look & sound tab now has an **Output
+  volume** slider (0–100%) next to **Machine hum**; it scales every sound at the
+  master gain, applies immediately, is stored with the rest of the configuration
+  and is independent of mute. (`pdp11.html`, `src/config.js`, `src/pdp11-app.js`,
+  `css/pdp11.css`, `docs/manual/config.md`, `docs/manual/ru/config.md`)
+
+- **Disk drives now sound like disks.** A mounted RK/RP/RL/RA drive runs a
+  per-drive spindle loop that spins up in about 1.6 s and coasts down in about
+  3.8 s on unmount; guest reads and writes add a procedural head/medium contact
+  burst, and a real track change adds a family-profile actuator sweep. Remounting
+  during a coast-down restarts the same motor instead of layering a second loop.
+  Spin-up is audible only — it does not delay the first transfer or change any
+  controller timing. (`src/audio/audio-drive.js`, `src/devices/disk-service.js`,
+  `src/devices/rk11.js`, `src/devices/rp11.js`, `src/devices/rl11.js`,
+  `src/devices/uda50.js`, `docs/PHYSICAL-DRIVE-SYNTHESIS.md`)
+
+- **The page going to the background fades the sound out, not the machine.** A
+  hidden tab attenuates the master output (60 ms time constant) while the
+  `AudioContext` and continuous sources keep running, and returns to the current
+  mute/volume setting when the tab is visible again — no gesture and no restart
+  needed. (`src/audio/audio-engine.js`, `docs/AUDIO-ENGINE.md`)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

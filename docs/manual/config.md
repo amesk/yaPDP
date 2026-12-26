@@ -138,5 +138,5 @@ factory values (committed by **Apply**). Output volume and the four live BEHAVIO
 confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset immediately,
 without waiting for **Apply** (the machine powers down, since the factory state is off).
 
-The hum is synthesized with Web Audio on its own audio channel, so it never cuts off the
-teletype/printer or the VT100 key-click sounds.
+The hum is synthesized by the shared audio engine on its `ambient` bus, so it can mix with
+teletype, printer and terminal sounds through the common audio graph.
