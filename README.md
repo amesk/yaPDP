@@ -12,6 +12,10 @@
 
 Most historic computer emulators require dense technical knowledge just to boot up. **yaPDP breaks this barrier.** Our mission is public engagement with the history of technology.
 
+> **yaPDP should not merely show a running PDP-11/70 — it should let the user hear a running PDP-11/70.**
+
+The machine's sound is part of the historical experience, not decorative feedback: its acoustic character should reflect the activity of the computer and its peripherals.
+
 Even if a visitor has never heard of a PDP-11, the project's gamified environment invites them to interact, flick switches, and watch historical software come alive. We bridge the gap between generations, revealing how early operating systems (like Unix V5) and programming languages (like C) established foundations that still impact modern smartphones, cloud servers, and consumer software.
 
 * **100% Free & Open (MIT):** Free tools for universities, history of science courses, and digital museums worldwide.
