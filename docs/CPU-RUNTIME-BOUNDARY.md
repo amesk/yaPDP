@@ -170,3 +170,51 @@ These are strong candidates for runtime-driver unit tests before any Worker tran
 - No DOM or Three.js implementation in the runtime.
 - No global replacement of device timers in this step.
 - No change to guest-visible CPU/device timing without dedicated regression tests.
+
+
+## 10. Panel command and snapshot findings
+
+The operator controls are implemented in `src/pdp11-panel.js`, not solely in the CPU module. The current DOM event handlers directly mutate runtime state:
+
+| Operator action | Current effect | Target semantic operation |
+|---|---|---|
+| LOAD ADRS | Copies `CPU.switchRegister` to `CPU.displayAddress` | `loadAddressFromSwitches()` |
+| EXAM / DEP | Calls `examineDeposit()`, temporarily changes trap handling and may change MMU mode while reading/writing memory | `examine()` / `deposit()` |
+| CONT | Changes guest `CPU.runState` to RUN or STEP depending on ENABLE/HALT | `continue()` with the physical HALT interlock semantics |
+| ENABLE/HALT | Changes panel toggle; when powered and set to HALT, changes guest run state and flushes the teletype console | `setHaltSwitch()` plus the appropriate host-side console action |
+| START | Resets devices, loads PC from the panel address, optionally enters RUN | `start()` |
+| POWER LOCK | Coordinates power state, guest halt, configuration and optional auto-boot | Machine Control operation, not a raw panel setter |
+| Rotary selectors / lamp test | Changes panel settings used by the lamp projection and EXAM/DEP | Panel model setters |
+
+This table is a semantic outline, not yet a final API. In particular, START, POWER, reboot and host pause cross subsystem boundaries and should not be hidden inside a generic `setPanelState()` call.
+
+### Snapshot ownership
+
+`src/state-format.js` already separates the physical panel controls from the CPU object:
+- the panel block explicitly whitelists `powerSwitch`, `rotary0`, `rotary1`, `lampTest`, `halt` and `step`;
+- lamp masks and DOM element arrays are derived/runtime-only and are not saved as panel state;
+- `CPU.switchRegister` remains in the CPU block;
+- `captureCPU()` currently serializes every enumerable primitive and supported typed array on CPU (except RAM, which is stored separately).
+
+That last point is important: CPU display registers are currently included in the CPU snapshot because they are enumerable fields on the CPU object. Moving or renaming them changes the serialized state payload unless the codec explicitly preserves compatibility. The runtime extraction must therefore use an explicit state mapping or a compatibility layer; it must not casually move fields and assume the state format will remain unchanged.
+
+Restore ordering is also deliberate: `restoreCPU()` can skip `runState`; memory and device state are restored before the saved execution state is allowed to resume. A future snapshot barrier must preserve this ordering and apply the panel block separately.
+
+### Headless is not yet a DOM-free CPU host
+
+`tools/headless-machine.js` currently:
+- installs minimal `window` and `document` stubs;
+- loads `src/pdp11-panel.js` before `src/pdp11.js`;
+- loads the original CPU script in a VM sandbox;
+- supplies the same global `iopage`-style services and callback queue used by the browser path.
+
+This is valuable regression infrastructure, but it is not evidence that the CPU can currently run without browser-shaped globals. The first direct-host milestone should remove the need for panel DOM stubs from the CPU/runtime path, while retaining a compatibility path for existing headless tests until they are migrated. Avoid changing the headless harness and the CPU boundary in one untestable jump.
+
+## 11. Refined extraction order
+
+1. **Characterise current behaviour:** add focused tests around scheduler ordering, WAIT wake-up, STEP, guest RESET, host pause and snapshot safe points before changing the loop.
+2. **Panel semantics:** extract a DOM-independent panel model/controller and pure lamp projection. Preserve the existing switch semantics and snapshot fields.
+3. **Runtime driver:** make the CPU slice callable under an injected scheduler/clock and machine adapter. Keep the existing instruction body intact.
+4. **Headless direct host:** run the same runtime without loading the DOM panel module or installing `window`/`document` stubs for CPU execution.
+5. **Browser compatibility host:** adapt the current page to the same runtime contract before adding Worker transport.
+6. **Worker host:** transport the stable application-facing operations and telemetry; do not expose CPU globals as the public API.
