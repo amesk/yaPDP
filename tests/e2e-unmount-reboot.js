@@ -291,9 +291,38 @@ async function main() {
     try {
         const page = await openTestPage(browser);
 
+        // Observe the physical RK1 spindle's desired-state transitions during
+        // a complete guest boot. A false transition after the first true is a
+        // regression: the disk is still assigned and the guest is still using
+        // it, so a cache miss must not sound like an eject.
+        await page.evaluate(() => {
+            const audio = window.yapdpAudio;
+            if (!audio || typeof audio.setDriveMotor !== "function") {
+                throw new Error("shared audio engine is unavailable");
+            }
+            window.__rk1MotorEvents = [];
+            const setDriveMotor = audio.setDriveMotor;
+            audio.setDriveMotor = function (drive, enabled) {
+                if (String(drive).toLowerCase() === "rk1") {
+                    window.__rk1MotorEvents.push({
+                        enabled: !!enabled,
+                        stack: enabled ? null : (new Error("RK1 motor stop").stack || "")
+                    });
+                }
+                return setDriveMotor.apply(this, arguments);
+            };
+        });
+
         // ---- 1. boot RT-11 from the gallery --------------------------------
         await h.launchDevice(page, "rk1tty");
         const booted = await h.waitStable(page, 3000, 150000);
+        const motor = await page.evaluate(() => window.__rk1MotorEvents.slice());
+        const firstMotorStart = motor.findIndex((event) => event.enabled);
+        const unexpectedStops = firstMotorStart === -1 ? [] :
+            motor.slice(firstMotorStart + 1).filter((event) => !event.enabled);
+        h.check("RK1 spindle never coasts down during uninterrupted RT-11 boot",
+            firstMotorStart !== -1 && unexpectedStops.length === 0,
+            JSON.stringify({ motor, unexpectedStops }));
         let st = await machineState(page);
         h.check("RT-11 boots from the gallery as rk1.dsk", booted &&
             (await h.outputContains(page, ".")) &&
