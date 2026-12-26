@@ -33,6 +33,8 @@ function createHarness() {
     let onProcessor = null;
 
     const sandbox = {
+        // The extracted production functions share this script-level state.
+        pdp11ProcessorTimer: null,
         setTimeout(callback, delay) {
             const handle = { id: nextId++, callback, delay };
             timers.set(handle.id, handle);
