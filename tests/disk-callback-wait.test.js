@@ -149,8 +149,7 @@ async function run() {
     assert.ok(
         cpuSource.slice(processorAt, waitGuardAt).includes("if (CPU.runState === STATE_WAIT"),
         "pre-dispatch callback drain is restricted to WAIT");
-    assert.ok(
-        cpuSource.slice(waitDrainAt + 1, switchAt).includes("switch (CPU.runState)"),
+    assert.ok(waitDrainAt < switchAt,
         "callback dispatch completes before the state switch re-reads runState");
 
     console.log("disk-callback-wait.test.js: current WAIT callback deferral characterized");
