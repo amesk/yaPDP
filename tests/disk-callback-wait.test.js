@@ -126,26 +126,32 @@ async function run() {
             "the uncancelled disk continuation still performs DMA after controller reset");
     }
 
-    // Pin the current scheduler policy: pending async callbacks are drained
-    // only inside STATE_RUN, unlike device deadlines which are drained before
-    // the state switch. This is a characterization test, not an endorsement
-    // of the current WAIT behaviour.
+    // Pin the scheduler policy: in WAIT, callbacks are drained after due
+    // device deadlines and before the state switch. A completion may change
+    // WAIT to RUN so this pass can execute instructions. HALT/RESET do not
+    // enter this pre-dispatch path; RUN retains its per-instruction drain.
     const cpuSource = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
     const processorAt = cpuSource.indexOf("function pdp11Processor()");
     assert.notStrictEqual(processorAt, -1, "pdp11Processor() exists");
     const switchAt = cpuSource.indexOf("switch (CPU.runState)", processorAt);
+    const waitGuardAt = cpuSource.indexOf("if (CPU.runState === STATE_WAIT &&", processorAt);
+    const waitDrainAt = cpuSource.indexOf("iopage.processPendingCallbacks()", waitGuardAt);
     const runAt = cpuSource.indexOf("case STATE_RUN:", switchAt);
+    const runDrainAt = cpuSource.indexOf("iopage.processPendingCallbacks()", runAt);
     const runEndAt = cpuSource.indexOf("while (CPU.runState === STATE_RUN);", runAt);
-    assert.ok(switchAt > processorAt && runAt > switchAt && runEndAt > runAt,
-        "CPU state dispatch and RUN loop found");
-    const callbackAt = cpuSource.indexOf("iopage.processPendingCallbacks()", processorAt);
-    assert.ok(callbackAt > runAt && callbackAt < runEndAt,
-        "pending callbacks are currently dispatched inside the RUN loop");
-    assert.strictEqual(
-        cpuSource.indexOf("iopage.processPendingCallbacks()", processorAt + 1) < switchAt,
-        false,
-        "there is no pending-callback drain before the CPU state switch"
-    );
+    const timersAt = cpuSource.indexOf("iopage.processPendingTimers()", processorAt);
+    assert.ok(timersAt > processorAt && timersAt < waitGuardAt,
+        "due device deadlines are processed before WAIT completions");
+    assert.ok(waitGuardAt > timersAt && waitDrainAt > waitGuardAt && waitDrainAt < switchAt,
+        "WAIT callbacks are dispatched before state selection");
+    assert.ok(runAt > switchAt && runDrainAt > runAt && runDrainAt < runEndAt,
+        "RUN callbacks retain their existing per-instruction dispatch point");
+    assert.ok(
+        cpuSource.slice(processorAt, waitGuardAt).includes("if (CPU.runState === STATE_WAIT"),
+        "pre-dispatch callback drain is restricted to WAIT");
+    assert.ok(
+        cpuSource.slice(waitDrainAt + 1, switchAt).includes("switch (CPU.runState)"),
+        "callback dispatch completes before the state switch re-reads runState");
 
     console.log("disk-callback-wait.test.js: current WAIT callback deferral characterized");
 }

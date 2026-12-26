@@ -1679,6 +1679,17 @@ function pdp11Processor() {
         iopage.processPendingTimers();
     }
 
+    // Async disk I/O completions must also make progress while the guest is
+    // waiting. Dispatch them here, in the CPU scheduler context and after
+    // device deadlines, but do not run queued guest callbacks in HALT/RESET.
+    // A controller completion may change WAIT to RUN; the same pass then
+    // enters the normal instruction loop below.
+    if (CPU.runState === STATE_WAIT &&
+        typeof iopage !== 'undefined' &&
+        typeof iopage.processPendingCallbacks === 'function') {
+        iopage.processPendingCallbacks();
+    }
+
     switch (CPU.runState) {
         case STATE_STEP:
             CPU.runState = STATE_HALT; // fall through to execute one instruction then halt
