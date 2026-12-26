@@ -48,6 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mute/volume setting when the tab is visible again — no gesture and no restart
   needed. (`src/audio/audio-engine.js`, `docs/AUDIO-ENGINE.md`)
 
+### Fixed
+
+- **Asynchronous disk I/O completions now wake a waiting guest.** Pending
+  `DiskService` callbacks are dispatched by the CPU scheduler while the
+  processor is in `WAIT`, allowing controller completion and interrupt
+  handling to resume the guest without executing machine mutations from an
+  asynchronous provider callback. (`src/pdp11.js`,
+  `tests/disk-callback-wait.test.js`)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
