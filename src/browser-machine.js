@@ -1087,6 +1087,8 @@
     // ------------------------------------------------------------------
     window.iopage = {
         access: function (pa, d, b) { return machine.bus.access(pa, d, b); },
+        // CPU scheduler and device deadlines share this host monotonic clock.
+        now: function () { return monotonicNow(); },
         poll: function () { return machine.bus.poll(); },
         reset: function () {
             var result = machine.bus.reset();
