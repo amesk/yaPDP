@@ -64,6 +64,7 @@
  *                    machine is powered on. Synthesized on a dedicated Web
  *                    Audio context so it never clashes with the teletype/
  *                    printer or VT52 key-click sounds. Applied immediately.
+ *   - volume:        global output level, stored as an integer percentage (0-100). Applied immediately.
  *   - mute:          global all-sounds mute. A round magic-wand-style button
  *                    on the Panel page toggles it like a checkbox; every
  *                    sound source (hum, VT52 key click, bell, teletype/LP11,
@@ -146,6 +147,7 @@ var Config = (function () {
         vt52Zoom: [false, false, false],
         crtEffects: true,        // boolean (VT52 pure-CSS CRT flicker/roll simulation)
         hum: true,               // boolean (ambient power-supply hum + fan noise)
+        volume: 100,             // integer percentage (global output level, 0-100)
         mute: false,             // boolean (global all-sounds mute)
         photoBackdrop: true,     // boolean (PDP-11 photo behind the pages)
         confirmReboot: true,     // boolean (ask before rebooting the machine)
@@ -280,6 +282,14 @@ var Config = (function () {
         return allowed.indexOf(value) !== -1;
     }
 
+    // User-facing volume is an integer percentage. Missing values preserve
+    // the historical full-level output; malformed values fall back to 100.
+    function normalizeVolume(value) {
+        if (value === undefined || value === null || value === "") return DEFAULTS.volume;
+        var n = Number(value);
+        return isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : DEFAULTS.volume;
+    }
+
     // Normalize a raw print width value; falls back to the given default.
     // `allowed` restricts the accepted values (defaults to the LP11 list);
     // the teletype passes PRINT_WIDTHS_TTY so 100/132 fall back.
@@ -355,6 +365,8 @@ var Config = (function () {
             hum: typeof o.hum === "undefined"
                 ? DEFAULTS.hum
                 : Boolean(o.hum),
+            // Absent key means 100%, preserving the former full-volume output.
+            volume: normalizeVolume(o.volume),
             // Absent key falls back to false (keeps the sounds on for old
             // configs saved before the "mute" option existed).
             mute: typeof o.mute === "undefined"

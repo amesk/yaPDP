@@ -55,6 +55,7 @@ type is hidden instead of greyed out.
 ### Look & sound
 
 - **CRT effects** — pure-CSS CRT simulation: brightness flicker, phosphor shimmer and a vertical-hold roll band.
+- **Output volume** — overall sound level, shown as a percentage (0–100%); applies immediately and is independent of Mute.
 - **Machine hum** — ambient power-supply hum and fan noise while the machine is on.
 - **Photo backdrop** — show the PDP-11 machine-room photo behind the pages.
 
@@ -112,6 +113,7 @@ type is hidden instead of greyed out.
 | Printer width              | Equipment → Printer | 72 / 80 / 100 / 132 columns         | Immediately                 |
 | VT11 graphics display      | Equipment → Vector display | Off / On                      | On Apply (machine restarts) |
 | CRT effects                | Look & sound | Off / On                                | Immediately                 |
+| Output volume              | Look & sound | 0–100%                                  | Immediately                 |
 | Machine hum                | Look & sound | Off / On                                | Immediately                 |
 | Photo backdrop             | Look & sound | Off / On                                | Immediately                 |
 | Reboot confirmation        | Behaviour    | Off / On                                | Immediately                 |
@@ -130,12 +132,11 @@ The emulator warns before leaving Config with uncommitted changes.{.shot-caption
 **Apply**, which restarts the machine so the emulated hardware matches the configuration. Print
 widths, teletype speed, the 15IE character set, the Upper Case Only and Force PDP Output Uppercase
 flags, the per-terminal VT100 key click, phosphor and DECscope reverse video, CRT effects, VT52 text
-mode, machine hum and the photo backdrop apply immediately.
+mode, output volume, machine hum and the photo backdrop apply immediately.
 **Restore defaults** fills the form with
-factory values (committed by **Apply**); the four live BEHAVIOUR options — **Reboot
-confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset
-to their factory values immediately, without waiting for Apply (the machine powers down, since the
-factory state is off).
+factory values (committed by **Apply**). Output volume and the four live BEHAVIOUR options — **Reboot
+confirmation**, **Help Me! sticker**, **Machine power** and **Boot device** — are reset immediately,
+without waiting for **Apply** (the machine powers down, since the factory state is off).
 
 The hum is synthesized with Web Audio on its own audio channel, so it never cuts off the
 teletype/printer or the VT100 key-click sounds.

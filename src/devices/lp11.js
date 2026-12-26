@@ -180,24 +180,16 @@
         }
 
         _playFeedSound() {
-            if (this._audioMuted() || typeof Audio === "undefined") return;
-            try {
-                const a = new Audio("assets/sounds/teletype33-print.mp3");
-                a.preload = "auto";
-                a.currentTime = 0;
-                a.play().catch(function () {});
-                setTimeout(function () { try { a.pause(); } catch (e) {} }, 400);
-            } catch (e) { /* ignore */ }
+            if (this._audioMuted()) return;
+            const audio = (typeof window !== "undefined") && window.yapdpAudio;
+            if (audio) audio.playAsset("peripherals", "assets/sounds/teletype33-print.mp3",
+                { offset: 0, duration: 0.4 });
         }
 
         _playTearSound() {
-            if (this._audioMuted() || typeof Audio === "undefined") return;
-            try {
-                const a = new Audio("assets/sounds/paper-rip-sound-effect.mp3");
-                a.preload = "auto";
-                a.currentTime = 0;
-                a.play().catch(function () {});
-            } catch (e) { /* ignore */ }
+            if (this._audioMuted()) return;
+            const audio = (typeof window !== "undefined") && window.yapdpAudio;
+            if (audio) audio.playAsset("peripherals", "assets/sounds/paper-rip-sound-effect.mp3");
         }
 
         paperFeed() {
