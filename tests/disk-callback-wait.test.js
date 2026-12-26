@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { Machine } = require("../src/core/machine.js");
+const { Rk11 } = require("../src/devices/rk11.js");
+const { OP_READ } = require("../src/devices/disk-service.js");
+
+const ROOT = path.join(__dirname, "..");
+
+async function run() {
+    const pending = [];
+    const cpu = { runState: 2, interruptRequested: 0 };
+    const writes = [];
+    const host = {
+        cpu,
+        busWriteWord(address, value) {
+            writes.push([address, value]);
+            return 0;
+        },
+        scheduleCallback(fn, ...args) {
+            pending.push({ fn, args });
+        },
+    };
+
+    const machine = new Machine({}, host);
+    const rk = new Rk11(machine, "rk0", {});
+    machine.addDevice(rk);
+
+    let releaseRead;
+    let readStarted;
+    const started = new Promise((resolve) => { readStarted = resolve; });
+    machine.mountDrive("rk0.dsk", {
+        readBlock() {
+            readStarted();
+            return new Promise((resolve) => { releaseRead = resolve; });
+        },
+    });
+
+    const controlBlock = rk._controlBlockFor(0);
+    // Enable the RK11 command-completion interrupt and clear READY while
+    // the simulated transfer is in progress.
+    rk.rkcs = 0x0040;
+
+    // Start a real DiskService cache miss while the guest is in WAIT.
+    const transfer = machine.disk.io(controlBlock, OP_READ, 0, 0, 2, null);
+    await started;
+    assert.strictEqual(cpu.runState, 2, "guest remains in WAIT during provider I/O");
+    assert.strictEqual(pending.length, 0, "no completion exists before the provider resolves");
+
+    releaseRead(new Uint8Array([0x34, 0x12]));
+    await transfer;
+    // The async cache-miss continuation is now queued for CPU-context
+    // execution. It must not mutate guest memory or the RK11 controller yet.
+    assert.strictEqual(pending.length, 1, "cache-miss continuation is queued");
+    assert.strictEqual(writes.length, 0, "guest memory is untouched before callback dispatch");
+    assert.strictEqual(rk.rkcs & 0x0080, 0, "RK11 READY remains clear before dispatch");
+    assert.strictEqual(cpu.runState, 2, "queued completion alone does not wake WAIT");
+
+    // This is the same FIFO drain contract exposed by iopage adapters.
+    while (pending.length) {
+        const item = pending.shift();
+        item.fn(...item.args);
+    }
+
+    assert.deepStrictEqual(writes, [[0, 0x1234]],
+        "disk continuation copies the loaded word into guest memory");
+    assert.ok(rk.rkcs & 0x0080, "RK11 completion callback sets READY");
+    assert.strictEqual(cpu.interruptRequested, 1,
+        "RK11 completion callback requests the CPU interrupt");
+    assert.strictEqual(cpu.runState, 0,
+        "RK11 interrupt request wakes the guest from WAIT");
+
+    // Pin the current scheduler policy: pending async callbacks are drained
+    // only inside STATE_RUN, unlike device deadlines which are drained before
+    // the state switch. This is a characterization test, not an endorsement
+    // of the current WAIT behaviour.
+    const cpuSource = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
+    const processorAt = cpuSource.indexOf("function pdp11Processor()");
+    assert.notStrictEqual(processorAt, -1, "pdp11Processor() exists");
+    const switchAt = cpuSource.indexOf("switch (CPU.runState)", processorAt);
+    const runAt = cpuSource.indexOf("case STATE_RUN:", switchAt);
+    const runEndAt = cpuSource.indexOf("while (CPU.runState === STATE_RUN);", runAt);
+    assert.ok(switchAt > processorAt && runAt > switchAt && runEndAt > runAt,
+        "CPU state dispatch and RUN loop found");
+    const callbackAt = cpuSource.indexOf("iopage.processPendingCallbacks()", processorAt);
+    assert.ok(callbackAt > runAt && callbackAt < runEndAt,
+        "pending callbacks are currently dispatched inside the RUN loop");
+    assert.strictEqual(
+        cpuSource.indexOf("iopage.processPendingCallbacks()", processorAt + 1) < switchAt,
+        false,
+        "there is no pending-callback drain before the CPU state switch"
+    );
+
+    console.log("disk-callback-wait.test.js: current WAIT callback deferral characterized");
+}
+
+run().catch((error) => {
+    console.error("disk-callback-wait.test.js:", error);
+    process.exitCode = 1;
+});
