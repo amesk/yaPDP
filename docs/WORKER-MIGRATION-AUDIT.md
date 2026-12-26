@@ -171,3 +171,71 @@ The likely target is to keep scenario sequencing host-side and inject explicit c
 5. Only then move the machine composition behind a Worker host, keeping the direct Node host and test harness on the same console contract.
 
 This refinement is based on the current browser-machine.js and step-engine.js call paths. It does not yet assert that every DL11 implementation or console consumer is Worker-ready; remaining device-specific callbacks still need tracing before implementation.
+
+
+
+## 10. DL11 semantics and characterization coverage
+
+The focused source/test pass confirms that `src/devices/dl11.js` is already a useful machine-side boundary. Its remaining host dependencies are explicit configuration callbacks, the shared machine I/O clock/timer/deadline seam, and the legacy global `EmulationControl` pause registration. No terminal DOM or Web Audio dependency appears in the device implementation itself.
+
+### 10.1 Receive path — exact current semantics
+
+- `receive(bytes)` appends each input value as a 7-bit byte to the per-device `typeAhead` FIFO. It does not impose a queue-length cap.
+- `_pump()` delivers the head byte immediately when the receiver is free and the CPU is not holding the corresponding interrupt frame. It then marks the receiver busy and schedules the next pump one character time later.
+- If the guest has not read RBUF, the next byte remains queued. Reading RBUF clears DONE and retries `_pump()`; this is also the recovery path for the timer/read race covered by `dl11-feed-stall.test.js`.
+- While the guest is in the matching console interrupt frame, the byte remains held regardless of elapsed character periods. The device checks the CPU's per-vector interrupt-frame API when available, falling back to interrupt depth.
+- The queue is per DL11 instance. Browser input routing selects the device by logical unit (console/tty1/tty2); the device itself does not know which terminal renderer is attached.
+
+### 10.2 Drain notification is not a guest-consumption acknowledgement
+
+The current `onDrained` name is easy to misread. In `_pump()`, it fires immediately after the final queued byte has been copied into RBUF and removed from `typeAhead`. It does **not** wait for the guest to read RBUF, nor does it mean the receiver has become idle. It is also restricted to unit 0.
+
+That distinction matters for paper-tape AUTO mode and any future host producer with back-pressure. The compatibility contract should preserve the existing meaning initially, but use a less ambiguous name or document the precise queue boundary when a new API is introduced. Do not silently reinterpret it as “guest consumed all input”.
+
+### 10.3 Transmit path — output and wire completion are different moments
+
+- A write to XBUF emits a printable byte (BEL through the byte before DEL) immediately through `_emit()`; the character's line-time completion is represented separately by XCSR DONE and the transmit interrupt.
+- If the shift register is busy, a single holding register stores the most recent subsequent write. Earlier waiting writes are overwritten. That held byte is emitted when it moves onto the line, then a fresh character-time interval begins.
+- The final XCSR DONE transition and transmit interrupt happen only after the last character time completes.
+- `_emit()` calls the configured `onOutput` callback and then the installed output hook, each synchronously and with exceptions swallowed. The output hook is therefore an observation hook, not a queued delivery or acknowledgement mechanism.
+- Browser `consoleOutput()` currently renders the byte before invoking the prompt hook and navigation activity. Unit 0 chooses VT52/15IE/VT100 versus Model 33 from configuration; units 1/2 always use VT output. Prompt observation currently exists only on unit 0.
+
+A Worker protocol must preserve byte order and must not make rendering or prompt processing delay the emulated transmitter. It may batch transport messages only if the byte order and per-unit identity remain exact.
+
+### 10.4 BREAK and flush semantics
+
+- Operator BREAK is a distinct `breakSignal()` operation: it sets the emulated BREAK status bit, requests the receive interrupt when receive IE is enabled, invokes `onFlush`, and clears the BREAK bit after approximately 150 ms.
+- Typed ETX (0x03) is not the same operation. `receive()` queues it as an ordinary input byte, and only on unit 0 invokes `onFlush` as a presentation-backlog flush.
+- Browser `onFlush` currently calls `flushG60Console()`, even though the selected console may be a video terminal. This is a host presentation side effect, not a DL11 hardware requirement.
+- The BREAK-clear timer currently uses the machine I/O timer seam when available, but its handle is not retained/cancelled by reset. This should be reviewed as a lifecycle edge case before timer ownership is moved; do not change it as part of a transport-only extraction without a regression test.
+
+### 10.5 Existing test coverage and remaining gaps
+
+Existing focused tests provide substantial device-level coverage:
+
+- `tests/dl11-recv.test.js`: ETX as received data, receive DONE/IE/interrupt vector, RBUF clearing, FIFO ordering across long interrupt handlers, and no fixed queue cap.
+- `tests/dl11-feed-stall.test.js`: receiver recovery after a timer/read race and reset cleanup of an in-flight feed.
+- `tests/dl11-tx-timing.test.js`: deadline-driven receive/transmit pacing, transmitter holding-register behaviour, and core deadline integration.
+- `tests/dl11-baud.test.js`: supported rates, per-instance timing, live retuning, independent units, pause/resume and snapshot/restore rate behaviour.
+
+The inspected tests do not currently establish all host-facing contracts:
+
+1. No focused assertion was found for the exact `onDrained` moment (queue emptied into RBUF versus guest read).
+2. No focused assertion was found for `breakSignal()`, BREAK-bit lifetime, or its interaction with reset and pause.
+3. No focused contract test was found for `installOutputHook()` chaining/clearing, exception isolation, or exact ordering relative to `onOutput`.
+4. Device tests exercise multiple instances and baud rates, but do not characterize the browser adapter's end-to-end routing of console/tty1/tty2 bytes to their selected terminal presenters.
+5. The transmit tests should explicitly pin the distinction between immediate output emission and later XCSR DONE/interrupt completion if that distinction is to be relied on by a Worker transport.
+
+These are characterization gaps, not evidence that the implementation is currently broken. Add focused tests before changing these semantics or introducing a new host adapter.
+
+### 10.6 Consequence for the extraction plan
+
+The first Console Adapter should be a narrow host-side composition object, not a new device abstraction:
+
+1. Keep `ConsoleDL11` in the machine runtime, including its FIFO, interrupt, baud and deadline behaviour.
+2. Give host input a method addressed by logical unit; preserve FIFO insertion order.
+3. Subscribe to output per logical unit and preserve byte order. Keep terminal rendering, prompt detection and activity indication as independent consumers.
+4. Preserve the existing unit-0 drain notification meaning during compatibility migration; name/document it as host-input-queue-drained rather than guest-consumed.
+5. Route BREAK separately from ETX input, and keep presentation flush outside the runtime.
+6. Replace the device's direct `EmulationControl` global registration with an injected pause lifecycle only when the Machine Control contract is ready; this is a real runtime/host seam, unlike terminal rendering.
+7. Keep StepEngine scenario timing and prompt waits on the host side, consuming the same ordered output stream without depending on Worker message cadence.
