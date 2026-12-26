@@ -34,10 +34,10 @@ const checkpoint = extractBetween(
 
 function runSlice({ startTime, checkpointTimes, maxInstructions = 10000 }) {
     let now = startTime;
-    let clockCalls = 0;
     const context = {
+        clockCalls: 0,
         pdp11MonotonicNow() {
-            const index = clockCalls++;
+            const index = context.clockCalls++;
             if (index > 0) {
                 now = checkpointTimes[Math.min(index - 1, checkpointTimes.length - 1)];
             }
