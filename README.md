@@ -153,7 +153,7 @@ Building **yaPDP** involved implementing low-level computer architecture and rea
 * **Automation & Video Pipeline:** Automated screenshot generation via `tools/screenshots-manual.js` and headless promo video assembly via `tools/record-video.js` / `tools/assemble-video.js`. The assembled clips are published to the project's YouTube playlist in one command (`npm run youtube:publish`) — setup and quota rules in [`docs/YOUTUBE.md`](docs/YOUTUBE.md).
 * **State Serialization & Video Pipeline (`src/state-format.js`, `src/step-engine.js`):** Platform-free container format for machine states (zstd-compressed RAM, CPU, and disk overlays). The shared StepEngine drives both interactive post-restore scenarios and the headless Puppeteer video recording pipeline.
 
-Full directory structure and module descriptions are detailed in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the Unibus machine layer has its own deep dive in [`docs/machine-layer.md`](docs/machine-layer.md), the preliminary Worker migration source audit is in [`docs/WORKER-MIGRATION-AUDIT.md`](docs/WORKER-MIGRATION-AUDIT.md), and the XXDP diagnostics are in [`docs/xxdp-diagnostics.md`](docs/xxdp-diagnostics.md).
+Full directory structure and module descriptions are detailed in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the Unibus machine layer has its own deep dive in [`docs/machine-layer.md`](docs/machine-layer.md), the preliminary Worker migration source audit is in [`docs/WORKER-MIGRATION-AUDIT.md`](docs/WORKER-MIGRATION-AUDIT.md), the CPU execution/runtime boundary trace is in [`docs/CPU-RUNTIME-BOUNDARY.md`](docs/CPU-RUNTIME-BOUNDARY.md), and the XXDP diagnostics are in [`docs/xxdp-diagnostics.md`](docs/xxdp-diagnostics.md).
 
 ---
 
