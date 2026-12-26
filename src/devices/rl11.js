@@ -192,6 +192,8 @@
                     callback: (cb, code, position, address, count, options) =>
                         this.rlCallback(cb, code, position, address, count, options),
                     url: MountMap.urlFor("rl", drive, ".dsk"),
+                    driveId: "rl" + drive,
+                    trackBytes: RL_SECTOR_SIZE * geometry[drive].sectors,
                     compressed: true, // Bundled disk images ship as .zst
                     drive,
                 };

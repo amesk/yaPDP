@@ -202,11 +202,21 @@
          * between the cache and the guest memory; on a cache miss it loads
          * the block and resumes via host.scheduleCallback (CPU context).
          */
-        async io(controlBlock, operation, position, address, count, options) {
+        async io(controlBlock, operation, position, address, count, options, activityToken) {
             if (typeof process !== "undefined" && process.env && process.env.DEBUG_DISK) console.log("DISK.io op=" + operation + " pos=" + position + " addr=" + address + " count=" + count + " url=" + controlBlock.url);
             const drive = this._driveFor(controlBlock);
             const cache = drive.cache;
             const host = this.host;
+            // Carry a private token through async cache-miss continuation so
+            // one guest command produces one sound, not one per cache fill.
+            if (!activityToken) {
+                activityToken = {};
+                if ((operation === OP_READ || operation === OP_WRITE) &&
+                    typeof host.onDiskActivity === "function") {
+                    try { host.onDiskActivity(controlBlock, operation, position, count); }
+                    catch (err) { /* optional audio must never affect disk I/O */ }
+                }
+            }
             let block = ~~(position / IO_BLOCKSIZE);
 
             // --- Cache hit path ---
@@ -287,7 +297,7 @@
                 try {
                     await this._loadBlock(controlBlock, block);
                     if (host.scheduleCallback) {
-                        host.scheduleCallback(this.io.bind(this), controlBlock, operation, position, address, count, options);
+                        host.scheduleCallback(this.io.bind(this), controlBlock, operation, position, address, count, options, activityToken);
                     }
                 } catch (err) {
                     if (host.scheduleCallback) {
