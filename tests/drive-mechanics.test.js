@@ -15,9 +15,12 @@ function run() {
     assert.strictEqual(transition.motorRunning, true,
         "the first access starts a confirmed drive");
     assert.strictEqual(transition.motorChanged, true);
+    assert.strictEqual(transition.mediaPresent, true,
+        "confirmed media remains known during guest I/O");
     transition = drives.access("rk0", "rk0.dsk");
+    assert.strictEqual(transition.mediaPresent, true);
     assert.strictEqual(transition.motorChanged, false,
-        "subsequent accesses do not restart the motor");
+        "subsequent accesses do not restart or re-confirm the motor");
     transition = drives.mount("rk0", "rk0.dsk");
     assert.strictEqual(transition.motorRunning, true,
         "reconciling the same mounted medium is idempotent");
