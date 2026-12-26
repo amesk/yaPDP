@@ -789,6 +789,13 @@ var SnapshotStore = (() => {
                     window.__yapdpMountProvider(url);
                 }
             });
+            // The snapshot's media bytes are now mounted and its MountMap has
+            // already been applied. Reconcile persistent spindle loops before
+            // the restored CPU is allowed to resume.
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpSyncDriveMotors === "function") {
+                window.__yapdpSyncDriveMotors();
+            }
         });
     }
 
