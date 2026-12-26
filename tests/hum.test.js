@@ -53,6 +53,10 @@ function run() {
     assert.ok(Hum.GAIN_IDLE > 0, "GAIN_IDLE should be positive");
     assert.ok(Hum.GAIN_IDLE < Hum.GAIN_RUN,
       "idle hum should be quieter than the running hum");
+    assert.strictEqual(Hum.GAIN_RUN, 0.06,
+      "running ambient level should be reduced by approximately 6 dB");
+    assert.strictEqual(Hum.GAIN_IDLE, 0.04,
+      "idle ambient level should be reduced by approximately 6 dB");
   }
 
   // ---- disabled feature is always silent -----------------------------
