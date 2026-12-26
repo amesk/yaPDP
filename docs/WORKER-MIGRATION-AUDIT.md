@@ -294,6 +294,21 @@ This confirms a real scheduler liveness defect for that scenario, not merely a t
 
 Preserve the current RUN ordering: pending callbacks, due device deadlines, interrupt arbitration (including the one-instruction SPL delay), pending post-instruction traps, then instruction fetch/execute. Moving an async completion to an arbitrary Worker message handler would change this ordering unless the runtime stages it for the same safe point.
 
+### 11.4.1 Scope of the WAIT completion issue and a narrow candidate
+
+The controller audit shows that this is not unique to RK11. The completion callbacks for RK11, RL11, RP11, TM11 and UDA50 all set the CPU interrupt-request flag and explicitly change `STATE_WAIT` to `STATE_RUN` when a completion is dispatched. These callbacks are therefore already designed to wake a waiting guest; the liveness failure is that the machine's FIFO callback queue is not drained while the CPU remains in WAIT.
+
+A narrow candidate for the first correction is to drain pending machine callbacks from the CPU scheduler when the guest is in WAIT, before selecting the guest state for that pass. The callbacks would still run synchronously in the CPU scheduler's controlled context, never in the provider Promise continuation or Worker message handler. If a controller callback changes WAIT to RUN, the same scheduler pass can then enter the existing RUN path. The current RUN-loop callback position and ordering would remain unchanged.
+
+This is preferable to waking the CPU directly from the async provider completion: the provider completion should only enqueue work and request/ensure a scheduler wake-up; it must not perform DMA, mutate controller registers, or raise guest interrupts outside the runtime's controlled execution context.
+
+This candidate is not yet a decision to implement. Before changing it, tests must pin:
+- callbacks remain FIFO and execute exactly once;
+- a WAITing guest is woken by each relevant controller completion path;
+- no callback executes while host pause is active;
+- the existing RUN ordering (callbacks before per-instruction deadlines and interrupt/trap arbitration) is unchanged;
+- callbacks do not unexpectedly execute in HALT or RESET, unless a separate hardware-semantic decision explicitly requires that.
+
 ### 11.5 Host pause is coordinated but not yet a runtime contract
 
 `EmulationControl` is a browser-global coordinator. It persists the pause flag in `sessionStorage`, updates document classes/events, and notifies registered handlers. It correctly distinguishes host pause from guest `CPU.runState`.
