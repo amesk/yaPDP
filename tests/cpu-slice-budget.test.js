@@ -2,9 +2,8 @@
 /**
  * CPU execution-slice budget characterization.
  *
- * Execute the production slice-budget fragments with a deterministic clock.
- * This records the current 12 ms / 2,000-instruction cooperative-yield policy
- * before the clock and scheduler are moved behind runtime host capabilities.
+ * Execute the production slice-budget fragments with a deterministic monotonic
+ * clock. This pins the 12 ms / 2,000-instruction cooperative-yield policy.
  */
 "use strict";
 
@@ -25,7 +24,7 @@ function extractBetween(startMarker, endMarker) {
 }
 
 const initialization = extractBetween(
-    "            loopTime = Date.now() + 12;",
+    "            loopTime = pdp11MonotonicNow() + 12;",
     "            dst = 0;"
 );
 const checkpoint = extractBetween(
@@ -36,59 +35,26 @@ const checkpoint = extractBetween(
 function runSlice({ startTime, checkpointTimes, maxInstructions = 10000 }) {
     let now = startTime;
     let clockCalls = 0;
-    let loopTime;
-    let loopCount;
-    let instructions = 0;
-    const checks = [];
-
-    const sandbox = {
-        Date: { now() {
-            clockCalls++;
-            if (clockCalls > 1) {
-                const index = Math.min(clockCalls - 2, checkpointTimes.length - 1);
-                now = checkpointTimes[index];
+    const context = {
+        pdp11MonotonicNow() {
+            const index = clockCalls++;
+            if (index > 0) {
+                now = checkpointTimes[Math.min(index - 1, checkpointTimes.length - 1)];
             }
             return now;
-        } },
+        },
     };
-
-    vm.runInNewContext(
-        "(function () {\n" + initialization +
-        "\nthis.loopTime = loopTime; this.loopCount = loopCount;\n})()",
-        sandbox
-    );
-    loopTime = sandbox.loopTime;
-    loopCount = sandbox.loopCount;
-
-    const checkpointHarness = {
-        Date: sandbox.Date,
-        get loopTime() { return loopTime; },
-        set loopTime(value) { loopTime = value; },
-        get loopCount() { return loopCount; },
-        set loopCount(value) { loopCount = value; },
-        breakReached: false,
-    };
-
-    // Run the extracted production checkpoint inside a loop so its break
-    // statement has the same control-flow meaning as in pdp11Processor().
-    const body = "(function () {\n" + checkpoint +
-        "\nreturn true;\n})()";
+    vm.createContext(context);
     const wrapped = "(function () {\n" +
+        "let loopTime, loopCount, dst;\n" +
+        initialization + "\n" +
         "let executed = 0;\n" +
         "while (executed < " + maxInstructions + ") {\n" +
         "  executed++;\n" +
-        "  " + checkpoint +
-        "\n}\nreturn executed;\n})()";
-    // The production fragment refers to loopCount, loopTime and Date.
-    const context = {
-        Date: sandbox.Date,
-        loopTime,
-        loopCount,
-    };
-    vm.createContext(context);
-    const executed = vm.runInContext(wrapped, context);
-    checks.push(clockCalls - 1);
-    return { executed, checks: checks[0], deadline: startTime + 12 };
+        checkpoint + "\n" +
+        "}\nreturn { executed, clockCalls };\n" +
+        "})()";
+    return vm.runInContext(wrapped, context);
 }
 
 function usesTwelveMillisecondBudgetAndTwoThousandInstructionCheckpoints() {
@@ -99,8 +65,8 @@ function usesTwelveMillisecondBudgetAndTwoThousandInstructionCheckpoints() {
     });
     assert.strictEqual(beforeDeadline.executed, 4000,
         "a slice continues when its first two checkpoints are before the deadline");
-    assert.strictEqual(beforeDeadline.checks, 2,
-        "the clock is checked only at 2,000-instruction checkpoints");
+    assert.strictEqual(beforeDeadline.clockCalls, 3,
+        "the clock is read once at start and once per 2,000-instruction checkpoint");
 
     const atDeadline = runSlice({
         startTime: 100,
@@ -109,7 +75,7 @@ function usesTwelveMillisecondBudgetAndTwoThousandInstructionCheckpoints() {
     });
     assert.strictEqual(atDeadline.executed, 2000,
         "the slice stops at the first checkpoint at or beyond 12 ms");
-    assert.strictEqual(atDeadline.checks, 1,
+    assert.strictEqual(atDeadline.clockCalls, 2,
         "an expired budget is observed at the first checkpoint");
 
     const alreadyExpired = runSlice({
@@ -123,4 +89,4 @@ function usesTwelveMillisecondBudgetAndTwoThousandInstructionCheckpoints() {
 }
 
 usesTwelveMillisecondBudgetAndTwoThousandInstructionCheckpoints();
-console.log("\\nAll CPU slice-budget tests passed.");
+console.log("\nAll CPU slice-budget tests passed.");
