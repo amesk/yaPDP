@@ -73,6 +73,59 @@ async function run() {
     assert.strictEqual(cpu.runState, 0,
         "RK11 interrupt request wakes the guest from WAIT");
 
+    // Characterize the companion lifecycle edge: resetting a controller
+    // while its provider read is in flight does not invalidate the queued
+    // DiskService continuation. The eventual callback can still DMA into
+    // guest memory after the controller has been reset.
+    {
+        const resetPending = [];
+        const resetCpu = { runState: 2, interruptRequested: 0 };
+        const resetWrites = [];
+        const resetHost = {
+            cpu: resetCpu,
+            busWriteWord(address, value) {
+                resetWrites.push([address, value]);
+                return 0;
+            },
+            scheduleCallback(fn, ...args) {
+                resetPending.push({ fn, args });
+            },
+        };
+        const resetMachine = new Machine({}, resetHost);
+        const resetRk = new Rk11(resetMachine, "rk0", {});
+        resetMachine.addDevice(resetRk);
+
+        let releaseResetRead;
+        let resetReadStarted;
+        const resetStarted = new Promise((resolve) => { resetReadStarted = resolve; });
+        resetMachine.mountDrive("rk0.dsk", {
+            readBlock() {
+                resetReadStarted();
+                return new Promise((resolve) => { releaseResetRead = resolve; });
+            },
+        });
+
+        const resetControlBlock = resetRk._controlBlockFor(0);
+        resetRk.rkcs = 0x0040;
+        const resetTransfer = resetMachine.disk.io(
+            resetControlBlock, OP_READ, 0, 0, 2, null);
+        await resetStarted;
+
+        resetRk.reset();
+        assert.strictEqual(resetWrites.length, 0,
+            "no DMA has occurred when the controller is reset during provider I/O");
+
+        releaseResetRead(new Uint8Array([0x78, 0x56]));
+        await resetTransfer;
+        while (resetPending.length) {
+            const item = resetPending.shift();
+            item.fn(...item.args);
+        }
+
+        assert.deepStrictEqual(resetWrites, [[0, 0x5678]],
+            "the uncancelled disk continuation still performs DMA after controller reset");
+    }
+
     // Pin the current scheduler policy: pending async callbacks are drained
     // only inside STATE_RUN, unlike device deadlines which are drained before
     // the state switch. This is a characterization test, not an endorsement
