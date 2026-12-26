@@ -8,8 +8,10 @@
 
 var Hum = (function () {
     var STATE_RUN = 0;
-    var GAIN_RUN = 0.12;
-    var GAIN_IDLE = 0.08;
+    // Keep the machine-room bed present but unobtrusive: approximately -6 dB
+    // from the original levels, leaving mechanical events clearly audible.
+    var GAIN_RUN = 0.06;
+    var GAIN_IDLE = 0.04;
     var timer = null;
     var started = false;
 
