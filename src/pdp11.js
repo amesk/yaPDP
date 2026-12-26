@@ -1639,6 +1639,20 @@ function branch(instruction) {
 // • JavaScript requires periodic yielding to allow timers, screen updates, etc.
 
 
+// Return the machine's monotonic clock. Hosts expose the same clock used by
+// device deadlines; the fallback keeps standalone/legacy CPU harnesses working.
+function pdp11MonotonicNow() {
+    if (typeof iopage !== "undefined" && iopage &&
+        typeof iopage.now === "function") {
+        return iopage.now();
+    }
+    if (typeof performance !== "undefined" && performance &&
+        typeof performance.now === "function") {
+        return performance.now();
+    }
+    return Date.now();
+}
+
 // Tracks the guest-visible RESET interval using a monotonic clock. Host pause
 // freezes the remaining duration; completion is observed by the CPU scheduler.
 function createResetDelayController(nowFn) {
@@ -1751,7 +1765,7 @@ function pdp11Processor() {
         case STATE_STEP:
             CPU.runState = STATE_HALT; // fall through to execute one instruction then halt
         case STATE_RUN:
-            loopTime = Date.now() + 12;
+            loopTime = pdp11MonotonicNow() + 12;
             loopCount = 2000;
             dst = 0;
             do {
@@ -2781,7 +2795,7 @@ function pdp11Processor() {
                     }
                 }
                 if (--loopCount <= 0) {
-                    if (Date.now() >= loopTime) {
+                    if (pdp11MonotonicNow() >= loopTime) {
                         break;
                     }
                     loopCount = 2000;
