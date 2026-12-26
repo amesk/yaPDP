@@ -288,9 +288,9 @@ The CPU loop does not currently treat these queues identically:
 
 This distinction is important. The producer trace identifies `DiskService.io()` as the key source: after an asynchronous block load it queues a continuation of the transfer, and on completion it queues the controller callback. RK11/RL11/RP11/TM11/UDA50 use these callbacks to update controller state and, when enabled, request their completion interrupt. The callback is not the interrupt itself; the controller only raises it when the queued callback is dispatched.
 
-The CPU currently dispatches this queue only inside the RUN instruction loop. Device deadline draining happens before state dispatch and therefore continues while WAIT/HALT/RESET, but pending disk callbacks do not. A deterministic characterization test now covers the delayed RK11 cache-miss case: the guest enters WAIT before the provider promise resolves; the disk continuation and controller callback remain queued, controller READY stays clear, and no interrupt wakes the CPU. Dispatching the queued callbacks in FIFO order completes the transfer, updates guest memory and controller state, requests the interrupt, and wakes the CPU. The test is `tests/disk-callback-wait.test.js`.
+Pending disk callbacks were previously dispatched only inside the RUN instruction loop. The WAIT-specific dispatch path is now implemented: after due device deadlines and before guest-state selection, the scheduler drains queued callbacks when the guest is in WAIT. The delayed RK11 cache-miss regression test (`tests/disk-callback-wait.test.js`) verifies that the queued disk continuation and controller callback complete in scheduler context, update guest memory and controller state, request the interrupt and wake the guest. The existing RUN-loop callback position is unchanged.
 
-This confirms a real scheduler liveness defect for that scenario, not merely a theoretical extraction concern. It is still a characterization test, not a fix. Any change to callback dispatch must preserve the existing RUN ordering and must not run guest-memory mutations from an arbitrary host/Worker message callback.
+This is a narrow compatibility correction. The browser adapter still relies on the normal 4 ms WAIT poll to notice newly queued asynchronous completions; explicit scheduler wake-up remains a separate host-capability improvement. Callback dispatch must continue to happen in the runtime's controlled execution context, never directly from the provider Promise completion or an arbitrary Worker message handler.
 
 Preserve the current RUN ordering: pending callbacks, due device deadlines, interrupt arbitration (including the one-instruction SPL delay), pending post-instruction traps, then instruction fetch/execute. Moving an async completion to an arbitrary Worker message handler would change this ordering unless the runtime stages it for the same safe point.
 
@@ -319,9 +319,9 @@ This candidate is not yet a decision to implement. Before changing it, tests mus
 
 Current participants include the CPU scheduler, DL11 line pacing, KW11 and several presentation timers. The CPU pause handler cancels the pending processor timeout; resume schedules an immediate pass. DL11 freezes remaining character time. The UI also gates some input and animation.
 
-The guest RESET 60 ms timeout is not registered with `EmulationControl` and is not retained for cancellation. Therefore it can expire while the host is paused. The timeout callback also mutates `CPU.runState` directly from a host timer callback, outside the CPU scheduler's normal safe point. This is both a pause-accounting gap and an execution-context boundary that should be resolved before scheduler extraction.
+The guest RESET interval is now tracked by a small monotonic-clock controller in the CPU module. Host pause captures the remaining duration; resume re-arms that remainder. The controller does not own a timer and does not mutate CPU state. Instead, `pdp11Processor()` observes an expired interval after its host-pause guard and applies RESET → RUN at the normal scheduler safe point. The RESET instruction no longer schedules a callback that can mutate guest state outside the CPU execution context.
 
-The likely operator-facing policy is to preserve the remaining RESET interval across host pause, but this is not yet implemented or fully characterized. Simply moving the timeout into the existing deadline queue is insufficient: because the queue's clock continues advancing during host pause, the deadline would be overdue on resume and RESET would complete immediately. The eventual runtime needs either a pause-aware emulated-time clock or explicit pause/resume handling that freezes and restores the remaining RESET duration. Whichever mechanism is chosen, the state transition should be dispatched by the runtime at a controlled safe point rather than by an untracked host callback.
+`tests/cpu-reset-pause.test.js` exercises the controller with a deterministic fake clock, including repeated pause/resume cycles and starting while paused. Source-level integration assertions pin the RESET instruction, scheduler safe point and `EmulationControl` wiring. This is focused coverage of the extracted timing seam; a full scheduler-driver test remains part of the later runtime extraction.
 
 Other timers (for example startup readiness retries and some peripheral timers) also need classification as machine-time, host-time or presentation-time before they are moved. Do not indiscriminately pause every host timer: some timers are merely UI scheduling, while others represent emulated device timing.
 
@@ -329,15 +329,9 @@ Other timers (for example startup readiness retries and some peripheral timers) 
 
 `tests/emulation-control.test.js` verifies the coordinator's idempotent pause/resume transitions, persistence within a tab, late participant registration, and selected UI/input pause guard rails. It does not execute the CPU scheduler or the guest RESET instruction.
 
-The CPU participant registered near the end of `src/pdp11.js` cancels the pending processor wake-up on pause and schedules an immediate processor pass on resume. It does not retain or cancel the independent 60 ms RESET timeout. The RESET timeout callback checks only whether `CPU.runState` is still `STATE_RESET` before changing it to RUN. Therefore the following sequence is possible in the current implementation:
+The CPU participant still cancels the pending processor wake-up on pause and schedules an immediate pass on resume. It now also pauses/resumes the RESET-delay controller. The controller retains the remaining interval without owning a host timer; the CPU scheduler checks it after the host-pause guard and performs the guest state transition itself.
 
-1. Guest executes RESET and enters `STATE_RESET`.
-2. Operator pauses emulation before the 60 ms timeout expires.
-3. The CPU scheduler stops, but the RESET timeout continues on the host clock.
-4. The timeout changes the guest run state to RUN while host pause is still active.
-5. The CPU remains stopped only because `pdp11Processor()` and `schedulePdp11Processor()` both guard against host pause; resume then starts execution with RESET already completed.
-
-This is a verified source-level consequence, but it is not yet covered by a deterministic CPU-level test. The existing EmulationControl unit test must not be cited as evidence that RESET timing is pause-safe. Before implementing a fix, add a focused test around the real CPU execution path or extract a small independently tested RESET-delay controller as part of the scheduler seam. The test should assert both the remaining RESET duration and that the guest state transition is applied only at a controlled runtime safe point.
+`tests/emulation-control.test.js` continues to cover the browser coordinator. The separate `tests/cpu-reset-pause.test.js` covers deterministic elapsed-time accounting and pins the integration points in `src/pdp11.js`. It deliberately does not claim to be a full execution of the CPU instruction loop; that broader scheduler harness belongs with the scheduler extraction.
 
 ### 11.6 Scheduler extraction constraints
 
