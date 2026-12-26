@@ -103,8 +103,13 @@
             // may not be confirmed yet; keep the access pending until its bytes
             // or manifest establish that the same image is physically present.
             if (driveMechanics) {
-                applyDriveMechanicsTransition(driveMechanics.access(driveId, url));
-                syncDriveMotor(driveId);
+                var access = driveMechanics.access(driveId, url);
+                applyDriveMechanicsTransition(access);
+                // Confirm a lazy medium only until its physical presence is
+                // known. Once confirmed, access() owns the motor transition;
+                // re-running media reconciliation on every I/O can race with
+                // cache refreshes and transient byte availability.
+                if (access && !access.mediaPresent) syncDriveMotor(driveId);
             }
             var audio = window.yapdpAudio;
             if (!audio || typeof audio.play !== "function") return;
@@ -197,8 +202,7 @@
             if (typeof NavActivity !== 'undefined') {
                 NavActivity.pulseTerminal(unit);
             }
-        }
-    }
+        }    }
 
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var userTerminals = cfg && cfg.userTerminals ? cfg.userTerminals : 0;
@@ -397,8 +401,7 @@
             : function (u) {
                 return fetch(u).then(function (r) {
                     return r.arrayBuffer().then(function (b) {
-                        return { bytes: new Uint8Array(b), response: r };
-                    });
+                        return { bytes: new Uint8Array(b), response: r };                    });
                 });
             };
         var isPaperTape = /\.ptap$/i.test(url);
@@ -597,8 +600,7 @@
             writeBlock: async function (n, bytes) {
                 controlBlock.cache[n] = packWords(bytes);
                 if (typeof DiskStore !== 'undefined' && DiskStore.markDirty) {
-                    DiskStore.markDirty(controlBlock, n);
-                }
+                    DiskStore.markDirty(controlBlock, n);                }
             },
             // Numeric size exposed as a getter: DiskService.tapeLength()
             // reads provider.length as a number for the paper-tape EOT check.
@@ -797,8 +799,7 @@
         for (var p = 0; p < 5; p++) {
             ensureProvider("rp" + p + ".dsk");
         }
-        for (var l = 0; l < 4; l++) {
-            ensureProvider("rl" + l + ".dsk");
+        for (var l = 0; l < 4; l++) {            ensureProvider("rl" + l + ".dsk");
         }
         for (var a = 0; a < 4; a++) {
             ensureProvider("ra" + a + ".dsk");
@@ -997,8 +998,7 @@
         // Choosing None is the operator pulling the tape OUT; it is not a
         // rewind. The two were the same call before, which is why REWIND TAPE
         // left the reader empty ("No tape") instead of back at the first frame.
-        if (name === "") { ptr.eject(); return; }
-        var url = ptrUrlFor(name);
+        if (name === "") { ptr.eject(); return; }        var url = ptrUrlFor(name);
         // Idempotent on purpose. This runs after every reset() (REBOOT, power
         // cycle) AND at cold start, and the two need different things:
         //
