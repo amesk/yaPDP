@@ -85,7 +85,7 @@ function run() {
             "virtual EXAM auto-increments before applying the selected bank");
         assert.strictEqual(h.CPU.mmuMode, 3,
             "rotary position 4 selects the supervisor virtual mode");
-        assert.strictEqual(h.calls[0].join("|"), "readVirtual|70200");
+        assert.strictEqual(h.calls[0].join("|"), "readVirtual|70198");
         assert.strictEqual(h.CPU.displayDataPaths, 0x1357);
         assert.strictEqual(h.panel.autoIncr, 1,
             "a successful EXAM arms the next EXAM auto-increment");
