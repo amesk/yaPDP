@@ -306,6 +306,20 @@ The likely operator-facing policy is to preserve the remaining RESET interval ac
 
 Other timers (for example startup readiness retries and some peripheral timers) also need classification as machine-time, host-time or presentation-time before they are moved. Do not indiscriminately pause every host timer: some timers are merely UI scheduling, while others represent emulated device timing.
 
+### 11.5.1 What the current pause test does — and does not — establish
+
+`tests/emulation-control.test.js` verifies the coordinator's idempotent pause/resume transitions, persistence within a tab, late participant registration, and selected UI/input pause guard rails. It does not execute the CPU scheduler or the guest RESET instruction.
+
+The CPU participant registered near the end of `src/pdp11.js` cancels the pending processor wake-up on pause and schedules an immediate processor pass on resume. It does not retain or cancel the independent 60 ms RESET timeout. The RESET timeout callback checks only whether `CPU.runState` is still `STATE_RESET` before changing it to RUN. Therefore the following sequence is possible in the current implementation:
+
+1. Guest executes RESET and enters `STATE_RESET`.
+2. Operator pauses emulation before the 60 ms timeout expires.
+3. The CPU scheduler stops, but the RESET timeout continues on the host clock.
+4. The timeout changes the guest run state to RUN while host pause is still active.
+5. The CPU remains stopped only because `pdp11Processor()` and `schedulePdp11Processor()` both guard against host pause; resume then starts execution with RESET already completed.
+
+This is a verified source-level consequence, but it is not yet covered by a deterministic CPU-level test. The existing EmulationControl unit test must not be cited as evidence that RESET timing is pause-safe. Before implementing a fix, add a focused test around the real CPU execution path or extract a small independently tested RESET-delay controller as part of the scheduler seam. The test should assert both the remaining RESET duration and that the guest state transition is applied only at a controlled runtime safe point.
+
 ### 11.6 Scheduler extraction constraints
 
 The first runtime scheduler should own only the execution lifecycle and injected capabilities:
