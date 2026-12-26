@@ -329,6 +329,22 @@ async function main() {
             st.mounted.indexOf("rk1.dsk") !== -1,
             JSON.stringify(st));
 
+        // A byte-cache refresh can replace the Uint8Array for the same URL.
+        // That is not an eject or a new medium: the spindle must remain on.
+        const refreshStart = await page.evaluate(() => window.__rk1MotorEvents.length);
+        await page.evaluate(() => {
+            const bytes = DataLoader.get("rk1.dsk");
+            if (!bytes) throw new Error("RK1 bytes are not resident");
+            DataLoader.mount("rk1.dsk", new Uint8Array(bytes),
+                DataLoader.sourceOf("rk1.dsk"));
+            window.__yapdpSyncDriveMotors();
+        });
+        const refreshEvents = await page.evaluate((start) =>
+            window.__rk1MotorEvents.slice(start), refreshStart);
+        h.check("refreshing bytes for the same assigned medium keeps the spindle running",
+            refreshEvents.length > 0 && refreshEvents.every((event) => event.enabled),
+            JSON.stringify(refreshEvents));
+
         // ---- 2. Unmount the medium ----------------------------------------
         await gotoStorage(page);
         h.check("Eject of the boot medium is offered",
