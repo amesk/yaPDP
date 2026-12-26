@@ -165,10 +165,9 @@
         return machineIO ? machineIO.now() : Date.now();
     };
 
-    // Shared device-deadline queue (refactor step 1) — drained from the CPU
-    // loop through iopage.processPendingTimers(). Nothing schedules into it
-    // yet; devices keep their host timers until the next step, so the queue
-    // stays empty and the per-instruction call costs one length check.
+    // Shared device-deadline queue — drained from the CPU loop through
+    // iopage.processPendingTimers(). ConsoleDL11 uses it for receive-feed and
+    // transmit-completion pacing; other device timer paths are migrated separately.
     var deadlineQueue = (core && typeof core.createDeadlineQueue === "function")
         ? core.createDeadlineQueue(monotonicNow)
         : null;
