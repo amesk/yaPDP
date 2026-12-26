@@ -197,7 +197,6 @@ return page.evaluate((u) => {
     return "ok";
 }, url);
 }
-
 async function unmount(page, url) {
     return page.evaluate((u) => {
         const sel = document.getElementById("mounted-select");
@@ -397,8 +396,7 @@ async function main() {
         await input.uploadFile(tmpFile);
         // Import puts the image in the LIBRARY, not in a drive: the bytes enter
         // DataLoader only when a Drive Assignment row mounts it.
-        h.check("a dropped image appears in the library without being mounted",
-            await h.waitFor(async () => {
+        h.check("a dropped image appears in the library without being mounted",            await h.waitFor(async () => {
                 const s = await machineState(page);
                 return s.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
                     s.mounted.indexOf(LOCAL_IMAGE) === -1;
@@ -475,8 +473,14 @@ async function main() {
             await waitForOutput(page, mark, "RT-11SJ", 60000),
             "output: " + JSON.stringify((await outputSince(page, mark)).slice(-160)));
         const coldMotor = await page.evaluate(() => window.__rk1ColdMotorEvents.slice());
+        const coldFirstStart = coldMotor.indexOf(true);
+        const coldUnexpectedStops = coldFirstStart < 0 ? [] :
+            coldMotor.slice(coldFirstStart + 1).filter((enabled) => !enabled);
         h.check("cold interactive disk access starts the spindle",
-            coldMotor.indexOf(true) !== -1, JSON.stringify(coldMotor));
+            coldFirstStart !== -1, JSON.stringify(coldMotor));
+        h.check("confirmed spindle stays on through interactive boot I/O",
+            coldFirstStart !== -1 && coldUnexpectedStops.length === 0,
+            JSON.stringify({ coldMotor, coldUnexpectedStops }));
 
         // ---- 7. Delete image — the explicit, confirmed erase ---------------
         // Unmount released the drive in step 5, so after the reload the image is
@@ -597,8 +601,7 @@ async function main() {
         await page.waitForFunction(() => typeof window.switchPage === "function",
             { timeout: 30000 });
         await h.installHooks(page);
-        await gotoStorage(page);
-        tape = await tapeState(page);
+        await gotoStorage(page);        tape = await tapeState(page);
         h.check("a deleted tape does not come back after a reload",
             tape.options.indexOf("mytap.ptap") === -1, JSON.stringify(tape));
     } finally {
