@@ -1630,6 +1630,9 @@ var QuickBoot = (function () {
 
         // The scenario's own medium goes into its drive BEFORE the reboot, or
         // the ROM would load whatever the Storage page assigned there.
+        if (typeof window.__yapdpResetDriveMechanics === "function") {
+            window.__yapdpResetDriveMechanics();
+        }
         mountScenarioMedium(scenario);
 
         // Select the paper tape (if any) and rewind it so the boot loader

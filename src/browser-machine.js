@@ -66,6 +66,15 @@
     // Logical image currently associated with each physical drive motor.
     var diskAudioMediaByDrive = Object.create(null);
     var diskAudioManifestRequests = Object.create(null);
+    var driveMechanics = null;
+
+    function applyDriveMechanicsTransition(transition, force) {
+        if (!transition || (!transition.motorChanged && !force)) return;
+        var audio = window.yapdpAudio;
+        if (audio && typeof audio.setDriveMotor === "function") {
+            audio.setDriveMotor(transition.driveId, transition.motorRunning);
+        }
+    }
 
     var host = {
         cpu: CPU,
@@ -87,11 +96,18 @@
         mapUnibus: function (ba) { return mapUnibus(ba); },
         // The core reports domain activity; only this browser adapter knows Web Audio.
         onDiskActivity: function (controlBlock, operation, position, count) {
-            var audio = window.yapdpAudio;
-            if (!audio || typeof audio.play !== "function") return;
             var url = String(controlBlock && controlBlock.url || "");
             if (!/\.dsk$/i.test(url)) return; // exclude .tap and .ptap transports
             var driveId = String(controlBlock.driveId || url).toLowerCase();
+            // The first real guest transfer requests the spindle. A lazy medium
+            // may not be confirmed yet; keep the access pending until its bytes
+            // or manifest establish that the same image is physically present.
+            if (driveMechanics) {
+                applyDriveMechanicsTransition(driveMechanics.access(driveId, url));
+                syncDriveMotor(driveId);
+            }
+            var audio = window.yapdpAudio;
+            if (!audio || typeof audio.play !== "function") return;
             // RK/RP/RL controllers expose the real byte span of one physical
             // track. UDA50 exposes logical blocks only, so it deliberately
             // falls back to 512-byte LBN steps instead of inventing geometry.
@@ -127,6 +143,9 @@
     };
 
     var core = window.yapdpCore;
+    if (core && typeof core.DriveMechanics === "function") {
+        driveMechanics = new core.DriveMechanics();
+    }
 
     // Give the core Machine a real I/O adapter so devices and the deadline
     // queue share one seam. Its timer methods still fall through to the host
@@ -622,9 +641,7 @@
 
     function syncDriveMotor(drive) {
         var key = String(drive || "").toLowerCase();
-        if (!/^(rk|rp|rl|ra)[0-7]$/.test(key)) return false;
-        var audio = window.yapdpAudio;
-        if (!audio || typeof audio.setDriveMotor !== "function") return false;
+        if (!/^(rk|rp|rl|ra)[0-7]$/.test(key) || !driveMechanics) return false;
         var url = driveImageUrl(key);
         var bytes = (typeof DataLoader !== "undefined" &&
             typeof DataLoader.get === "function") ? DataLoader.get(url) : undefined;
@@ -632,53 +649,44 @@
         var explicitlyMounted = typeof MountMap !== "undefined" && MountMap &&
             typeof MountMap.has === "function" && MountMap.has(key);
         var previous = diskAudioMediaByDrive[key];
+        var state = driveMechanics.getState(key);
         var mediaChanged = previous && (previous.url !== url ||
             (previous.bytes && bytes && previous.bytes !== bytes));
+
         if (mediaChanged) {
-            // Swapping media in a still-mounted drive is a real stop/start
-            // transition; mounting the same payload again remains idempotent.
-            audio.setDriveMotor(key, false);
+            // onDiskActivity may have recorded a pending access to this new URL
+            // before its lazy fetch completed. Preserve that latch; otherwise
+            // retire the old medium before accepting the replacement.
+            var pendingCurrentAccess = state.mediaId === url &&
+                state.accessed && !state.mediaPresent;
+            if (!pendingCurrentAccess) {
+                applyDriveMechanicsTransition(driveMechanics.unmount(key));
+            }
         }
 
         if (hasBytes) {
             delete diskAudioManifestRequests[key];
             diskAudioMediaByDrive[key] = { url: url, bytes: bytes };
-            return audio.setDriveMotor(key, true);
+            var mountedState = driveMechanics.mount(key, url);
+            applyDriveMechanicsTransition(mountedState, true);
+            return mountedState.motorRunning;
         }
 
         // DataLoader is a byte cache, not the physical media-presence model.
-        // During boot/normal I/O a drive can temporarily have no resident base
-        // bytes (e.g. reads are satisfied by DiskStore first). Do not interpret
-        // that cache miss as an eject: otherwise syncAllDriveMotors() can start
-        // a coast-down in the middle of boot, and the next uncached read will
-        // fetch the image and appear to spin the drive up again.
-        //
-        // Explicit mount changes go through forgetDriveMounts(), which clears
-        // this remembered identity before reconciling. That is the authoritative
-        // stop/replacement edge; transient absence here is not.
+        // Keep a confirmed medium across temporary cache misses (DiskStore may
+        // satisfy the current read without resident base bytes).
         if (previous && previous.url === url && !mediaChanged) {
-            // Once this drive has a confirmed medium identity, keep its motor
-            // running across temporary DataLoader cache misses even when the
-            // MountMap has an explicit assignment. The manifest is only a
-            // startup availability check; re-running it here can report a
-            // false negative during boot and stop a physically mounted drive.
-            // Real assignment/eject transitions invalidate this identity via
-            // forgetDriveMounts(), so they still take the stop/reconcile path.
-            return audio.setDriveMotor(key, true);
+            state = driveMechanics.getState(key);
+            applyDriveMechanicsTransition(state, true);
+            return state.motorRunning;
         }
 
-        // Shipped images are lazy-loaded, so a committed MountMap binding is
-        // verified against the build manifest before its motor is started.
-        // This keeps a stale/missing assignment silent. The callback checks the
-        // current binding again so a late manifest response cannot resurrect
-        // a drive that has since been unmounted or assigned another image.
+        // Shipped images are lazy-loaded. A manifest can confirm presence
+        // before the first fetch, but assignment alone must not start a motor.
+        // The callback rechecks both the binding and the current media state.
         if (explicitlyMounted && typeof QuickBoot !== "undefined" &&
             QuickBoot && typeof QuickBoot.manifest === "function") {
             if (!diskAudioManifestRequests[key]) {
-                // Use a per-request token, not the URL: two checks for the same
-                // medium can overlap across an assignment/restore transition.
-                // A late answer from the older check must never stop the newer
-                // drive state merely because the URL happens to be unchanged.
                 var requestToken = {};
                 diskAudioManifestRequests[key] = requestToken;
                 Promise.resolve(QuickBoot.manifest()).then(function (manifest) {
@@ -689,10 +697,6 @@
                         driveImageUrl(key) === url;
                     if (!stillAssigned) return;
 
-                    // A manifest miss is authoritative only when a real media
-                    // list was returned. null means unavailable/unknown (e.g.
-                    // file://, offline startup, or a failed manifest fetch),
-                    // not "this assigned disk does not exist".
                     var bytesNow = (typeof DataLoader !== "undefined" &&
                         typeof DataLoader.get === "function")
                         ? DataLoader.get(url) : undefined;
@@ -701,27 +705,29 @@
                     if (found || bytesNow !== undefined ||
                         (known && known.url === url)) {
                         diskAudioMediaByDrive[key] = { url: url, bytes: bytesNow };
-                        audio.setDriveMotor(key, true);
+                        applyDriveMechanicsTransition(driveMechanics.mount(key, url), true);
                     } else if (Array.isArray(manifest)) {
-                        // Only a successfully parsed manifest can prove absence.
                         diskAudioMediaByDrive[key] = null;
-                        audio.setDriveMotor(key, false);
+                        applyDriveMechanicsTransition(driveMechanics.unmount(key));
                     }
-                    // Unknown manifest: leave the current motor state alone.
-                    // The first successful disk fetch will establish identity.
+                    // An unavailable manifest is not proof that the medium is
+                    // absent; the first successful lazy fetch will confirm it.
                 }, function () {
                     if (diskAudioManifestRequests[key] !== requestToken) return;
                     delete diskAudioManifestRequests[key];
-                    // A failed manifest request is not evidence that the
-                    // assigned medium is absent; do not emit a false coast-down.
                 });
             }
-            return true;
+            return false;
         }
 
         delete diskAudioManifestRequests[key];
+        state = driveMechanics.getState(key);
+        // A first guest read can precede the lazy image fetch. Keep its access
+        // pending until mountWithIdentity() confirms the fetched medium.
+        if (state.mediaId === url && state.accessed && !state.mediaPresent) return false;
         diskAudioMediaByDrive[key] = null;
-        return audio.setDriveMotor(key, false);
+        applyDriveMechanicsTransition(driveMechanics.unmount(key));
+        return false;
     }
 
     function syncAllDriveMotors() {
@@ -732,6 +738,22 @@
     }
     window.__yapdpSyncDriveMotors = syncAllDriveMotors;
 
+    function resetDriveMechanics() {
+        if (!driveMechanics) return false;
+        var reset = driveMechanics.resetConfiguration();
+        Object.keys(diskAudioPositions).forEach(function (key) {
+            delete diskAudioPositions[key];
+        });
+        Object.keys(diskAudioManifestRequests).forEach(function (key) {
+            delete diskAudioManifestRequests[key];
+        });
+        reset.changes.forEach(function (transition) {
+            applyDriveMechanicsTransition(transition);
+        });
+        return reset.generation;
+    }
+    window.__yapdpResetDriveMechanics = resetDriveMechanics;
+
     function forgetDriveMounts(drive) {
         var key = String(drive || "").toLowerCase();
         if (!/^(rk|rp|rl|tm|ra)[0-7]?$/.test(key)) return;
@@ -740,6 +762,9 @@
         // the same physical drive. Clearing this before sync is what makes an
         // explicit Unmount authoritative despite the default drive URL fallback.
         delete diskAudioPositions[key];
+        if (driveMechanics) {
+            applyDriveMechanicsTransition(driveMechanics.unmount(key));
+        }
         // Invalidate any manifest lookup started for the previous binding.
         // Object tokens prevent its eventual response from affecting a newer
         // assignment to the same drive (including the same URL).
@@ -751,9 +776,9 @@
             if (!dev || String(dev.id || "").toLowerCase().slice(0, 2) !== family) return;
             if (typeof dev.restore === "function") dev.restore(null);
         });
-        // MountMap has already been updated by the caller. Start only when
-        // the newly resolved image is really present in DataLoader; a missing
-        // image must not make an empty drive sound as if it were spinning.
+        // MountMap has already been updated by the caller. Confirm the new
+        // medium when its bytes are present, but keep the motor stopped until
+        // the guest makes its first real read or write.
         syncDriveMotor(key);
     }
     window.__yapdpForgetDriveMounts = forgetDriveMounts;

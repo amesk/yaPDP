@@ -15,8 +15,9 @@
         if (!AudioEngine || AudioEngine.__driveAudioInstalled) return AudioEngine;
         AudioEngine.__driveAudioInstalled = true;
 
-        // Keep a physical drive motor running while a disk image is mounted.
-        // The loop deliberately models spin-up as an audible frequency/level ramp;
+        // Render a requested physical-drive motor state. The browser mechanics
+        // model decides when confirmed media has been accessed. The loop models
+        // spin-up as an audible frequency/level ramp;
         // it does not gate guest I/O or claim controller-level READY timing.
         AudioEngine.prototype._startDriveMotor = function (driveId) {
             var name = "drive-spindle-" + driveId;
@@ -91,8 +92,8 @@
                     if (engine._loops[name] === handle) delete engine._loops[name];
                 }
                 var handle = {
-                    // A remount during coast-down cancels the scheduled stop and
-                    // returns the same physical motor to nominal speed.
+                    // A renewed motor request during coast-down cancels the
+                    // scheduled stop and returns the same motor to nominal speed.
                     start: function () {
                         if (ended) return false;
                         var at = ctx.currentTime;

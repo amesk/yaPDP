@@ -424,6 +424,44 @@ async function main() {
                 (await machineState(page)).libraryOptions.indexOf(LOCAL_IMAGE) !== -1, 30000),
             JSON.stringify(await machineState(page)));
 
+        // ---- 6a. cold interactive boot with no manually mounted drive -----
+        // The page reload above discarded DataLoader's bytes and the audio
+        // context. Boot the convention image from the interactive ROM prompt;
+        // the first disk access must start the spindle after the lazy fetch.
+        const coldState = await machineState(page);
+        h.check("cold reload has no manually mounted RK1 image",
+            coldState.mounted.indexOf("rk1.dsk") === -1,
+            JSON.stringify(coldState.mounted));
+        await page.evaluate(() => {
+            const audio = window.yapdpAudio;
+            if (!audio || typeof audio.setDriveMotor !== "function") {
+                throw new Error("shared audio engine is unavailable after reload");
+            }
+            window.__rk1ColdMotorEvents = [];
+            const setDriveMotor = audio.setDriveMotor;
+            audio.setDriveMotor = function (drive, enabled) {
+                if (String(drive).toLowerCase() === "rk1") {
+                    window.__rk1ColdMotorEvents.push(!!enabled);
+                }
+                return setDriveMotor.apply(this, arguments);
+            };
+        });
+        mark = await outputMark(page);
+        await reboot(page, "interactive@");
+        const beforeDiskCommand = await page.evaluate(() => window.__rk1ColdMotorEvents.slice());
+        h.check("interactive reboot alone does not start the spindle",
+            beforeDiskCommand.indexOf(true) === -1, JSON.stringify(beforeDiskCommand));
+        h.check("cold reload reaches the interactive loader",
+            await waitForOutput(page, mark, "@", 30000),
+            "output: " + JSON.stringify(await outputSince(page, mark)));
+        await h.typeOnKeyboard(page, "BOOT RK1");
+        h.check("cold interactive BOOT loads the convention disk",
+            await waitForOutput(page, mark, "RT-11SJ", 60000),
+            "output: " + JSON.stringify((await outputSince(page, mark)).slice(-160)));
+        const coldMotor = await page.evaluate(() => window.__rk1ColdMotorEvents.slice());
+        h.check("cold interactive disk access starts the spindle",
+            coldMotor.indexOf(true) !== -1, JSON.stringify(coldMotor));
+
         // ---- 7. Delete image — the explicit, confirmed erase ---------------
         // Unmount released the drive in step 5, so after the reload the image is
         // not assigned. Bind it again to prove an ASSIGNED image cannot be

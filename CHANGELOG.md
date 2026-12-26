@@ -29,15 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and is independent of mute. (`pdp11.html`, `src/config.js`, `src/pdp11-app.js`,
   `css/pdp11.css`, `docs/manual/config.md`, `docs/manual/ru/config.md`)
 
-- **Disk drives now sound like disks.** A mounted RK/RP/RL/RA drive runs a
-  per-drive spindle loop that spins up in about 1.6 s and coasts down in about
-  3.8 s on unmount; guest reads and writes add a procedural head/medium contact
-  burst, and a real track change adds a family-profile actuator sweep. Remounting
-  during a coast-down restarts the same motor instead of layering a second loop.
-  Spin-up is audible only — it does not delay the first transfer or change any
-  controller timing. (`src/audio/audio-drive.js`, `src/devices/disk-service.js`,
+- **Disk drives now sound like disks.** A confirmed RK/RP/RL/RA medium starts
+  its per-drive spindle loop on the first guest read or write, not merely when
+  assigned or mounted; the loop spins up in about 1.6 s and coasts down in about
+  3.8 s on unmount. Reads and writes add a procedural head/medium contact burst,
+  and a real track change adds a family-profile actuator sweep. QuickBoot stops
+  all old spindles and clears their access latches, while an ordinary CPU RESET
+  preserves rotation. Spin-up remains audible only — it does not delay the first
+  transfer or change controller timing. (`src/devices/drive-mechanics.js`,
+  `src/audio/audio-drive.js`, `src/devices/disk-service.js`,
   `src/devices/rk11.js`, `src/devices/rp11.js`, `src/devices/rl11.js`,
-  `src/devices/uda50.js`, `docs/PHYSICAL-DRIVE-SYNTHESIS.md`)
+  `src/devices/uda50.js`, `tests/drive-mechanics.test.js`,
+  `docs/PHYSICAL-DRIVE-SYNTHESIS.md`)
 
 - **The page going to the background fades the sound out, not the machine.** A
   hidden tab attenuates the master output (60 ms time constant) while the

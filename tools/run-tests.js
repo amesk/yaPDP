@@ -65,6 +65,7 @@ const ORDER = [
     "compare-shots.test.js",
     "diskstore.test.js",
     "disk-audio-routing.test.js",
+    "drive-mechanics.test.js",
     "diskstore-origin.test.js",
     "onboarding.test.js",
     "imgerror.test.js",
