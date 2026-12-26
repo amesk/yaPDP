@@ -498,6 +498,8 @@ async function bootHeadless(opts = {}) {
 
   // --- sandbox iopage adapter: the CPU's only view of the I/O page ---
   sb.iopage = {
+    // CPU scheduler and device deadlines share the machine IO clock.
+    now: () => io.now(),
     access: (pa, d, b) => machine.bus.access(pa, d, b),
     poll: () => machine.bus.poll(),
     reset: () => machine.bus.reset(),
