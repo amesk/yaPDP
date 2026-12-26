@@ -650,8 +650,11 @@
             typeof MountMap.has === "function" && MountMap.has(key);
         var previous = diskAudioMediaByDrive[key];
         var state = driveMechanics.getState(key);
-        var mediaChanged = previous && (previous.url !== url ||
-            (previous.bytes && bytes && previous.bytes !== bytes));
+        // The byte cache may refresh the same URL with a new Uint8Array
+        // while the physical medium remains assigned. Object identity is not
+        // media identity: only an explicit binding change (which calls
+        // forgetDriveMounts) or a different URL retires the current medium.
+        var mediaChanged = previous && previous.url !== url;
 
         if (mediaChanged) {
             // onDiskActivity may have recorded a pending access to this new URL
