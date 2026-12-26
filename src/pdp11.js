@@ -1639,6 +1639,56 @@ function branch(instruction) {
 // • JavaScript requires periodic yielding to allow timers, screen updates, etc.
 
 
+// Tracks the guest-visible RESET interval using a monotonic clock. Host pause
+// freezes the remaining duration; completion is observed by the CPU scheduler.
+function createResetDelayController(nowFn) {
+    const clock = (typeof nowFn === "function") ? nowFn : function () {
+        return (typeof performance !== "undefined" && performance &&
+            typeof performance.now === "function")
+            ? performance.now() : Date.now();
+    };
+    let deadline = null;
+    let remaining = 0;
+    let paused = false;
+
+    function start(durationMs) {
+        remaining = Math.max(0, Number(durationMs) || 0);
+        deadline = paused ? null : clock() + remaining;
+    }
+
+    function pause() {
+        if (paused) return;
+        paused = true;
+        if (deadline !== null) {
+            remaining = Math.max(0, deadline - clock());
+            deadline = null;
+        }
+    }
+
+    function resume() {
+        if (!paused) return;
+        paused = false;
+        if (remaining > 0) deadline = clock() + remaining;
+    }
+
+    function clear() {
+        deadline = null;
+        remaining = 0;
+    }
+
+    function isDue() {
+        return !paused && deadline !== null && clock() >= deadline;
+    }
+
+    function getRemainingMs() {
+        return deadline === null ? remaining : Math.max(0, deadline - clock());
+    }
+
+    return { start, pause, resume, clear, isDue, getRemainingMs };
+}
+
+var resetDelayController = createResetDelayController();
+
 var pdp11ProcessorTimer = null;
 
 function schedulePdp11Processor(delay) {
@@ -1660,6 +1710,13 @@ function cancelPdp11Processor() {
 function pdp11Processor() {
     "use strict";
     if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
+
+    // Apply guest RESET completion only from the CPU scheduler's safe point.
+    if (CPU.runState === STATE_RESET && resetDelayController.isDue()) {
+        resetDelayController.clear();
+        CPU.runState = STATE_RUN;
+    }
+
     let dst, instruction, src, reg, result, virtualAddress;
     let loopTime, loopCount;
 
@@ -1801,11 +1858,7 @@ function pdp11Processor() {
                                                         iopage.reset();
                                                         if (CPU.runState !== STATE_HALT) { // halt means instruction stepping
                                                             CPU.runState = STATE_RESET; // enter reset state for 60ms
-                                                            setTimeout(function() {
-                                                                if (CPU.runState == STATE_RESET) {
-                                                                    CPU.runState = STATE_RUN;
-                                                                }
-                                                            }, 60);
+                                                            resetDelayController.start(60);
                                                         }
                                                     }
                                                     break;
@@ -3094,10 +3147,12 @@ CPU.runState = STATE_RUN;
 if (typeof EmulationControl !== "undefined" && EmulationControl.register) {
     EmulationControl.register("pdp11", {
         pause: function () {
+            resetDelayController.pause();
             cancelPdp11Processor();
             updateLights();
         },
         resume: function () {
+            resetDelayController.resume();
             schedulePdp11Processor(0);
             updateLights();
         }
