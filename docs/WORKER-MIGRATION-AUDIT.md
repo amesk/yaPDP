@@ -117,3 +117,57 @@ A snapshot cannot be assembled from independently sampled UI state and CPU telem
 Every new module or distinct contract introduced during implementation must receive focused unit tests in the same change. Contract tests should run against both a direct Node host and, where applicable, the browser Worker host. Existing boot, panel, terminal, snapshot, media and headless E2E tests remain regression coverage.
 
 This audit is preliminary. Any claim about a device being Worker-safe, or about the exact ownership of media/timer work, must be backed by tracing its actual call paths before implementation.
+
+
+## 9. Console/Terminal boundary — refined audit
+
+Console/Terminal is an independent workstream, not a subtask that can be solved solely by extracting Panel API. The current code already has a useful device seam, but the host adapter still combines machine byte transport with several presentation and automation consumers.
+
+### 9.1 What belongs to the machine
+
+- DL11 transmit/receive registers, interrupt behaviour, line timing and receive queues remain emulated device behaviour in the runtime.
+- Console input is an ordered byte stream addressed to a logical DL11 unit. It must not depend on which terminal renderer is currently selected.
+- Console output is emitted by the DL11 device as ordered bytes. The runtime should not call VT writers, printer DOM, navigation activity or Web Audio.
+- Device drain/break semantics and ordering are part of the console-facing contract; they cannot be replaced with a generic text callback without checking existing consumers.
+
+### 9.2 Current host-side coupling
+
+browser-machine.js currently constructs each ConsoleDL11 with callbacks that combine several distinct effects:
+
+- onOutput routes unit 0 to VT52/15IE/VT100 or Model 33 output, invokes the prompt sniffer, and pulses navigation activity; other units are sent to VT output and pulse terminal activity.
+- onDrained notifies the console-input automation path.
+- onFlush flushes the G60 presentation.
+- Input is exposed through window.__yapdpBridge and optional legacy window.dlReceiveQueue/break globals.
+- The same browser composition root also creates the DL11 devices and the Machine, so device construction and host presentation wiring currently meet in one place.
+
+This is a clear extraction seam: retain the DL11 device and its byte/interrupt semantics; replace callback bodies with host adapter wiring and explicit output/event consumers. Do not move terminal rendering into the Worker.
+
+### 9.3 StepEngine is not fully presentation-independent
+
+Although the module header describes StepEngine as a pure engine, its current implementation still has presentation and global-bridge dependencies:
+
+- clearConsole() directly clears G60 paper, paper tape, LP11 paper and VT52 screens through window.
+- sendBytes() falls back to window.__yapdpBridge and the legacy window.dlReceiveQueue.
+- Prompt detection is installed through the bridge's setOutputHook or the legacy window.__consoleOutputHook.
+- The scenario engine itself already accepts injected ctx.sendBytes, cancellation and timing, and exposes pure byte-conversion and output-buffer helpers. Preserve this useful seam rather than rewriting the sequencing engine.
+
+The likely target is to keep scenario sequencing host-side and inject explicit console input/output and presentation-reset capabilities. Clearing a terminal view or paper presentation should be a separate host action from resetting emulated device state. In particular, paper tape rewind/clear must not be conflated with clearing the visible teletype paper without tracing the actual device semantics.
+
+### 9.4 Contract questions before implementation
+
+1. Define whether console output is delivered per byte, in ordered chunks, or both; preserve exact byte order and avoid making rendering cadence part of device timing.
+2. Define input queue, break and drained notifications per logical unit. Specify whether a drain acknowledgement means the device has consumed all queued bytes or only that the host-side enqueue buffer is empty.
+3. Keep prompt observation as a host-side subscriber to console output, not a privileged global hook. It must observe the same ordered stream as the terminal renderer.
+4. Separate terminal selection/rendering from DL11 unit identity. A logical console can be shown by VT52, VT100, 15IE or Model 33 without changing the device contract.
+5. Define reset/clear operations separately for terminal screen, printer paper, paper-tape reader/punch state and guest-visible device state. Avoid a single ambiguous clearConsole operation.
+6. Keep StepEngine timers and pause accounting host-side. Its notion of paused scenario time must continue to follow Machine Control, not guest RUN/WAIT/HALT.
+
+### 9.5 Recommended extraction order
+
+1. Characterise current DL11 byte ordering, receive/drain/break behaviour and multi-unit routing with focused tests.
+2. Introduce a small host-side console adapter around existing DL11 callbacks; do not introduce a generic event bus.
+3. Route terminal presentation, prompt observation and activity notifications as separate consumers of the same ordered output.
+4. Inject console input/output and presentation reset capabilities into StepEngine while preserving its existing public API and scenario timing.
+5. Only then move the machine composition behind a Worker host, keeping the direct Node host and test harness on the same console contract.
+
+This refinement is based on the current browser-machine.js and step-engine.js call paths. It does not yet assert that every DL11 implementation or console consumer is Worker-ready; remaining device-specific callbacks still need tracing before implementation.
