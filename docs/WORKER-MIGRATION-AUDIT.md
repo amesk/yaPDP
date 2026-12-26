@@ -239,3 +239,79 @@ The first Console Adapter should be a narrow host-side composition object, not a
 5. Route BREAK separately from ETX input, and keep presentation flush outside the runtime.
 6. Replace the device's direct `EmulationControl` global registration with an injected pause lifecycle only when the Machine Control contract is ready; this is a real runtime/host seam, unlike terminal rendering.
 7. Keep StepEngine scenario timing and prompt waits on the host side, consuming the same ordered output stream without depending on Worker message cadence.
+
+
+## 11. CPU scheduler, clock domains and host pause — refined audit
+
+### 11.1 Current scheduling model
+
+`src/pdp11.js` owns one host `setTimeout` handle for CPU execution. A scheduled callback invokes `pdp11Processor()`, which schedules the next callback at the end of the current pass. Duplicate schedules are suppressed while a handle is pending.
+
+The processor currently has these timing policies:
+
+- RUN/STEP execution is a cooperative slice with a nominal 12 ms wall-clock budget, checked every 2,000 instructions using `Date.now()`.
+- When not executing RUN, the processor normally wakes after 4 ms. If the device deadline queue has an earlier deadline, that delay is shortened to the remaining time.
+- The device deadline queue is drained once before guest-state dispatch (so deadlines can mature while WAIT/HALT/RESET) and once per instruction during RUN.
+- The guest RESET instruction enters `STATE_RESET` and uses a separate 60 ms host `setTimeout` before changing the guest run state back to RUN.
+- Startup waits for the `iopage` adapter using a separate 10 ms retry timer, then schedules the first CPU pass after 80 ms.
+
+The 12 ms slice and 4 ms idle poll are host scheduling policy. The 60 ms RESET interval is an emulated guest behaviour and must retain its meaning, even if its implementation moves to a runtime deadline.
+
+### 11.2 Device deadlines are partially migrated already
+
+The shared queue is not merely empty infrastructure:
+
+- `browser-machine.js` and `tools/headless-machine.js` create the queue using the same monotonic clock exposed by their machine IO adapter.
+- `ConsoleDL11` schedules receive-feed and transmit-completion deadlines into that queue when it is available. The CPU loop drains them in CPU context.
+- The DL11 keeps a host-timer fallback for isolated device tests or hosts without the queue.
+- The other inspected device modules still use their existing host timer/interval paths; notably KW11 has its own periodic timer and pause/resume handling.
+
+Two comments currently say that no device schedules into the queue and that all devices still use host timers. Those comments are stale after the DL11 migration and should be corrected; the accurate description is that DL11 uses the shared queue for its receive/transmit pacing while other device timers have not yet been migrated.
+
+### 11.3 Clock-domain mismatch
+
+There are currently at least two clock domains in the execution path:
+
+- Device deadlines and `nextTimerDelay()` use the injected machine IO clock: `performance.now()` where available, with `Date.now()` fallback.
+- The CPU RUN-slice budget uses `Date.now()`.
+
+The two calculations are relative-duration calculations today and are not directly compared, but a scheduler extraction must not combine their absolute timestamps. The runtime should receive one monotonic `now()` source and use it for both slice budgeting and runtime deadlines. Host scheduling remains an injected capability; tests should use a deterministic fake clock/driver rather than sleeping.
+
+The Node headless harness also uses `Date.now()` for external test timeouts and boot-duration reporting. Those are harness deadlines/measurements, not guest machine time; they should remain outside the machine runtime clock.
+
+### 11.4 Pending callbacks and device deadlines have different dispatch rules
+
+The CPU loop does not currently treat these queues identically:
+
+- `processPendingTimers()` runs before the guest-state switch and during every RUN instruction iteration.
+- `processPendingCallbacks()` runs only inside the RUN instruction loop, before deadline draining and interrupt/trap arbitration.
+
+This distinction is important. A queued async completion may be expected to update a device and request an interrupt. Before moving callback dispatch or changing WAIT handling, trace every `scheduleCallback()` producer and prove what happens when the guest is in WAIT, HALT or RESET. Do not assume that “callback queue” and “device deadline queue” are interchangeable. The current source audit has not yet established whether every queued completion has an independent wake-up path.
+
+Preserve the current RUN ordering: pending callbacks, due device deadlines, interrupt arbitration (including the one-instruction SPL delay), pending post-instruction traps, then instruction fetch/execute. Moving an async completion to an arbitrary Worker message handler would change this ordering unless the runtime stages it for the same safe point.
+
+### 11.5 Host pause is coordinated but not yet a runtime contract
+
+`EmulationControl` is a browser-global coordinator. It persists the pause flag in `sessionStorage`, updates document classes/events, and notifies registered handlers. It correctly distinguishes host pause from guest `CPU.runState`.
+
+Current participants include the CPU scheduler, DL11 line pacing, KW11 and several presentation timers. The CPU pause handler cancels the pending processor timeout; resume schedules an immediate pass. DL11 freezes remaining character time. The UI also gates some input and animation.
+
+The guest RESET 60 ms timeout is not registered with `EmulationControl` and is not retained for cancellation. Therefore it can expire while the host is paused. This is a lifecycle edge that must be decided explicitly when Machine Control is extracted: should the RESET interval preserve its remaining guest-time duration across host pause? The design should retain the documented distinction between host pause and guest state and should not let an untracked host timeout mutate runtime state behind a paused operator.
+
+Other timers (for example startup readiness retries and some peripheral timers) also need classification as machine-time, host-time or presentation-time before they are moved. Do not indiscriminately pause every host timer: some timers are merely UI scheduling, while others represent emulated device timing.
+
+### 11.6 Scheduler extraction constraints
+
+The first runtime scheduler should own only the execution lifecycle and injected capabilities:
+
+- monotonic `now()`;
+- schedule/cancel host wake-up;
+- one bounded CPU slice;
+- controlled completion dispatch at the existing safe point;
+- due-device-deadline dispatch;
+- next wake-up calculation;
+- guest run state and host pause as separate state dimensions.
+
+It must not own DOM lamp updates, `window` diagnostics, sessionStorage, or presentation timers. `updateLights()` is currently called unconditionally at the end of each CPU pass, and the CPU module still owns panel initialization and DOM state. Those calls must be removed from the runtime path through the existing Panel projection/presentation seam, not hidden behind a Worker check.
+
+Do not introduce a general-purpose scheduler framework. A small driver around the existing loop is sufficient if it preserves ordering and can be driven by browser Worker, compatibility main-thread and Node hosts.
