@@ -96,6 +96,7 @@ function run() {
             vt52Zoom: [false, false, false],
             crtEffects: true,
             hum: true,
+            volume: 100,
             mute: false,
             photoBackdrop: true,
             confirmReboot: true,
@@ -239,6 +240,16 @@ function run() {
         assert.strictEqual(C.validate({ hum: 1 }).hum, true);
         assert.strictEqual(C.validate({ hum: 0 }).hum, false);
 
+        // volume: absent -> 100% (old configs retain their former full level);
+        // values are rounded to integer percentages and clamped to 0..100.
+        assert.strictEqual(C.validate({}).volume, 100);
+        assert.strictEqual(C.validate({ volume: 0 }).volume, 0);
+        assert.strictEqual(C.validate({ volume: 47 }).volume, 47);
+        assert.strictEqual(C.validate({ volume: 47.6 }).volume, 48);
+        assert.strictEqual(C.validate({ volume: -5 }).volume, 0);
+        assert.strictEqual(C.validate({ volume: 150 }).volume, 100);
+        assert.strictEqual(C.validate({ volume: "invalid" }).volume, 100);
+
         // mute: absent -> false (keeps the sounds on for old configs),
         // otherwise coerced to boolean.
         assert.strictEqual(C.validate({}).mute, false);
@@ -339,6 +350,7 @@ function run() {
             vt52Zoom: [true, false, true],
             crtEffects: false,
             hum: true,
+            volume: 63,
             mute: true,
             photoBackdrop: false,
             confirmReboot: false,
@@ -378,6 +390,8 @@ function run() {
             "legacy scalar reverse video broadcasts to all slots");
         assert.deepStrictEqual(plain(migrated.ie15N2), [true, true, true],
             "legacy scalar ie15N2 broadcasts to all slots");
+        assert.strictEqual(migrated.volume, 100,
+            "configs saved before volume existed retain full output level");
 
         // Empty storage -> defaults.
         assert.deepStrictEqual(plain(C.load(makeStorage())), plain(C.DEFAULTS),
@@ -405,6 +419,7 @@ function run() {
             vt52TextMode: true,
             crtEffects: true,
             hum: false,
+            volume: 25,
             mute: true,
             photoBackdrop: true,
         }, s);
