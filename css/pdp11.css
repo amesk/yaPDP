@@ -4407,6 +4407,30 @@ html.yapdp-emulation-paused .vt52-textarea.vt52-bell-flash {
     cursor: pointer;
 }
 
+.config-volume-control {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 380px;
+}
+
+.config-volume-control input[type="range"] {
+    flex: 1 1 auto;
+    min-width: 120px;
+    width: 100%;
+    margin: 0;
+    accent-color: #c8a860;
+    cursor: pointer;
+}
+
+.config-volume-control output {
+    flex: 0 0 4.5em;
+    color: #e0d8c8;
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
 /* --- A one-row choice of radio inputs drawn as buttons ---------------------
    CONFIG -> Equipment -> Console / TTY1 / TTY2 -> "VT100 phosphor" (P4 white /
    P1 green / P3 amber). The inputs stay REAL radios so each per-slot group

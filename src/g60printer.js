@@ -13,12 +13,12 @@
 
     // ====================================================================
     // AudioManager
-    // Uses keypunch2.mp3 (cloned per-play) for single character print,
-    // teletype33-print.mp3 (long) for animated line printing,
+    // Uses decoded AudioBuffers on the shared Audio Engine:
+    // keypunch2.mp3 for individual character punches,
+    // teletype33-print.mp3 for animated line printing and LP11 whirr,
     // teletype33-lf.mp3 for line feed.
     //
-    // Cloning the Audio element for each play avoids overlap/restart issues:
-    // each clone plays independently once and is garbage-collected.
+    // Each one-shot gets its own BufferSource, allowing independent overlap.
     // ====================================================================
     // The global CONFIG "mute" flag silences every sound source. Evaluated at
     // call time (not load time) because config.js loads AFTER this module in
@@ -38,113 +38,114 @@
 
     var G60Audio = {
         _sounds: {},
+        _active: Object.create(null),
+        _generation: Object.create(null),
 
-        load: function(name, url) {
-            try {
-                var audio = new Audio(url);
-                audio.preload = 'auto';
-                this._sounds[name] = audio;
-            } catch(e) {}
+        _engine: function() {
+            return (typeof window !== 'undefined') ? window.yapdpAudio : null;
         },
 
-        /**
-         * Play a sound by cloning the pre-loaded Audio element.
-         * The clone plays independently, so rapid calls never collide.
-         */
+        load: function(name, url) {
+            // Keep the asset URL only. Audio decoding and caching belong to the
+            // shared engine and happen through AudioBuffer, never HTMLAudioElement.
+            this._sounds[name] = url;
+        },
+
+        preload: function() {
+            var engine = this._engine();
+            if (!engine) return;
+            var self = this;
+            Object.keys(this._sounds).forEach(function(name) {
+                engine.loadBuffer(self._sounds[name]);
+            });
+            // LP11's operator tear effect is not part of the Model 33 sound set.
+            engine.loadBuffer('assets/sounds/paper-rip-sound-effect.mp3');
+        },
+
         playCloned: function(name) {
             if (audioMuted()) return;
-            try {
-                var s = this._sounds[name];
-                if (s) {
-                    var clone = s.cloneNode();
-                    clone.volume = 0.5;
-                    clone.play().catch(function() {});
-                }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds[name];
+            if (engine && url) engine.playAsset('peripherals', url, { volume: 0.5 });
+        },
+
+        _stopActive: function(name) {
+            var active = this._active[name];
+            if (active && typeof active.stop === 'function') {
+                try { active.stop(0.015); } catch(e) {}
+            }
+            delete this._active[name];
         },
 
         play: function(name) {
             if (audioMuted()) return;
-            try {
-                var s = this._sounds[name];
-                if (s) { s.currentTime = 0; s.play().catch(function() {}); }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds[name];
+            if (!engine || !url) return;
+            var generation = (this._generation[name] || 0) + 1;
+            this._generation[name] = generation;
+            var self = this;
+            engine.loadBuffer(url).then(function(buffer) {
+                if (!buffer || audioMuted() || self._generation[name] !== generation) return;
+                self._stopActive(name);
+                self._active[name] = engine.playBuffer('peripherals', buffer);
+            });
         },
 
-        // Start the dedicated line-printer whirr if it is not already playing.
-        // Uses a SEPARATE audio element ("whirr") so the console teletype's
-        // handling of the shared "print" sound can never cut it off. Driven by
-        // the element's paused state so an autoplay-blocked attempt is retried
-        // on the next tick once the user gesture unlocks audio.
+        // The printer whirr is an engine-owned buffer loop, independent from
+        // the one-shot "print" sound used by the Model 33 animation.
         startWhirr: function() {
-            // Global mute: silence a running whirr right away and never
-            // (re)start it. Called on every print tick, so a whirr that was
-            // already playing stops within one tick of muting. The stop must
-            // be immediate (stopWhirrNow), not the debounced stopWhirr():
-            // while output keeps flowing, the next tick's startWhirr() would
-            // re-arm the 150 ms debounce and the pause would never fire.
             if (audioMuted()) { this.stopWhirrNow(); return; }
-            try {
-                var s = this._sounds['whirr'];
-                if (s && s.paused) { s.loop = true; s.currentTime = 0; s.play().catch(function() {}); }
-                // Output is flowing again — cancel any pending debounced stop so
-                // a short gap between bursts does not cut the whirr (the stop is
-                // deferred for WHIRR_STOP_MS, see stopWhirr below).
-                if (this._whirrStopTimer) {
-                    clearTimeout(this._whirrStopTimer);
-                    this._whirrStopTimer = null;
-                }
-            } catch(e) {}
+            var engine = this._engine();
+            var url = this._sounds['whirr'];
+            if (engine && url) engine.startBufferLoop('g60-line-printer-whirr', 'peripherals', url);
+            if (this._whirrStopTimer) {
+                clearTimeout(this._whirrStopTimer);
+                this._whirrStopTimer = null;
+            }
         },
 
-        // Pause the line-printer whirr immediately, cancelling any pending
-        // debounced stop. Used when the global mute kicks in while output is
-        // still flowing: the debounced stopWhirr() would be re-armed by every
-        // subsequent print tick (startWhirr runs each tick and defers the stop
-        // again), so a mute during continuous printing would never silence it.
         stopWhirrNow: function() {
             if (this._whirrStopTimer) {
                 clearTimeout(this._whirrStopTimer);
                 this._whirrStopTimer = null;
             }
-            try {
-                var s = this._sounds['whirr'];
-                if (s && !s.paused) { s.pause(); s.currentTime = 0; s.loop = false; }
-            } catch(e) {}
+            var engine = this._engine();
+            if (engine) engine.stopLoop('g60-line-printer-whirr');
         },
 
-        // Stop the line-printer whirr if it is currently playing.
         stopWhirr: function() {
             var self = this;
-            // Defer the actual pause: the renderer calls startWhirr() and
-            // stopWhirr() in the SAME tick when the print buffer drains within
-            // one render pass (≤charsPerTick characters), so an immediate
-            // pause() would abort the just-started play() (AbortError) and
-            // silence the whirr entirely. Deferring the stop gives play() time
-            // to take effect and leaves a short audible tail after the output
-            // pauses; resumed output cancels the pending stop (startWhirr).
             if (self._whirrStopTimer) clearTimeout(self._whirrStopTimer);
-            self._whirrStopTimer = setTimeout(function () {
+            self._whirrStopTimer = setTimeout(function() {
                 self._whirrStopTimer = null;
                 self.stopWhirrNow();
             }, WHIRR_STOP_MS);
         },
 
         stopSound: function(name) {
-            try {
-                var s = this._sounds[name];
-                if (s) { s.pause(); s.currentTime = 0; s.loop = false; }
-            } catch(e) {}
+            this._generation[name] = (this._generation[name] || 0) + 1;
+            this._stopActive(name);
         }
     };
 
-    // Pre-load sounds
+    // Register sound assets; the shared engine fetches/decodes them lazily
+    // and caches the resulting AudioBuffers.
     G60Audio.load('punch', 'assets/sounds/keypunch2.mp3');      // short punch for single char
     G60Audio.load('print', 'assets/sounds/teletype33-print.mp3'); // long for line animation
     G60Audio.load('linefeed', 'assets/sounds/teletype33-lf.mp3'); // line feed
-    // Dedicated element for the continuous LP11 whirr — separate from the
-    // shared "print" element so the console teletype never stops it.
+    // Dedicated engine loop for the LP11 whirr — separate from the
+    // one-shot "print" source so the console teletype never stops it.
     G60Audio.load('whirr', 'assets/sounds/teletype33-print.mp3');
+
+    // Decode the mechanical samples after the shared engine has been created.
+    // This preserves the old preload behaviour without starting playback and
+    // removes network/decode latency from the first keystroke or print burst.
+    if (typeof document !== 'undefined') {
+        document.addEventListener('DOMContentLoaded', function() {
+            G60Audio.preload();
+        }, { once: true });
+    }
 
     // ====================================================================
     // Google60-style Line Printer
