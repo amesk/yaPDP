@@ -1712,6 +1712,19 @@
             </div>
 
             <div class="config-field">
+              <span class="config-label">Output volume</span>
+              <div class="config-control">
+                <div class="config-volume-control">
+                  <input type="range" id="config-volume" min="0" max="100" step="1" value="100"
+                    aria-label="Overall sound volume">
+                  <output id="config-volume-value" for="config-volume">100%</output>
+                </div>
+                <span class="config-hint">Overall sound level for every audio source. Applied immediately;
+                  independent of Mute.</span>
+              </div>
+            </div>
+
+            <div class="config-field">
               <span class="config-label">Machine hum</span>
               <div class="config-control">
                 <label><input type="checkbox" id="config-hum"> Power-supply hum and fan noise while the machine is
@@ -2691,6 +2704,9 @@ Hello world
        ROM writes so a manual "BOOT <dev>" can be remembered for 'last'. Loads
        after the machine layer (needs iopage.register). -->
   <script src='src/boot-mailbox.js'></script>
+  <script src='src/audio/audio-engine.js'></script>
+  <script src='src/audio/audio-drive.js'></script>
+  <script src='src/audio/audio-bootstrap.js'></script>
   <script src='src/hum.js'></script>
   <script src='src/panel-led.js'></script>
   <script src='src/vt11.js'></script>
