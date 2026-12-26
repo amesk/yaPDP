@@ -157,7 +157,7 @@ async function run() {
     assert.ok(mutedBufferLoop, "a continuous loop can be prepared while muted");
     assert.strictEqual(mutedBufferLoop.source.started, true);
     assert.strictEqual(mutedLoopEngine.setDriveMotor("rk1", true), true,
-        "a mounted disk can create its spindle loop while global mute is active");
+        "a requested spindle can be prepared while global mute is active");
     const mutedMotorLoop = mutedLoopEngine._loops["drive-spindle-rk1"];
     assert.ok(mutedMotorLoop, "the disk spindle recipe remains registered while muted");
     assert.strictEqual(mutedLoopEngine._master.gain.value, 0,
@@ -224,7 +224,7 @@ async function run() {
 
     const oscillatorCountBeforeSpindle = engine._context.oscillators.length;
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
-        "mounting a drive starts its spindle loop");
+        "a motor-on request starts its spindle loop");
     const spindle = engine._loops["drive-spindle-rk0"];
     const rkMotorSource = engine._context.sources.find(function (source) {
         return source.loop === true;
@@ -232,7 +232,7 @@ async function run() {
     assert.ok(spindle, "spindle loop is registered by physical drive identity");
     assert.ok(rkMotorSource, "the RK spindle has a continuous noise source");
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
-        "repeated mount is idempotent");
+        "repeated motor-on requests are idempotent");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
         "repeated mount does not layer a second motor");
     assert.strictEqual(engine.setDriveMotor("rp0", true), true,
@@ -256,16 +256,16 @@ async function run() {
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
         "remount during coast-down restarts the existing motor");
     assert.strictEqual(engine._loops["drive-spindle-rk0"], spindle,
-        "remount cancels coast-down without layering a second spindle");
+        "a renewed motor request cancels coast-down without layering a second spindle");
     assert.strictEqual(rkOscillators[0].frequency.lastExponentialRamp.at, 1 + 0.45,
-        "remount ramps the spindle back to nominal speed");
+        "the renewed request ramps the spindle back to nominal speed");
     assert.strictEqual(engine.setDriveMotor("rk0", false), true,
         "the restarted spindle can coast down again");
     const coastedSpindle = engine._loops["drive-spindle-rk0"];
     const oscillatorCountBeforeRestart = engine._context.oscillators.length;
     engine._context.currentTime = 1 + 4.0; // beyond the 3.8 s coast-down deadline
     assert.strictEqual(engine.setDriveMotor("rk0", true), true,
-        "mount after a completed coast-down starts a fresh spindle");
+        "a motor request after completed coast-down starts a fresh spindle");
     assert.notStrictEqual(engine._loops["drive-spindle-rk0"], coastedSpindle,
         "an expired coast-down handle is not reused");
     assert.strictEqual(engine._context.oscillators.length, oscillatorCountBeforeRestart + 2,
@@ -385,7 +385,7 @@ async function run() {
         "disposing the engine clears desired spindle states");
     engine.dispose(); // idempotent
 
-    // A drive can be mounted before the browser permits audio playback.
+    // A drive can request its motor before the browser permits audio playback.
     // Its desired state must survive until the first gesture unlock.
     const pendingMotorEngine = new AudioEngine();
     assert.strictEqual(pendingMotorEngine.setDriveMotor("rk2", true), false,

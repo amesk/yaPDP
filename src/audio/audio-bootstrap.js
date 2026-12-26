@@ -10,4 +10,9 @@
 (function (root) {
     if (!root || !root.AudioEngine) return;
     if (!root.yapdpAudio) root.yapdpAudio = new root.AudioEngine();
+    // Disk activity can precede this script on a fast cold start. Reconcile
+    // the already-recorded desired motor states once the engine exists.
+    if (typeof root.__yapdpSyncDriveMotors === "function") {
+        root.__yapdpSyncDriveMotors();
+    }
 })(typeof window !== "undefined" ? window : null);
