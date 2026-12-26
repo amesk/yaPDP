@@ -54,7 +54,7 @@ The CPU module directly uses:
 - an additional 60 ms timeout for the guest RESET instruction's reset interval;
 - a 10 ms retry timer in `startWhenReady()`.
 
-The 12 ms batch is a cooperative-yield policy, not PDP-11 hardware timing. The 4 ms idle wake-up is a host polling policy, not guest time. The 60 ms RESET interval is guest-visible emulation behaviour and must retain its semantics when the scheduler changes.
+The 12 ms batch is a cooperative-yield policy, not PDP-11 hardware timing. The 4 ms idle wake-up is a host polling policy, not guest time. The 60 ms RESET interval is guest-visible emulation behaviour and must retain its semantics when the scheduler changes. There is also a clock-domain mismatch today: the CPU batch budget uses wall-clock `Date.now()`, while the deadline queue is built around `performance.now()` (with a `Date.now()` fallback). These values are used for separate relative calculations today; a new scheduler must use one injected monotonic clock for runtime deadlines and slice budgeting, and must never compare absolute timestamps from different clock domains.
 
 The runtime should receive an injected monotonic clock and scheduler/host driver. It should not call browser globals directly. A Worker host can use Worker timers; a Node host can use Node timers; tests can use deterministic/fake scheduling. The design must not assume Worker timers are exempt from browser background throttling.
 
