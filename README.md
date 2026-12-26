@@ -133,6 +133,7 @@ For build instructions and toolchain configuration, see [`docs/BUILDING.md`](doc
 * **Known Issues:** Bugs and their workarounds, honestly listed: [`docs/known-issues.md`](docs/known-issues.md).
 * **Contributing:** How to propose code, documentation, historical material, and reproducible machine states: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 * **Roadmap:** Where the machine is heading next: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+* **Audio Engine:** The shared audio subsystem — one AudioContext, named buses, disk spindle and controller sounds, and the acceptance criteria behind the soundscape: [`docs/AUDIO-ENGINE.md`](docs/AUDIO-ENGINE.md).
 * **DevLog publishing workflow:** How to publish articles from a release-based Support branch without deploying untested emulator changes: [`docs/DEVLOG.md`](docs/DEVLOG.md).
 * **State Format:** The `.state` container, manifest schema versioning, the newer-snapshot warning and the evolution plan: [`docs/STATE-FORMAT.md`](docs/STATE-FORMAT.md).
 * **Image Version Registry:** Rules for image identity, version numbering, immutable publication, and long-term availability of published image content: [`docs/image-registry.md`](docs/image-registry.md).
