@@ -152,8 +152,11 @@ var StepEngine = (function () {
         if (!needle || !after) return false;
         var bufferStart = outputPosition - outputBuffer.length;
         var offset = Math.max(0, (Number(mark) || 0) - bufferStart);
-        var anchor = outputBuffer.indexOf(after, offset);
-        return anchor !== -1 &&
+        // A guest may print the same phase banner more than once (for
+        // example, before and after an automatic reboot). Only prompts after
+        // the most recent occurrence belong to the current phase.
+        var anchor = outputBuffer.lastIndexOf(after);
+        return anchor >= offset &&
             outputBuffer.indexOf(needle, anchor + after.length) !== -1;
     }
 

@@ -140,8 +140,8 @@ function harness(options) {
             return output.indexOf(needle, mark) !== -1;
         },
         outputContainsAfterSince: function (needle, after, mark) {
-            const anchor = output.indexOf(after, mark);
-            return anchor !== -1 && output.indexOf(needle, anchor + after.length) !== -1;
+            const anchor = output.lastIndexOf(after);
+            return anchor >= mark && output.indexOf(needle, anchor + after.length) !== -1;
         },
         sendBytes: function (bytes) { sent.push(bytes); },
         stepBytes: function (step) { return [step.send]; },
@@ -195,8 +195,29 @@ function testRunStepsPassesSequenceOutputMark() {
         "runSteps must pass its sequence-start output mark to phase-aware waits");
 }
 
+function testOutputContainsAfterSinceUsesLastPhaseMarker() {
+    const sandbox = {
+        outputBuffer: "BSD banner login: BSD banner",
+        outputPosition: "BSD banner login: BSD banner".length,
+    };
+    vm.createContext(sandbox);
+    const fn = vm.runInContext(
+        extractBlock(SOURCE, "function outputContainsAfterSince") +
+            "\\noutputContainsAfterSince",
+        sandbox
+    );
+
+    assert.strictEqual(fn("login:", "BSD banner", 0), false,
+        "a prompt after an earlier banner must not satisfy the most recent phase");
+    sandbox.outputBuffer += "login:";
+    sandbox.outputPosition += "login:".length;
+    assert.strictEqual(fn("login:", "BSD banner", 0), true,
+        "a prompt after the most recent banner must satisfy the phase wait");
+}
+
 function run() {
     testRunStepsPassesSequenceOutputMark();
+    testOutputContainsAfterSinceUsesLastPhaseMarker();
     assert.ok(SOURCE.indexOf("function waitForPrompt") !== -1,
         "src/step-engine.js has no waitForPrompt — the extractor marker is stale");
 
@@ -274,7 +295,29 @@ function run() {
             "login after the already-printed BSD banner must release root");
     }
 
-    // --- 5. a fresh prompt releases on the next poll, not at the timeout --
+    // --- 5. a repeated phase marker invalidates prompts from the old phase
+    {
+        const banner = "2.11 BSD UNIX (yapdp.local) (console)";
+        const h = harness({
+            initialOutput: banner + "login: " + banner
+        });
+        h.start([{
+            send: "root",
+            waitFor: "login:",
+            waitForAfter: banner
+        }], 0, 800, 0);
+
+        h.clock.run(h.pollMs * 3);
+        assert.deepStrictEqual(h.sent, [],
+            "a login prompt after an earlier banner must not release root after a reboot banner");
+
+        h.prompt("login:");
+        h.clock.run(h.pollMs + 800);
+        assert.deepStrictEqual(h.sent, [["root"]],
+            "only a login prompt after the most recent phase banner may release root");
+    }
+
+    // --- 6. a fresh prompt releases on the next poll, not at the timeout --
     {
         const h = harness({});
         h.start([{ send: "root", waitFor: "login:" }], 0, 800);
