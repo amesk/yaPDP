@@ -236,10 +236,13 @@ var StepEngine = (function () {
 
     // Wait for a prompt to appear in the console output, then send the step.
     // Calls onDone() when the step is sent, or onCancel() when cancelled.
-    function waitForPrompt(step, ctx, onDone, onCancel) {
+    function waitForPrompt(step, ctx, onDone, onCancel, sequenceOutputMark) {
         var startedAt = logicalNow();
-        // Only output produced after this wait starts may satisfy its prompt.
+        // A phase marker may have appeared after this sequence began but before
+        // this particular prompt wait. Keep ordinary prompts scoped to the wait.
         var outputStartedAt = outputMark();
+        var phaseOutputMark = (sequenceOutputMark === undefined || sequenceOutputMark === null)
+            ? outputStartedAt : sequenceOutputMark;
         var waitTimeoutMs = ctx.waitTimeoutMs || WAIT_TIMEOUT_MS;
         var waitPollMs = ctx.waitPollMs || WAIT_POLL_MS;
 
@@ -249,7 +252,7 @@ var StepEngine = (function () {
                 return;
             }
             var promptSeen = step.waitForAfter
-                ? outputContainsAfterSince(step.waitFor, step.waitForAfter, outputStartedAt)
+                ? outputContainsAfterSince(step.waitFor, step.waitForAfter, phaseOutputMark)
                 : outputContainsSince(step.waitFor, outputStartedAt);
             if (promptSeen || logicalNow() - startedAt > waitTimeoutMs) {
                 // Prompt seen (or timed out): optionally settle, then send the
@@ -284,6 +287,9 @@ var StepEngine = (function () {
     //   waitTimeoutMs   — number, optional, default 45000
     //   waitPollMs      — number, optional, default 200
     function runSteps(steps, ctx) {
+        // The sequence starts after its caller has cleared stale console output.
+        // Phase anchors can arrive between two steps, before a later wait begins.
+        var sequenceOutputMark = outputMark();
         return new Promise(function (resolve) {
             var stepIndex = 0;
 
@@ -317,7 +323,7 @@ var StepEngine = (function () {
                         next();
                     }, function () {
                         resolve();
-                    });
+                    }, sequenceOutputMark);
                 } else {
                     scheduleTimeout(function () {
                         if (typeof ctx.isCancelled === "function" && ctx.isCancelled()) {

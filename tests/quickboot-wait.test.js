@@ -153,7 +153,7 @@ function harness(options) {
         timeoutMs: timeoutMs,
         pollMs: pollMs,
         prompt: function (text) { output += text || "login:"; },
-        start: function (steps, index, base) {
+        start: function (steps, index, base, sequenceOutputMark) {
             var step = steps[index];
             var ctx = {
                 isCancelled: function () { return cancelled; },
@@ -165,7 +165,8 @@ function harness(options) {
             };
             loaded.waitFor(step, ctx,
                 function onDone() { advanced.push(index + 1); },
-                function onCancel() { /* cancelled */ }
+                function onCancel() { /* cancelled */ },
+                sequenceOutputMark
             );
         },
         abort: function () { cancelled = true; },
@@ -173,7 +174,29 @@ function harness(options) {
     };
 }
 
+function testRunStepsPassesSequenceOutputMark() {
+    const queue = [];
+    let capturedMark = null;
+    const sandbox = {
+        Promise,
+        outputMark: function () { return 73; },
+        scheduleTimeout: function (fn) { queue.push(fn); },
+        delayFor: function () { return 0; },
+        waitForPrompt: function (step, ctx, onDone, onCancel, mark) {
+            capturedMark = mark;
+        },
+    };
+    vm.createContext(sandbox);
+    const fn = vm.runInContext(
+        extractBlock(SOURCE, "function runSteps") + "\\nrunSteps",
+        sandbox);
+    fn([{ send: "root", waitFor: "login:", waitForAfter: "BSD banner" }], {});
+    assert.strictEqual(capturedMark, 73,
+        "runSteps must pass its sequence-start output mark to phase-aware waits");
+}
+
 function run() {
+    testRunStepsPassesSequenceOutputMark();
     assert.ok(SOURCE.indexOf("function waitForPrompt") !== -1,
         "src/step-engine.js has no waitForPrompt — the extractor marker is stale");
 
@@ -229,29 +252,26 @@ function run() {
             "the new getty prompt must release the step");
     }
 
-    // --- 4. an early prompt is ignored until its required phase marker ---
+    // --- 4. a phase marker printed between steps remains visible to the wait ---
     {
-        const h = harness({});
+        const banner = "2.11 BSD UNIX (yapdp.local) (console)";
+        // This output arrived after the sequence began, but before its second
+        // step started waiting. An earlier login: must still be ignored.
+        const h = harness({ initialOutput: "login: " + banner });
         h.start([{
             send: "root",
             waitFor: "login:",
-            waitForAfter: "2.11 BSD UNIX (yapdp.local) (console)"
-        }], 0, 800);
+            waitForAfter: banner
+        }], 0, 800, 0);
 
-        h.prompt("login:");
         h.clock.run(h.pollMs * 3);
         assert.deepStrictEqual(h.sent, [],
             "a login prompt before the BSD system banner must not release root");
 
-        h.prompt("2.11 BSD UNIX (yapdp.local) (console)");
-        h.clock.run(h.pollMs * 2);
-        assert.deepStrictEqual(h.sent, [],
-            "the system banner alone is not a login prompt");
-
         h.prompt("login:");
         h.clock.run(h.pollMs + 800);
         assert.deepStrictEqual(h.sent, [["root"]],
-            "login after the BSD system banner must release root");
+            "login after the already-printed BSD banner must release root");
     }
 
     // --- 5. a fresh prompt releases on the next poll, not at the timeout --
