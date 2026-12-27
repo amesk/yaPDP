@@ -118,9 +118,9 @@ function runningGuestEntersInstructionLoop() {
     assert.strictEqual(x.h.cpu.haltReason, null,
         "resuming RUN clears the previous stop record");
     assert.deepStrictEqual(x.h.events, [
-        "timers", "callbacks", "timers", "instruction",
+        "timers", "callbacks", "timers", "instruction", "poll",
         "schedule:4", "lights"
-    ], "RUN dispatches callbacks and deadlines before executing an instruction");
+    ], "RUN dispatches callbacks and deadlines before executing an instruction and polling devices");
 }
 
 function stepExecutesExactlyOneInstruction() {
