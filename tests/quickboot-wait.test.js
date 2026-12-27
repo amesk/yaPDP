@@ -203,7 +203,7 @@ function testOutputContainsAfterSinceUsesLastPhaseMarker() {
     vm.createContext(sandbox);
     const fn = vm.runInContext(
         extractBlock(SOURCE, "function outputContainsAfterSince") +
-            "\\noutputContainsAfterSince",
+            "\noutputContainsAfterSince",
         sandbox
     );
 
