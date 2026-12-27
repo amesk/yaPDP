@@ -25,7 +25,7 @@ function extractProcessor() {
     return source.slice(start, end);
 }
 
-function createHarness(runState, paused) {
+function createHarness(runState, paused, resetDue) {
     const events = [];
     const cpu = {
         runState,
@@ -41,7 +41,7 @@ function createHarness(runState, paused) {
         STATE_RUN: 0,
         EmulationControl: { isPaused: () => !!paused },
         resetDelayController: {
-            isDue() { events.push("resetDue"); return false; },
+            isDue() { events.push("resetDue"); return !!resetDue; },
             clear() { events.push("resetClear"); },
         },
         iopage: {
@@ -95,6 +95,23 @@ function haltedGuestDoesNotDispatchAsyncGuestCallbacks() {
     console.log("PASS CPU orchestration: HALT callback isolation");
 }
 
+
+function resettingGuestChecksCompletionWithoutDispatchingGuestCallbacks() {
+    const h = createHarness(1, false, false);
+    h.run();
+
+    assert.deepStrictEqual(h.events, [
+        "resetDue",
+        "deviceDeadlines",
+        "nextDeadline",
+        "schedule:1.5",
+        "updateLights",
+    ], "RESET checks its delay at the safe point but does not dispatch guest callbacks");
+    assert.strictEqual(h.cpu.runState, 1,
+        "an incomplete RESET interval keeps the guest in RESET");
+    console.log("PASS CPU orchestration: RESET safe-point ordering");
+}
+
 function hostPauseStopsBeforeMachineOrPresentationWork() {
     const h = createHarness(2, true);
     h.run();
@@ -108,5 +125,6 @@ function hostPauseStopsBeforeMachineOrPresentationWork() {
 
 waitingGuestDispatchesDeadlinesBeforeAsyncCompletions();
 haltedGuestDoesNotDispatchAsyncGuestCallbacks();
+resettingGuestChecksCompletionWithoutDispatchingGuestCallbacks();
 hostPauseStopsBeforeMachineOrPresentationWork();
 console.log("\nAll CPU runtime orchestration tests passed.");
