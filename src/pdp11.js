@@ -1743,45 +1743,10 @@ function cancelPdp11Processor() {
     }
 }
 
-function pdp11Processor() {
+function executePdp11Instructions() {
     "use strict";
-    if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
-
-    // Apply guest RESET completion only from the CPU scheduler's safe point.
-    if (CPU.runState === STATE_RESET && resetDelayController.isDue()) {
-        resetDelayController.clear();
-        CPU.runState = STATE_RUN;
-    }
-
     let dst, instruction, src, reg, result, virtualAddress;
     let loopTime, loopCount;
-
-    // Arm/disarm the STEP marker for this batch: STATE_STEP runs one
-    // instruction and leaves the CPU halted by design (see notifyCpuHalt).
-    CPU.stepActive = (CPU.runState === STATE_STEP) ? 1 : 0;
-    // Resuming clears the "last stop" record, whichever control did it
-    // (panel CONT/START, boot, state restore) — no caller has to remember.
-    if (CPU.runState === STATE_RUN && CPU.haltReason) CPU.haltReason = null;
-
-    // Deliver due device deadlines (shared queue) before the state switch, so
-    // a deadline that matures while the CPU waits or halts can still wake it
-    // (the loop re-arms every 4 ms in every state). Adapters without the
-    // method — older test builds — are tolerated, and an empty queue costs
-    // one length check.
-    if (typeof iopage !== 'undefined' && typeof iopage.processPendingTimers === 'function') {
-        iopage.processPendingTimers();
-    }
-
-    // Async disk I/O completions must also make progress while the guest is
-    // waiting. Dispatch them here, in the CPU scheduler context and after
-    // device deadlines, but do not run queued guest callbacks in HALT/RESET.
-    // A controller completion may change WAIT to RUN; the same pass then
-    // enters the normal instruction loop below.
-    if (CPU.runState === STATE_WAIT &&
-        typeof iopage !== 'undefined' &&
-        typeof iopage.processPendingCallbacks === 'function') {
-        iopage.processPendingCallbacks();
-    }
 
     switch (CPU.runState) {
         case STATE_STEP:
@@ -2835,17 +2800,40 @@ function pdp11Processor() {
             }
     }
 
-    // Wake on the next device deadline instead of the fixed 4 ms idle tick:
-    // a WAITing guest gets its DL11 DONE interrupt from the shared queue, so
-    // a slower tick would pace console output at a fraction of 9600 baud.
-    // A due time that is already closer only shortens this idle wait.
-    let nextTick = 4;
-    if (typeof iopage !== 'undefined' && typeof iopage.nextTimerDelay === 'function') {
-        const due = iopage.nextTimerDelay();
-        if (typeof due === 'number' && due >= 0 && due < nextTick) nextTick = due;
+}
+
+var pdp11CpuRuntimeDriver = null;
+
+function pdp11Processor() {
+    "use strict";
+    if (!pdp11CpuRuntimeDriver) {
+        const createDriver = typeof window !== "undefined" &&
+            window.yapdpCore && window.yapdpCore.createCpuRuntimeDriver;
+        if (typeof createDriver !== "function") {
+            throw new Error("CPU runtime driver module is not loaded");
+        }
+        pdp11CpuRuntimeDriver = createDriver({
+            cpu: CPU,
+            states: { RUN: STATE_RUN, RESET: STATE_RESET, WAIT: STATE_WAIT, HALT: STATE_HALT, STEP: STATE_STEP },
+            isPaused: function () {
+                return typeof EmulationControl !== "undefined" && EmulationControl.isPaused();
+            },
+            resetDelayController: resetDelayController,
+            processPendingTimers: function () {
+                if (typeof iopage !== "undefined" && typeof iopage.processPendingTimers === "function") iopage.processPendingTimers();
+            },
+            processPendingCallbacks: function () {
+                if (typeof iopage !== "undefined" && typeof iopage.processPendingCallbacks === "function") iopage.processPendingCallbacks();
+            },
+            executeInstructions: executePdp11Instructions,
+            nextTimerDelay: function () {
+                return typeof iopage !== "undefined" && typeof iopage.nextTimerDelay === "function" ? iopage.nextTimerDelay() : undefined;
+            },
+            schedule: schedulePdp11Processor,
+            updateLights: updateLights
+        });
     }
-    schedulePdp11Processor(nextTick);
-    updateLights();
+    pdp11CpuRuntimeDriver.runPass();
 }
 
 

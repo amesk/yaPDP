@@ -2,9 +2,9 @@
 /**
  * CPU runtime-pass characterization.
  *
- * Execute the production pdp11Processor() pass with a deterministic CPU and
- * host boundary. These tests pin state dispatch and service ordering before
- * the pass is split into a host-neutral runtime driver.
+ * Execute the production instruction callback through the host-neutral
+ * runtime driver with a deterministic CPU and host boundary. These tests pin
+ * the integrated state dispatch and service ordering.
  */
 "use strict";
 
@@ -12,18 +12,20 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createCpuRuntimeDriver } = require("../src/core/cpu-runtime-driver.js");
 
 const ROOT = path.join(__dirname, "..");
 const source = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
 
 function loadProcessor(h) {
-    const start = source.indexOf("function pdp11Processor()");
+    const start = source.indexOf("function executePdp11Instructions()");
     const end = source.indexOf("\n\nvar panel", start);
     assert.ok(start >= 0 && end > start,
         "production pdp11Processor() has a stable extraction boundary");
 
     const sandbox = {
         CPU: h.cpu,
+        window: { yapdpCore: { createCpuRuntimeDriver } },
         STATE_RUN: 0,
         STATE_RESET: 1,
         STATE_WAIT: 2,
@@ -55,6 +57,7 @@ function loadProcessor(h) {
     };
 
     vm.runInNewContext(source.slice(start, end) +
+        "\n" + source.slice(source.indexOf("function pdp11Processor()"), source.indexOf("\n\nvar panel")) +
         "\nthis.runPass = pdp11Processor;", sandbox);
     return () => sandbox.runPass();
 }
