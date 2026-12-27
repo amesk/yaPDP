@@ -247,7 +247,27 @@ function run() {
             "the wait polled more often than the interval allows: " + spentEarly);
     }
 
-    // --- 2. a stale prompt cannot release a later step --------------------
+    // --- 2. a step can extend the default prompt-wait budget ---------------
+    {
+        const h = harness({});
+        h.start([{
+            send: "root",
+            waitFor: "login:",
+            waitTimeoutMs: h.timeoutMs * 2
+        }], 0, 800);
+
+        h.clock.run(h.timeoutMs + h.pollMs);
+        assert.deepStrictEqual(h.sent, [],
+            "a step-specific budget must override the shorter default timeout");
+
+        h.clock.run(h.timeoutMs * 2 + h.pollMs * 2 + 800);
+        assert.deepStrictEqual(h.sent, [["root"]],
+            "the step must still use its own timeout fallback when the prompt never appears");
+        assert.deepStrictEqual(h.advanced, [1],
+            "the sequence must advance after the step-specific budget expires");
+    }
+
+    // --- 3. a stale prompt cannot release a later step --------------------
     {
         const h = harness({ initialOutput: "login:" });
         h.start([{ send: "root", waitFor: "login:" }], 0, 800);

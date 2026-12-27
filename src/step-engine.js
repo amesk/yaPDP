@@ -246,7 +246,8 @@ var StepEngine = (function () {
         var outputStartedAt = outputMark();
         var phaseOutputMark = (sequenceOutputMark === undefined || sequenceOutputMark === null)
             ? outputStartedAt : sequenceOutputMark;
-        var waitTimeoutMs = ctx.waitTimeoutMs || WAIT_TIMEOUT_MS;
+        var waitTimeoutMs = (step.waitTimeoutMs !== undefined)
+            ? step.waitTimeoutMs : (ctx.waitTimeoutMs || WAIT_TIMEOUT_MS);
         var waitPollMs = ctx.waitPollMs || WAIT_POLL_MS;
 
         function poll() {
