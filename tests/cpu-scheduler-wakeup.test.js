@@ -12,6 +12,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createHostScheduler } = require("../src/core/host-scheduler.js");
 
 const ROOT = path.join(__dirname, "..");
 const source = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
@@ -33,8 +34,8 @@ function createHarness() {
     let onProcessor = null;
 
     const sandbox = {
-        // The extracted production functions share this script-level state.
-        pdp11ProcessorTimer: null,
+        // The production wrappers delegate to the real host scheduler module.
+        pdp11HostScheduler: null,
         setTimeout(callback, delay) {
             const handle = { id: nextId++, callback, delay };
             timers.set(handle.id, handle);
@@ -49,6 +50,13 @@ function createHarness() {
             if (onProcessor) onProcessor();
         },
     };
+
+    sandbox.pdp11HostScheduler = createHostScheduler({
+        setTimeout: sandbox.setTimeout,
+        clearTimeout: sandbox.clearTimeout,
+        isPaused: () => paused,
+        onWake: () => sandbox.pdp11Processor(),
+    });
 
     vm.runInNewContext(
         extractFunction("schedulePdp11Processor", "cancelPdp11Processor") +

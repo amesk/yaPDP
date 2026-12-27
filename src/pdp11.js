@@ -1703,9 +1703,27 @@ function createResetDelayController(nowFn) {
 
 var resetDelayController = createResetDelayController();
 
+// The host scheduler owns only the pending wake-up handle. The CPU loop
+// remains here and is invoked synchronously by the injected host callback.
+// Keep the inline fallback for legacy harnesses that load pdp11.js alone.
 var pdp11ProcessorTimer = null;
+var pdp11HostScheduler = (typeof window !== "undefined" &&
+    window.yapdpCore && typeof window.yapdpCore.createHostScheduler === "function")
+    ? window.yapdpCore.createHostScheduler({
+        setTimeout: function (fn, delay) { return setTimeout(fn, delay); },
+        clearTimeout: function (handle) { clearTimeout(handle); },
+        isPaused: function () {
+            return typeof EmulationControl !== "undefined" && EmulationControl.isPaused();
+        },
+        onWake: function () { pdp11Processor(); }
+    })
+    : null;
 
 function schedulePdp11Processor(delay) {
+    if (pdp11HostScheduler) {
+        pdp11HostScheduler.schedule(delay);
+        return;
+    }
     if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
     if (pdp11ProcessorTimer !== null) return;
     pdp11ProcessorTimer = setTimeout(function () {
@@ -1715,6 +1733,10 @@ function schedulePdp11Processor(delay) {
 }
 
 function cancelPdp11Processor() {
+    if (pdp11HostScheduler) {
+        pdp11HostScheduler.cancel();
+        return;
+    }
     if (pdp11ProcessorTimer !== null) {
         clearTimeout(pdp11ProcessorTimer);
         pdp11ProcessorTimer = null;

@@ -200,6 +200,7 @@ async function bootHeadless(opts = {}) {
   load(sb, "assets/vendor/fzstd.js");
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/bootcode.js");
+  load(sb, "src/core/host-scheduler.js");
   load(sb, "src/pdp11.js");
   load(sb, "src/fpp.js");
 
