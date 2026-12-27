@@ -253,6 +253,7 @@ function trapFrameMarkers(sb) {
 async function synchronousTrapInsideIsrCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -355,6 +356,7 @@ async function synchronousTrapInsideIsrCore() {
 async function trapFrameLifoCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -483,6 +485,7 @@ async function trapFrameLifoCore() {
 async function abandonedEmtFrameCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -615,6 +618,7 @@ async function abandonedEmtFrameCore() {
 async function abandonedHardwareFrameCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -745,6 +749,7 @@ function enableKernelMmu(CPU, nonResidentPage) {
 async function stackFaultInRtiCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -844,6 +849,7 @@ async function run() {
   const sb = makeSandbox();
   // CPU_TYPE lives in pdp11-panel.js and the core reads it at load time.
   load(sb, "src/pdp11-panel.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 

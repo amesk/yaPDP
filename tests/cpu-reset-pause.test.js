@@ -86,30 +86,28 @@ function controllerContract() {
 }
 
 function cpuIntegration() {
+    const driverSource = fs.readFileSync(
+        path.join(ROOT, "src", "core", "cpu-runtime-driver.js"), "utf8");
     const procAt = cpuSource.indexOf("function pdp11Processor()");
     const pauseAt = cpuSource.indexOf('EmulationControl.register("pdp11"');
     const resetAt = cpuSource.indexOf("case 5: // RESET 000005");
     const resetEnd = cpuSource.indexOf("case 2: // RTI 000002", resetAt);
     assert.ok(procAt >= 0 && pauseAt >= 0 && resetAt >= 0 && resetEnd > resetAt);
-
     const processor = cpuSource.slice(procAt, pauseAt);
     const pauseHandlers = cpuSource.slice(pauseAt);
     const resetInstruction = cpuSource.slice(resetAt, resetEnd);
-
-    const hostPauseGuard = processor.indexOf("EmulationControl.isPaused()");
-    const dueCheck = processor.indexOf("CPU.runState === STATE_RESET && resetDelayController.isDue()");
-    const stateSwitch = processor.indexOf("switch (CPU.runState)");
-    assert.ok(hostPauseGuard >= 0 && dueCheck > hostPauseGuard && dueCheck < stateSwitch,
-        "RESET completion is checked after host-pause guard and before guest-state dispatch");
-    assert.ok(processor.includes("resetDelayController.clear();") &&
-        processor.includes("CPU.runState = STATE_RUN;"),
-        "the scheduler safe point applies and clears the RESET completion");
-
-    assert.ok(resetInstruction.includes("resetDelayController.start(60);"),
-        "the RESET instruction arms the guest interval");
-    assert.ok(!resetInstruction.includes("setTimeout"),
-        "the RESET instruction no longer mutates CPU state from a host timer callback");
-
+    const pauseGuard = driverSource.indexOf("if (options.isPaused()) return;");
+    const dueCheck = driverSource.indexOf(
+        "cpu.runState === states.RESET && resetDelayController.isDue()");
+    const clearAt = driverSource.indexOf("resetDelayController.clear();", dueCheck);
+    const resumeAt = driverSource.indexOf("cpu.runState = states.RUN;", clearAt);
+    assert.ok(pauseGuard >= 0 && dueCheck > pauseGuard && clearAt > dueCheck && resumeAt > clearAt,
+        "driver checks host pause before completing guest RESET at its safe point");
+    assert.ok(processor.includes("pdp11CpuRuntimeDriver.runPass()") &&
+        processor.includes("resetDelayController: resetDelayController"),
+        "production processor delegates to a driver wired to the RESET controller");
+    assert.ok(resetInstruction.includes("resetDelayController.start(60);"));
+    assert.ok(!resetInstruction.includes("setTimeout"));
     const pauseHandler = pauseHandlers.slice(0, pauseHandlers.indexOf("resume: function"));
     const resumeHandler = pauseHandlers.slice(pauseHandlers.indexOf("resume: function"));
     assert.ok(pauseHandler.indexOf("resetDelayController.pause();") <
@@ -118,10 +116,8 @@ function cpuIntegration() {
     assert.ok(resumeHandler.indexOf("resetDelayController.resume();") <
         resumeHandler.indexOf("schedulePdp11Processor(0);"),
         "host resume restores RESET time before restarting the scheduler");
-
-    console.log("PASS RESET CPU integration: safe-point completion and host lifecycle wiring");
+    console.log("PASS RESET CPU integration: driver safe-point completion and host lifecycle wiring");
 }
-
 controllerContract();
 cpuIntegration();
 console.log("\nAll RESET pause tests passed.");

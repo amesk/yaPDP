@@ -126,32 +126,26 @@ async function run() {
             "the uncancelled disk continuation still performs DMA after controller reset");
     }
 
-    // Pin the scheduler policy: in WAIT, callbacks are drained after due
-    // device deadlines and before the state switch. A completion may change
-    // WAIT to RUN so this pass can execute instructions. HALT/RESET do not
-    // enter this pre-dispatch path; RUN retains its per-instruction drain.
+    // Pin scheduler policy across the new ownership boundaries.
     const cpuSource = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
+    const driverSource = fs.readFileSync(
+        path.join(ROOT, "src", "core", "cpu-runtime-driver.js"), "utf8");
     const processorAt = cpuSource.indexOf("function pdp11Processor()");
-    assert.notStrictEqual(processorAt, -1, "pdp11Processor() exists");
-    const switchAt = cpuSource.indexOf("switch (CPU.runState)", processorAt);
-    const waitGuardAt = cpuSource.indexOf("if (CPU.runState === STATE_WAIT &&", processorAt);
-    const waitDrainAt = cpuSource.indexOf("iopage.processPendingCallbacks()", waitGuardAt);
-    const runAt = cpuSource.indexOf("case STATE_RUN:", switchAt);
-    const runDrainAt = cpuSource.indexOf("iopage.processPendingCallbacks()", runAt);
-    const runEndAt = cpuSource.indexOf("while (CPU.runState === STATE_RUN);", runAt);
-    const timersAt = cpuSource.indexOf("iopage.processPendingTimers()", processorAt);
-    assert.ok(timersAt > processorAt && timersAt < waitGuardAt,
+    const driverCallAt = cpuSource.indexOf("pdp11CpuRuntimeDriver.runPass()", processorAt);
+    const timersAt = driverSource.indexOf("options.processPendingTimers()");
+    const waitGuardAt = driverSource.indexOf("if (cpu.runState === states.WAIT)");
+    const waitDrainAt = driverSource.indexOf("options.processPendingCallbacks()", waitGuardAt);
+    const executeAt = cpuSource.indexOf("function executePdp11Instructions()");
+    const runCallbackAt = cpuSource.indexOf("iopage.processPendingCallbacks()", executeAt);
+    const runTimersAt = cpuSource.indexOf("iopage.processPendingTimers()", executeAt);
+    const runEndAt = cpuSource.indexOf("while (CPU.runState === STATE_RUN);", executeAt);
+    assert.ok(processorAt >= 0 && driverCallAt > processorAt,
+        "pdp11Processor delegates to the runtime driver");
+    assert.ok(timersAt >= 0 && waitGuardAt > timersAt && waitDrainAt > waitGuardAt,
         "due device deadlines are processed before WAIT completions");
-    assert.ok(waitGuardAt > timersAt && waitDrainAt > waitGuardAt && waitDrainAt < switchAt,
-        "WAIT callbacks are dispatched before state selection");
-    assert.ok(runAt > switchAt && runDrainAt > runAt && runDrainAt < runEndAt,
-        "RUN callbacks retain their existing per-instruction dispatch point");
-    assert.ok(
-        waitGuardAt >= 0 &&
-        cpuSource.slice(waitGuardAt, waitDrainAt).includes("CPU.runState === STATE_WAIT &&"),
-        "pre-dispatch callback drain is restricted to WAIT");
-    assert.ok(waitDrainAt < switchAt,
-        "callback dispatch completes before the state switch re-reads runState");
+    assert.ok(executeAt >= 0 && runCallbackAt > executeAt &&
+        runTimersAt > runCallbackAt && runEndAt > runTimersAt,
+        "RUN/STEP retains callback then deadline servicing per instruction");
 
     console.log("disk-callback-wait.test.js: current WAIT callback deferral characterized");
 }

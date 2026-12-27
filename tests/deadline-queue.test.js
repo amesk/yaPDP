@@ -183,46 +183,34 @@ function fakeClock(start) {
 })();
 
 // ----------------------------------------------------------------------
-// 4. pdp11Processor drains the queue — before the switch and per instruction
+// 4. CPU runtime driver owns pass-level draining; instruction loop owns
+//    per-instruction draining while RUN/STEP executes.
 // ----------------------------------------------------------------------
-(function cpuLoopCallsDrain() {
-    const src = read("src/pdp11.js");
-
-    const procAt = src.indexOf("function pdp11Processor()");
-    assert.ok(procAt !== -1, "pdp11Processor() found in src/pdp11.js");
-
-    const switchAt = src.indexOf("switch (CPU.runState)", procAt);
-    assert.ok(switchAt !== -1, "state switch found inside pdp11Processor()");
-
-    const runCaseAt = src.indexOf("case STATE_RUN:", switchAt);
-    assert.ok(runCaseAt !== -1, "STATE_RUN case found after the switch");
-
-    const runEndAt = src.indexOf("while (CPU.runState === STATE_RUN);", runCaseAt);
-    assert.ok(runEndAt !== -1, "run loop terminator found");
-
-    const calls = [];
-    let at = src.indexOf("iopage.processPendingTimers", procAt);
-    while (at !== -1) {
-        calls.push(at);
-        at = src.indexOf("iopage.processPendingTimers", at + 1);
-    }
-    assert.ok(calls.length >= 2,
-        "pdp11Processor() must call iopage.processPendingTimers() in both places");
-
-    assert.ok(calls.some((i) => i > procAt && i < switchAt),
-        "a drain call must precede the state switch (covers WAIT/HALT/RESET)");
-    assert.ok(calls.some((i) => i > runCaseAt && i < runEndAt),
-        "a drain call must sit inside the STATE_RUN instruction loop");
-
-    // The call must be guarded for adapters/test builds without the method.
-    const preSwitch = src.slice(procAt, switchAt);
-    assert.ok(/typeof iopage\.processPendingTimers === 'function'|typeof iopage\.processPendingTimers === "function"/.test(preSwitch),
-        "the pre-switch drain call must be feature-guarded");
-    const runBody = src.slice(runCaseAt, runEndAt);
-    assert.ok(/typeof iopage\.processPendingTimers === 'function'|typeof iopage\.processPendingTimers === "function"/.test(runBody),
-        "the in-loop drain call must be feature-guarded");
-
-    console.log("PASS test 4: pdp11Processor() drains the queue before the switch and per instruction");
+(function cpuRuntimeDrainWiring() {
+    const cpu = read("src/pdp11.js");
+    const driver = read("src/core/cpu-runtime-driver.js");
+    const procAt = cpu.indexOf("function pdp11Processor()");
+    const driverCallAt = cpu.indexOf("pdp11CpuRuntimeDriver.runPass()", procAt);
+    assert.ok(procAt >= 0 && driverCallAt > procAt,
+        "pdp11Processor() delegates each pass to the CPU runtime driver");
+    const passWrapper = cpu.slice(procAt, driverCallAt);
+    assert.ok(passWrapper.includes("createCpuRuntimeDriver"),
+        "the processor lazily constructs the runtime driver");
+    assert.ok(passWrapper.includes("processPendingTimers") &&
+        passWrapper.includes("processPendingCallbacks"),
+        "the driver receives machine deadline and async completion drains");
+    const driverTimerAt = driver.indexOf("options.processPendingTimers()");
+    const waitGuardAt = driver.indexOf("if (cpu.runState === states.WAIT)");
+    const callbackAt = driver.indexOf("options.processPendingCallbacks()", waitGuardAt);
+    assert.ok(driverTimerAt >= 0 && waitGuardAt > driverTimerAt && callbackAt > waitGuardAt,
+        "pass-level deadlines are drained before WAIT completions");
+    const executeAt = cpu.indexOf("function executePdp11Instructions()");
+    const callbackInLoop = cpu.indexOf("iopage.processPendingCallbacks()", executeAt);
+    const timerInLoop = cpu.indexOf("iopage.processPendingTimers()", executeAt);
+    const loopEnd = cpu.indexOf("while (CPU.runState === STATE_RUN);", executeAt);
+    assert.ok(executeAt >= 0 && callbackInLoop > executeAt &&
+        timerInLoop > callbackInLoop && loopEnd > timerInLoop,
+        "RUN/STEP retains callback and deadline servicing inside the instruction loop");
+    console.log("PASS test 4: CPU runtime driver and instruction loop drain device deadlines");
 })();
-
 console.log("\nAll deadline-queue tests passed.");
