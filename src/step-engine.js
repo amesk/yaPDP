@@ -109,6 +109,8 @@ var StepEngine = (function () {
     // detect "login:" etc. instead of guessing timings.
     var MAX_BUFFER = 4096;
     var outputBuffer = "";
+    // Absolute output position distinguishes fresh prompts from earlier phases.
+    var outputPosition = 0;
 
     // Wait budget for a prompt; after this the step is sent anyway so the
     // sequence never stalls on a guest that does not print the expected text.
@@ -121,6 +123,7 @@ var StepEngine = (function () {
 
     function pushOutput(ch) {
         outputBuffer += String.fromCharCode(ch & 0x7F);
+        outputPosition++;
         if (outputBuffer.length > MAX_BUFFER) {
             outputBuffer = outputBuffer.slice(outputBuffer.length - MAX_BUFFER);
         }
@@ -132,6 +135,17 @@ var StepEngine = (function () {
 
     function outputContains(needle) {
         return !!needle && outputBuffer.indexOf(needle) !== -1;
+    }
+
+    function outputMark() {
+        return outputPosition;
+    }
+
+    function outputContainsSince(needle, mark) {
+        if (!needle) return false;
+        var bufferStart = outputPosition - outputBuffer.length;
+        var offset = Math.max(0, (Number(mark) || 0) - bufferStart);
+        return outputBuffer.indexOf(needle, offset) !== -1;
     }
 
     // ------------------------------------------------------------------
@@ -215,6 +229,8 @@ var StepEngine = (function () {
     // Calls onDone() when the step is sent, or onCancel() when cancelled.
     function waitForPrompt(step, ctx, onDone, onCancel) {
         var startedAt = logicalNow();
+        // Only output produced after this wait starts may satisfy its prompt.
+        var outputStartedAt = outputMark();
         var waitTimeoutMs = ctx.waitTimeoutMs || WAIT_TIMEOUT_MS;
         var waitPollMs = ctx.waitPollMs || WAIT_POLL_MS;
 
@@ -223,7 +239,7 @@ var StepEngine = (function () {
                 if (typeof onCancel === "function") onCancel();
                 return;
             }
-            if (outputContains(step.waitFor) ||
+            if (outputContainsSince(step.waitFor, outputStartedAt) ||
                 logicalNow() - startedAt > waitTimeoutMs) {
                 // Prompt seen (or timed out): optionally settle, then send the
                 // input and move on.
@@ -325,6 +341,8 @@ var StepEngine = (function () {
         clearConsole: clearConsole,
         clearOutput: clearOutput,
         outputContains: outputContains,
+        outputMark: outputMark,
+        outputContainsSince: outputContainsSince,
         sendBytes: sendBytes,
         runSteps: runSteps,
         WAIT_TIMEOUT_MS: WAIT_TIMEOUT_MS,
