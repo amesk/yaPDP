@@ -149,10 +149,10 @@ function resetCompletesOnlyAtTheSchedulerSafePoint() {
     due.run();
     assert.strictEqual(due.h.cpu.runState, 2,
         "a due RESET resumes instruction execution at the scheduler safe point");
-    assert.ok(due.h.events.indexOf("reset-clear") < due.h.events.indexOf("instruction"),
-        "RESET is cleared before the resumed guest instruction");
-    assert.ok(due.h.events.indexOf("timers") < due.h.events.indexOf("reset-clear"),
-        "due device deadlines are serviced before RESET completion");
+    assert.deepStrictEqual(due.h.events, [
+        "reset-clear", "timers", "callbacks", "timers", "instruction", "poll",
+        "schedule:4", "lights"
+    ], "RESET completes at pass entry, then the resumed RUN pass services deadlines and executes");
 }
 
 pausedHostDoesNotAdvanceGuest();
