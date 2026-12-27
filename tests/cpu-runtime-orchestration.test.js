@@ -85,12 +85,11 @@ function haltedGuestDoesNotDispatchAsyncGuestCallbacks() {
     h.run();
 
     assert.deepStrictEqual(h.events, [
-        "resetDue",
         "deviceDeadlines",
         "nextDeadline",
         "schedule:1.5",
         "updateLights",
-    ], "HALT still services device deadlines but does not run queued guest callbacks");
+    ], "HALT services device deadlines without checking RESET or dispatching guest callbacks");
     assert.strictEqual(h.cpu.runState, 3,
         "a HALT pass does not change the guest run state");
     console.log("PASS CPU orchestration: HALT callback isolation");
