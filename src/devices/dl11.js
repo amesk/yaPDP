@@ -117,6 +117,11 @@
             this._xmitLeft = 0;       // transmit ms left when frozen
             this._xmitDue = 0;        // transmit deadline
             this._xmitDeadlineId = null;  // transmit entry in the shared queue
+            this._breakTimer = null;       // operator BREAK fallback timer
+            this._breakDeadlineId = null;  // operator BREAK shared deadline
+            this._breakLeft = 0;           // BREAK time left while paused
+            this._breakDue = 0;            // BREAK deadline on machine clock
+            this._breakGeneration = 0;     // rejects callbacks cancelled or superseded
             this.xmitPending = false;
             this.emulationPaused = !!(global.EmulationControl &&
                 global.EmulationControl.isPaused());
@@ -293,6 +298,10 @@
             // "reboot, then boot rk0, and everything hangs": the operator types
             // the command while the previous feed's timer is still running, so
             // the reset lands exactly in that window.
+            this._cancelBreakTimer();
+            this._breakLeft = 0;
+            this._breakDue = 0;
+            this.rcsr &= ~DL_RCSR_BREAK;
             this._cancelInputTimer();
             this._timerFn = null;
             this._timerLeft = 0;
@@ -335,9 +344,57 @@
             this._pump();
         }
 
+        /** _cancelBreakTimer() — cancel the current BREAK delivery. */
+        _cancelBreakTimer() {
+            // Invalidate a callback that may already have left its queue.
+            this._breakGeneration++;
+            if (this._breakTimer !== null) {
+                this._cancelTimer(this._breakTimer);
+                this._breakTimer = null;
+            }
+            if (this._breakDeadlineId !== null) {
+                const q = this._deadlines();
+                if (q) q.clear(this._breakDeadlineId);
+                this._breakDeadlineId = null;
+            }
+        }
+
+        /** _armBreak(ms) — schedule the remaining BREAK interval. */
+        _armBreak(ms) {
+            if (this.emulationPaused || !(this.rcsr & DL_RCSR_BREAK)) return;
+            const left = Math.max(0, ms);
+            this._breakLeft = left;
+            this._breakDue = this._now() + left;
+            const generation = this._breakGeneration;
+            const finish = () => this._finishBreak(generation);
+            const q = this._deadlines();
+            if (q) {
+                this._breakDeadlineId = q.set(finish, this._breakDue);
+            } else {
+                this._breakTimer = this._scheduleTimer(finish, left);
+            }
+        }
+
+        /** _finishBreak(generation) — clear only the interval still in force. */
+        _finishBreak(generation) {
+            if (generation !== this._breakGeneration) return;
+            // A queue delivery has already detached its entry. A fallback
+            // timer is already firing; neither needs to be cancelled here.
+            this._breakDeadlineId = null;
+            this._breakTimer = null;
+            this._breakLeft = 0;
+            this._breakDue = 0;
+            this.rcsr &= ~DL_RCSR_BREAK;
+        }
+
         /** breakSignal() — operator BREAK (console only). */
         breakSignal() {
+            // A repeated operator BREAK extends the active interval from this
+            // signal, rather than leaving several independent clear callbacks.
+            this._cancelBreakTimer();
             this.rcsr |= DL_RCSR_BREAK;
+            this._breakLeft = 150;
+            this._breakDue = this._now() + this._breakLeft;
             if (this.rcsr & DL_RCSR_IE) {
                 this.iMask |= DL_IMASK_RECEIVE;
                 this._requestInterrupt();
@@ -345,13 +402,7 @@
             if (this.onFlush) {
                 try { this.onFlush(); } catch (e) { /* ignore */ }
             }
-            // Clear the break flag after the ~150 ms loop-open duration.
-            const io = this.machine ? this.machine.io : null;
-            if (io && typeof io.setTimer === "function") {
-                io.setTimer(() => { this.rcsr &= ~DL_RCSR_BREAK; }, 150);
-            } else {
-                setTimeout(() => { this.rcsr &= ~DL_RCSR_BREAK; }, 150);
-            }
+            this._armBreak(this._breakLeft);
         }
 
         /** installOutputHook(fn) — the __consoleOutputHook analogue. */
@@ -479,6 +530,10 @@
                 this._xmitLeft = Math.max(0, this._xmitDue - this._now());
             }
             this._cancelTransmitTimer();
+            if (this._breakTimer !== null || this._breakDeadlineId !== null) {
+                this._breakLeft = Math.max(0, this._breakDue - this._now());
+            }
+            this._cancelBreakTimer();
         }
 
         _resumeTimers() {
@@ -487,6 +542,10 @@
                 this._armInput(Math.max(0, this._timerLeft));
             }
             this._armTransmit();
+            if ((this.rcsr & DL_RCSR_BREAK) &&
+                this._breakTimer === null && this._breakDeadlineId === null) {
+                this._armBreak(this._breakLeft);
+            }
         }
 
         // ------------------------------------------------------------------

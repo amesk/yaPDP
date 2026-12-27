@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Operator BREAK follows machine time.** The 150 ms BREAK interval is
+  delivered through the shared device-deadline queue, repeated signals restart
+  the interval, and host pause freezes its remaining time; RESET cancels it.
+  (\`src/devices/dl11.js\`, \`tests/dl11-break.test.js\`)
+
 - **Guest RESET timing now freezes during host pause.** The remaining 60 ms
   reset interval is preserved across pause/resume, and the guest returns to RUN
   only from the CPU scheduler's controlled execution context.
