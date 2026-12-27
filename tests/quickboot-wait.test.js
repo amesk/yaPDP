@@ -12,7 +12,8 @@
  *   1. the prompt never appears -> after WAIT_TIMEOUT_MS the step is sent ONCE
  *      and the chain moves on. The wait polls (WAIT_POLL_MS), it does not spin,
  *      and it does not give up early;
- *   2. the prompt appears -> the step goes out at once, with no polling at all;
+ *   2. a fresh prompt appears during the wait -> the next scheduled poll sees it,
+ *      then the step is sent once without further polling;
  *   3. an abort (isCancelled returns true mid-wait) -> nothing is sent, and no
  *      timer keeps the sequence alive;
  *   4. a step carrying both wait and waitFor -> the send is delayed by `wait`
@@ -223,7 +224,7 @@ function run() {
             "the new getty prompt must release the step");
     }
 
-    // --- 4. a fresh prompt releases without waiting for the timeout -------
+    // --- 4. a fresh prompt releases on the next poll, not at the timeout --
     {
         const h = harness({});
         h.start([{ send: "root", waitFor: "login:" }], 0, 800);
@@ -232,7 +233,10 @@ function run() {
         assert.deepStrictEqual(h.sent, [["root"]],
             "a newly printed prompt must release the step");
         assert.deepStrictEqual(h.advanced, [1], "the sequence must move on");
-        assert.ok(ran <= 2, "a fresh prompt must not poll repeatedly: " + ran);
+        // One poll observes the prompt, then the settle and step-delay timers
+        // complete the send/advance path. No second poll should be scheduled.
+        assert.strictEqual(ran, 3,
+            "a fresh prompt must complete after one poll, not keep polling: " + ran);
     }
 
     // --- 5. an abort mid-wait: nothing sent, nothing left pending ---------
