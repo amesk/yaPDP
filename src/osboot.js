@@ -261,7 +261,8 @@ var OSBoot = (function () {
         // login waits for the prompt instead of firing on a fixed timer.
         { device: "rp1", label: "BSD 2.11", boot: "boot rp1",
             steps: [{ send: "", waitFor: "Press <CR> to boot, or any other key to abort:" },
-                { send: "root", waitFor: "login:" }],
+                { send: "root", waitFor: "login:",
+                    waitForAfter: "2.11 BSD UNIX (yapdp.local) (console)" }],
             autoLogin: true,
             hardware: { console: "vt100", printer: true, vt11: false,
                 forceUpperCaseOut: null } },

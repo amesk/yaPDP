@@ -148,6 +148,15 @@ var StepEngine = (function () {
         return outputBuffer.indexOf(needle, offset) !== -1;
     }
 
+    function outputContainsAfterSince(needle, after, mark) {
+        if (!needle || !after) return false;
+        var bufferStart = outputPosition - outputBuffer.length;
+        var offset = Math.max(0, (Number(mark) || 0) - bufferStart);
+        var anchor = outputBuffer.indexOf(after, offset);
+        return anchor !== -1 &&
+            outputBuffer.indexOf(needle, anchor + after.length) !== -1;
+    }
+
     // ------------------------------------------------------------------
     // Pure helpers
     // ------------------------------------------------------------------
@@ -239,8 +248,10 @@ var StepEngine = (function () {
                 if (typeof onCancel === "function") onCancel();
                 return;
             }
-            if (outputContainsSince(step.waitFor, outputStartedAt) ||
-                logicalNow() - startedAt > waitTimeoutMs) {
+            var promptSeen = step.waitForAfter
+                ? outputContainsAfterSince(step.waitFor, step.waitForAfter, outputStartedAt)
+                : outputContainsSince(step.waitFor, outputStartedAt);
+            if (promptSeen || logicalNow() - startedAt > waitTimeoutMs) {
                 // Prompt seen (or timed out): optionally settle, then send the
                 // input and move on.
                 var settle = step.wait || 0;
@@ -343,6 +354,7 @@ var StepEngine = (function () {
         outputContains: outputContains,
         outputMark: outputMark,
         outputContainsSince: outputContainsSince,
+        outputContainsAfterSince: outputContainsAfterSince,
         sendBytes: sendBytes,
         runSteps: runSteps,
         WAIT_TIMEOUT_MS: WAIT_TIMEOUT_MS,

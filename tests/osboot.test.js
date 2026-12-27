@@ -171,7 +171,8 @@ function run() {
         const rp1 = OSBoot.scenarioFor("rp1");
         assert.deepStrictEqual(plain(rp1.steps),
             [{ send: "", waitFor: "Press <CR> to boot, or any other key to abort:" },
-                { send: "root", waitFor: "login:" }],
+                { send: "root", waitFor: "login:",
+                    waitForAfter: "2.11 BSD UNIX (yapdp.local) (console)" }],
             "BSD 2.11 should press Enter at the boot prompt and log in: the image " +
             "declares its own console type (/etc/ttys) and erase key (/.profile), " +
             "so the wizard must not type them");

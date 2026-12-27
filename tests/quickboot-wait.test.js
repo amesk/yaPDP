@@ -111,6 +111,7 @@ function loadWaitForPrompt(deps) {
         outputContains: deps.outputContains,
         outputMark: deps.outputMark,
         outputContainsSince: deps.outputContainsSince,
+        outputContainsAfterSince: deps.outputContainsAfterSince,
         sendBytes: deps.sendBytes,
         stepBytes: deps.stepBytes,
     };
@@ -137,6 +138,10 @@ function harness(options) {
         outputMark: function () { return output.length; },
         outputContainsSince: function (needle, mark) {
             return output.indexOf(needle, mark) !== -1;
+        },
+        outputContainsAfterSince: function (needle, after, mark) {
+            const anchor = output.indexOf(after, mark);
+            return anchor !== -1 && output.indexOf(needle, anchor + after.length) !== -1;
         },
         sendBytes: function (bytes) { sent.push(bytes); },
         stepBytes: function (step) { return [step.send]; },
@@ -224,7 +229,32 @@ function run() {
             "the new getty prompt must release the step");
     }
 
-    // --- 4. a fresh prompt releases on the next poll, not at the timeout --
+    // --- 4. an early prompt is ignored until its required phase marker ---
+    {
+        const h = harness({});
+        h.start([{
+            send: "root",
+            waitFor: "login:",
+            waitForAfter: "2.11 BSD UNIX (yapdp.local) (console)"
+        }], 0, 800);
+
+        h.prompt("login:");
+        h.clock.run(h.pollMs * 3);
+        assert.deepStrictEqual(h.sent, [],
+            "a login prompt before the BSD system banner must not release root");
+
+        h.prompt("2.11 BSD UNIX (yapdp.local) (console)");
+        h.clock.run(h.pollMs * 2);
+        assert.deepStrictEqual(h.sent, [],
+            "the system banner alone is not a login prompt");
+
+        h.prompt("login:");
+        h.clock.run(h.pollMs + 800);
+        assert.deepStrictEqual(h.sent, [["root"]],
+            "login after the BSD system banner must release root");
+    }
+
+    // --- 5. a fresh prompt releases on the next poll, not at the timeout --
     {
         const h = harness({});
         h.start([{ send: "root", waitFor: "login:" }], 0, 800);

@@ -49,10 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needed. (`src/audio/audio-engine.js`, `docs/AUDIO-ENGINE.md`)
 
 ### Fixed
-- **QuickBoot waits for a fresh prompt.** Output from an earlier boot phase
-  can no longer trigger a later input step; repeated prompts such as BSD getty
-  restarts are handled as separate occurrences.
-  (`src/step-engine.js`, `tests/quickboot-wait.test.js`)
+- **QuickBoot waits for the right prompt in the right boot phase.** A prompt
+  that appears before a guest reaches its system banner cannot trigger a later
+  login step; BSD 2.11 now waits for its post-banner getty prompt.
+  (`src/step-engine.js`, `src/osboot.js`, `tests/quickboot-wait.test.js`,
+  `tests/osboot.test.js`)
 
 
 - **Operator BREAK follows machine time.** The 150 ms BREAK interval is
