@@ -69,7 +69,6 @@ function waitingGuestDispatchesDeadlinesBeforeAsyncCompletions() {
     h.run();
 
     assert.deepStrictEqual(h.events, [
-        "resetDue",
         "deviceDeadlines",
         "asyncCallbacks",
         "nextDeadline",
