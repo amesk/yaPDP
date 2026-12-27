@@ -188,7 +188,7 @@ function testRunStepsPassesSequenceOutputMark() {
     };
     vm.createContext(sandbox);
     const fn = vm.runInContext(
-        extractBlock(SOURCE, "function runSteps") + "\\nrunSteps",
+        extractBlock(SOURCE, "function runSteps") + "\nrunSteps",
         sandbox);
     fn([{ send: "root", waitFor: "login:", waitForAfter: "BSD banner" }], {});
     assert.strictEqual(capturedMark, 73,
