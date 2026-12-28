@@ -232,4 +232,71 @@ function invokeSequence(actions, options) {
         "each switch movement refreshes the ambient hum");
 })();
 
+
+(function rebootExitsHostPauseBeforeResetAndBootstrap() {
+    const panelSource = fs.readFileSync(
+        path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
+    const start = panelSource.indexOf("function doReboot(forceBoot) {");
+    const end = panelSource.indexOf("\\n  // The operator console page", start);
+    assert.ok(start >= 0 && end > start, "machine reboot command is present");
+    const factory = panelSource.slice(start, end);
+
+    function invoke(forceBoot, bootDevice, withPauseControl) {
+        const events = [];
+        const CPU = { runState: 0 };
+        const sandbox = {
+            CPU,
+            STATE_HALT: 3,
+            g60Console: { writeChar: function (value) {
+                events.push(["console.writeChar", value]);
+            } },
+            flushG60Console: function () { events.push("console.flush"); },
+            resetPanelControls: function () { events.push("panel.reset"); },
+            Config: { get: function () { return { bootDevice: bootDevice }; } },
+            boot: function () { events.push("boot"); },
+            window: {
+                __yapdpFlushAndResetDisks: function () { events.push("disks.flush-reset"); }
+            }
+        };
+        if (withPauseControl) {
+            sandbox.EmulationControl = {
+                resume: function () { events.push("host.resume"); }
+            };
+        }
+        vm.runInNewContext(factory, sandbox);
+        vm.runInNewContext("this.doReboot = doReboot;", sandbox);
+        sandbox.doReboot(forceBoot);
+        return { CPU, events };
+    }
+
+    const reboot = invoke(false, "none", true);
+    assert.deepStrictEqual(reboot.events, [
+        "host.resume",
+        ["console.writeChar", 10],
+        "console.flush",
+        "disks.flush-reset",
+        "panel.reset"
+    ], "plain reboot resumes host execution before synchronous reset work");
+    assert.strictEqual(reboot.CPU.runState, 3,
+        "plain reboot without a configured Boot ROM leaves the guest halted");
+
+    const bootstrap = invoke(true, "none", true);
+    assert.strictEqual(bootstrap.events[0], "host.resume",
+        "Bootstrap now! also exits host pause first");
+    assert.ok(bootstrap.events.includes("boot"),
+        "forceBoot starts the bootstrap even with an empty automatic Boot ROM setting");
+
+    const automatic = invoke(false, "rk", true);
+    assert.ok(automatic.events.includes("boot"),
+        "plain reboot starts the configured Boot ROM");
+
+    const withoutPauseModule = invoke(false, "none", false);
+    assert.deepStrictEqual(withoutPauseModule.events, [
+        ["console.writeChar", 10],
+        "console.flush",
+        "disks.flush-reset",
+        "panel.reset"
+    ], "reboot remains compatible when host pause coordination is unavailable");
+})();
+
 console.log("machine-control-characterization.test.js: all tests passed");
