@@ -292,7 +292,8 @@ function invokeSequence(actions, options) {
         ["console.writeChar", 10],
         "console.flush",
         "disks.flush-reset",
-        "panel.reset"
+        "panel.reset",
+        "machine.halt"
     ], "plain reboot resumes host execution before synchronous reset work");
     assert.strictEqual(reboot.CPU.runState, 3,
         "plain reboot without a configured Boot ROM leaves the guest halted");
@@ -313,7 +314,8 @@ function invokeSequence(actions, options) {
         ["console.writeChar", 10],
         "console.flush",
         "disks.flush-reset",
-        "panel.reset"
+        "panel.reset",
+        "machine.halt"
     ], "reboot remains compatible when host pause coordination is unavailable");
 })();
 
