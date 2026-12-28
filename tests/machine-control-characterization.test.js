@@ -28,7 +28,7 @@ function extractClickHandler(action) {
     return source.slice(bodyStart, bodyEnd);
 }
 
-function invoke(action, options) {
+function createPanelHarness(options) {
     options = options || {};
     const events = [];
     const panel = Object.assign({
@@ -58,10 +58,28 @@ function invoke(action, options) {
             playPanelToggle: function () { events.push("panel.toggle"); } }
     };
 
-    const handler = vm.runInNewContext(
-        "(function () {" + extractClickHandler(action) + "\n})", sandbox);
-    handler.call({});
-    return { panel, CPU, events };
+    return {
+        panel,
+        CPU,
+        events,
+        click: function (action) {
+            const handler = vm.runInNewContext(
+                "(function () {" + extractClickHandler(action) + "\n})", sandbox);
+            handler.call({});
+        }
+    };
+}
+
+function invoke(action, options) {
+    const harness = createPanelHarness(options);
+    harness.click(action);
+    return harness;
+}
+
+function invokeSequence(actions, options) {
+    const harness = createPanelHarness(options);
+    actions.forEach(function (action) { harness.click(action); });
+    return harness;
 }
 
 (function continueSelectsRunOrSingleStepOnlyFromHalt() {
@@ -187,6 +205,31 @@ function invoke(action, options) {
     assert.strictEqual(emptySocket.CPU.runState, 3,
         "power-on with an empty Boot ROM socket parks a running CPU in HALT");
     assert.ok(!emptySocket.events.includes("boot"));
+})();
+
+
+(function repeatedFrontPanelCommandsPreserveTheirDistinctSemantics() {
+    const continued = invokeSequence(["cont", "cont"]);
+    assert.strictEqual(continued.CPU.runState, 0,
+        "a repeated CONT after the first command has entered RUN leaves RUN unchanged");
+    assert.strictEqual(continued.events.filter(function (e) { return e === "toggleSwitch"; }).length, 2,
+        "each physical CONT press still actuates the momentary switch");
+
+    const started = invokeSequence(["start", "start"]);
+    assert.strictEqual(started.CPU.runState, 0);
+    assert.strictEqual(started.CPU.registerVal[7], 0x1234);
+    assert.strictEqual(started.events.filter(function (e) { return e === "iopage.reset"; }).length, 1,
+        "the second START is ignored after the first has left guest HALT");
+
+    const toggled = invokeSequence(["enableHalt", "enableHalt"]);
+    assert.strictEqual(toggled.panel.halt, 0,
+        "two ENABLE/HALT presses return the physical switch to ENABLE");
+    assert.strictEqual(toggled.CPU.runState, 3,
+        "returning the switch to ENABLE does not resume a guest halted by the first press");
+    assert.strictEqual(toggled.events.filter(function (e) { return e === "flushConsole"; }).length, 1,
+        "only the transition into HALT flushes the console");
+    assert.strictEqual(toggled.events.filter(function (e) { return e === "hum.update"; }).length, 2,
+        "each switch movement refreshes the ambient hum");
 })();
 
 console.log("machine-control-characterization.test.js: all tests passed");
