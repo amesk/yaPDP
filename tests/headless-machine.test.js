@@ -36,6 +36,41 @@ async function run() {
   assert.strictEqual(evalIn("CPU.runState"), 3,
     "headless Machine Control requests guest HALT");
 
+  // Exercise the real host wake-up scheduler through command transitions.
+  // The monitor prompt keeps the guest active without requiring console input.
+  const readPc = () => evalIn("CPU.registerVal[7]");
+  const waitFor = async (predicate, message) => {
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.ok(predicate(), message);
+  };
+
+  const haltedPc = readPc();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.strictEqual(readPc(), haltedPc,
+    "HALT prevents instruction execution across subsequent scheduler wake-ups");
+
+  machineControl.step();
+  await waitFor(() => evalIn("CPU.runState") === 3 && readPc() !== haltedPc,
+    "STEP executes an instruction on the scheduled CPU pass");
+  const steppedPc = readPc();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.strictEqual(readPc(), steppedPc,
+    "STEP executes only one instruction and remains halted");
+
+  machineControl.run();
+  await waitFor(() => readPc() !== steppedPc,
+    "RUN resumes instruction execution through the host scheduler");
+  machineControl.halt();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const stoppedPc = readPc();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.strictEqual(readPc(), stoppedPc,
+    "HALT after RUN stops subsequent instruction execution");
+
   assert.ok(stats.bootPromptMs >= 0, "bootloader @ prompt reached");
   assert.ok(stats.readyMs >= 0, "guest prompt reached");
   assert.ok(stats.readyMs < 60000, "boot finished within budget (" + stats.readyMs + "ms)");
