@@ -22,7 +22,19 @@ const { bootHeadless } = require("../tools/headless-machine.js");
 
 async function run() {
   // ---- Test 1: RT-11 boots to the monitor prompt on the new stack ----
-  const { out, stats, evalIn, halt } = await bootHeadless();
+  const { out, stats, evalIn, halt, machineControl } = await bootHeadless();
+
+  assert.ok(machineControl, "headless runtime exposes Machine Control");
+  assert.deepStrictEqual(Object.keys(machineControl).sort(), ["halt", "run", "step"]);
+  machineControl.run();
+  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_RUN"),
+    "headless Machine Control requests guest RUN");
+  machineControl.step();
+  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_STEP"),
+    "headless Machine Control requests guest STEP");
+  machineControl.halt();
+  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_HALT"),
+    "headless Machine Control requests guest HALT");
 
   assert.ok(stats.bootPromptMs >= 0, "bootloader @ prompt reached");
   assert.ok(stats.readyMs >= 0, "guest prompt reached");
