@@ -61,7 +61,7 @@ function resettingGuestChecksCompletionWithoutDispatchingGuestCallbacks() {
     assert.strictEqual(h.cpu.runState, 1);
     const due = createHarness(1, false, true); due.run();
     assert.deepStrictEqual(due.events, ["resetDue", "resetClear", "deviceDeadlines",
-        "asyncCallbacks", "executeInstructions", "nextDeadline", "schedule:1.5", "updateLights"]);
+        "executeInstructions", "nextDeadline", "schedule:1.5", "updateLights"]);
     assert.strictEqual(due.cpu.runState, 0);
     console.log("PASS CPU orchestration: RESET safe-point ordering");
 }
