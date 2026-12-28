@@ -118,6 +118,121 @@ function cpuIntegration() {
         "host resume restores RESET time before restarting the scheduler");
     console.log("PASS RESET CPU integration: driver safe-point completion and host lifecycle wiring");
 }
+
+function pauseResumeSchedulerIntegration() {
+    const { createHostScheduler } = require("../src/core/host-scheduler.js");
+    const { createCpuRuntimeDriver } = require("../src/core/cpu-runtime-driver.js");
+    const createDelay = loadFactory();
+    const emulationSource = fs.readFileSync(
+        path.join(ROOT, "src", "emulation-control.js"), "utf8");
+
+    let now = 2000;
+    let nextTimerId = 1;
+    const timers = new Map();
+    const cleared = [];
+    const store = new Map();
+    const root = {
+        sessionStorage: {
+            getItem: key => store.has(key) ? store.get(key) : null,
+            setItem: (key, value) => store.set(key, String(value)),
+            removeItem: key => store.delete(key)
+        },
+        document: { documentElement: { classList: { toggle() {} } } },
+        CustomEvent: function (type, options) {
+            this.type = type;
+            this.detail = options && options.detail;
+        }
+    };
+    vm.runInNewContext(emulationSource, { window: root });
+    const control = root.EmulationControl;
+    const resetDelay = createDelay(() => now);
+    const cpu = { runState: 1, stepActive: 0, haltReason: null };
+    const states = { RUN: 0, RESET: 1, WAIT: 2, HALT: 3, STEP: 4 };
+    const scheduler = createHostScheduler({
+        setTimeout(fn, delay) {
+            const handle = { id: nextTimerId++, fn, delay };
+            timers.set(handle.id, handle);
+            return handle;
+        },
+        clearTimeout(handle) {
+            if (timers.delete(handle.id)) cleared.push(handle.id);
+        },
+        isPaused: control.isPaused,
+        onWake: () => driver.runPass()
+    });
+    const driver = createCpuRuntimeDriver({
+        cpu, states,
+        isPaused: control.isPaused,
+        resetDelayController: resetDelay,
+        processPendingTimers() {},
+        processPendingCallbacks() {},
+        executeInstructions() {},
+        schedule: delay => scheduler.schedule(delay),
+        updateLights() {}
+    });
+
+    control.register("pdp11", {
+        pause() {
+            resetDelay.pause();
+            scheduler.cancel();
+        },
+        resume() {
+            resetDelay.resume();
+            scheduler.schedule(0);
+        }
+    });
+
+    resetDelay.start(60);
+    assert.strictEqual(scheduler.schedule(4), true);
+    now += 25;
+    assert.strictEqual(control.pause(), true);
+    assert.strictEqual(control.pause(), false, "repeated host pause is idempotent");
+    assert.strictEqual(cpu.runState, states.RESET);
+    assert.strictEqual(resetDelay.getRemainingMs(), 35);
+    assert.strictEqual(scheduler.hasPending, false);
+    assert.strictEqual(timers.size, 0);
+
+    now += 5000;
+    assert.strictEqual(resetDelay.isDue(), false,
+        "host wall time cannot complete guest RESET while paused");
+    assert.strictEqual(scheduler.schedule(0), false,
+        "a stray scheduler request cannot wake a paused machine");
+
+    assert.strictEqual(control.resume(), true);
+    assert.strictEqual(control.resume(), false, "repeated host resume is idempotent");
+    assert.strictEqual(scheduler.hasPending, true);
+    assert.strictEqual([...timers.values()][0].delay, 0);
+
+    function fireNext() {
+        const handle = [...timers.values()][0];
+        assert.ok(handle, "a scheduler wake is pending");
+        timers.delete(handle.id);
+        handle.fn();
+    }
+
+    fireNext();
+    assert.strictEqual(cpu.runState, states.RESET,
+        "resume does not complete RESET before the preserved remainder");
+    assert.strictEqual(scheduler.hasPending, true);
+    now += 34;
+    fireNext();
+    assert.strictEqual(cpu.runState, states.RESET,
+        "RESET remains active one millisecond before its deadline");
+    now += 1;
+    fireNext();
+    assert.strictEqual(cpu.runState, states.RUN,
+        "the first safe point at the resumed deadline completes RESET");
+    assert.strictEqual(resetDelay.isDue(), false);
+    assert.strictEqual(scheduler.hasPending, true,
+        "the CPU pass rearms exactly one next host wake-up");
+
+    control.pause();
+    assert.strictEqual(scheduler.hasPending, false);
+    assert.ok(cleared.length >= 1, "pause cancels the outstanding host wake-up");
+    console.log("PASS RESET/pause integration: one scheduler wake and preserved guest interval");
+}
+
 controllerContract();
 cpuIntegration();
+pauseResumeSchedulerIntegration();
 console.log("\nAll RESET pause tests passed.");
