@@ -60,6 +60,13 @@ function createPanelHarness(options) {
         flushG60Console: function () { events.push("flushConsole"); },
         iopage: { reset: function () { events.push("iopage.reset"); } },
         window: { yapdpMachineControl: machineControl,
+            yapdpMachinePanel: {
+                toggle: function (name) {
+                    panel[name] = 1 - panel[name];
+                    events.push(["panel.state.toggle", name, panel[name]]);
+                    return panel[name];
+                }
+            },
             Hum: { update: function () { events.push("hum.update"); } },
             playPanelToggle: function () { events.push("panel.toggle"); } }
     };

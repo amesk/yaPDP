@@ -29,7 +29,7 @@ The target is a set of explicit responsibilities, not a preordained class diagra
 | Machine Runtime | CPU, MMU, RAM, bus, devices, machine clock, guest deadlines and execution | DOM, audio playback, browser storage, renderer state |
 | Machine Control | Guest run/step/halt commands and their runtime contract | Host pause, power UI, boot workflow and physical switch interlocks |
 | Panel API | Operator state, panel telemetry and semantic operator actions | DOM nodes, CSS, device internals, storage or audio |
-| Console / Terminal | Logical console I/O and terminal-device semantics | VT52/VT100/15ИЭ/Model 33 rendering |
+| Console / Terminal | Logical console I/O and terminal-device semantics | VT52/VT100/15IE/Model 33 rendering |
 | Audio Engine | Host-side sound events and per-source playback controls | Guest device timing or machine state |
 | Media Manager | Mounted media identity, mount/eject operations and media metadata | Presentation-specific file pickers |
 | Snapshot Service | Capture/restore orchestration and state compatibility | Renderer implementation |
@@ -132,7 +132,7 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### B. Separate logical console I/O from terminal presentation
 
-1. Audit DL11, console bridges, Model 33, VT52/VT100 and 15ИЭ paths.
+1. Audit DL11, console bridges, Model 33, VT52/VT100 and 15IE paths.
 2. Identify which behavior is guest/device semantics (registers, interrupts, receive/transmit pacing, break, byte streams) and which is host presentation (glyph mapping, terminal screen, paper, keyboard UI, scroll/focus).
 3. Preserve the existing JS automation and steps-engine contracts through adapters.
 4. Add headless tests for logical I/O and browser tests for rendering/input mapping.
