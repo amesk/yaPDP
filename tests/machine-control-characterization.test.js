@@ -14,13 +14,12 @@ const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
 
 function extractClickHandler(action) {
-    const declaration = "var " + action +
-        " = document.querySelector('[data-action=\"" + action + "\"]');";
-    const declarationAt = source.indexOf(declaration);
-    assert.ok(declarationAt >= 0, "front-panel action exists: " + action);
+    const guard = "if (" + action + ") {";
+    const guardAt = source.indexOf(guard);
+    assert.ok(guardAt >= 0, "front-panel action guard exists: " + action);
 
     const listener = "addEventListener('click', function () {";
-    const listenerAt = source.indexOf(listener, declarationAt);
+    const listenerAt = source.indexOf(listener, guardAt + guard.length);
     assert.ok(listenerAt >= 0, "front-panel click handler exists: " + action);
 
     const bodyStart = listenerAt + listener.length;
