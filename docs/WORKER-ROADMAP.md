@@ -96,8 +96,9 @@ The following milestones are complete on the current architecture branch. Their 
 - `src/panel/panel-controller.js` introduced with rotary detent movement and auto-increment reset.
 - Rotary adapter wiring is covered by characterization and module tests.
 - LAMP TEST, ENABLE/HALT and S INST/S BUS behavior has been characterized, including the distinction between state changes and adapter-side effects.
+- Their state transitions have been moved into `PanelController.toggle()`; presentation feedback and machine-side effects remain in the DOM adapter. Implementation: `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`.
 
-**Verified baseline before the next implementation stage:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully.
+**Verified baseline before toggle extraction:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully. The toggle extraction and its test-harness follow-up are the current CI gate.
 
 ## 5. Current stage
 
@@ -105,11 +106,7 @@ The following milestones are complete on the current architecture branch. Their 
 
 The rotary and toggle state transitions now live in the Panel Controller. The next stage is to characterize LOAD ADRS, EXAM/DEP, CONT and START individually before moving any of their semantics into the controller.
 
-- `lampTest`
-- `halt`
-- `step`
-
-The controller owns the operator-state transition. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, this stage must not accidentally turn those host effects into controller responsibilities.
+The controller owns each operator-state transition. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
 Acceptance criteria for the upcoming command-characterization stage:
 
