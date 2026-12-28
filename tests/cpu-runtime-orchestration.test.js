@@ -32,6 +32,7 @@ function createHarness(runState, paused, resetDue) {
             processPendingCallbacks() { events.push("asyncCallbacks"); },
             nextTimerDelay() { events.push("nextDeadline"); return 1.5; },
         },
+        executePdp11Instructions() { events.push("executeInstructions"); },
         schedulePdp11Processor(delay) { events.push("schedule:" + delay); },
         updateLights() { events.push("updateLights"); },
     };
@@ -60,7 +61,7 @@ function resettingGuestChecksCompletionWithoutDispatchingGuestCallbacks() {
     assert.strictEqual(h.cpu.runState, 1);
     const due = createHarness(1, false, true); due.run();
     assert.deepStrictEqual(due.events, ["resetDue", "resetClear", "deviceDeadlines",
-        "asyncCallbacks", "nextDeadline", "schedule:1.5", "updateLights"]);
+        "asyncCallbacks", "executeInstructions", "nextDeadline", "schedule:1.5", "updateLights"]);
     assert.strictEqual(due.cpu.runState, 0);
     console.log("PASS CPU orchestration: RESET safe-point ordering");
 }
