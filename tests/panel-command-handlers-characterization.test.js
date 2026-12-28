@@ -94,7 +94,8 @@ function createContext(overrides) {
             yapdpMachinePanel: {
                 examine() { calls.push(["examine"]); },
                 deposit(value) { calls.push(["deposit", value]); },
-                continue() { calls.push(["continue"]); }
+                continue() { calls.push(["continue"]); },
+                start(address) { calls.push(["start", address]); }
             },
         yapdpMachineControl: {
                 run() { calls.push(["run"]); },
@@ -173,56 +174,28 @@ assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
         "CONT delegates guest-state and interlock decisions to Panel Controller");
 })();
 
-(function startResetsDevicesLoadsPcAndHonoursHaltInterlock() {
-    for (const halt of [0, 1]) {
-        const c = createContext({
-            panel: { halt },
-            CPU: { displayAddress: 0x123456, registerVal: [] }
-        });
-        c.iopage = { reset() { c.calls.push(["reset"]); } };
-        bindClickHandler(
-            '  // --- START (class="switch redBase"',
-            '  // --- REBOOT button',
-            '[data-action="start"]',
-            c)();
-
-        assert.deepStrictEqual(c.calls.filter(call =>
-            call[0] === "reset" || call[0] === "run"),
-            halt ? [["reset"]] : [["reset"], ["run"]]);
-        assert.strictEqual(c.CPU.registerVal[7], 0x3456,
-            "START loads the low 16 bits of displayAddress into PC");
-        assert.deepStrictEqual(c.calls.filter(call => call[0] === "hum"), [["hum"]],
-            "START refreshes ambient hum even when the physical HALT interlock remains set");
-    }
-
-    for (const powerSwitch of [-1, 1]) {
-        const c = createContext({
-            panel: { powerSwitch },
-            CPU: { displayAddress: 0x2345, registerVal: [] }
-        });
-        c.iopage = { reset() { c.calls.push(["reset"]); } };
-        bindClickHandler(
-            '  // --- START (class="switch redBase"',
-            '  // --- REBOOT button',
-            '[data-action="start"]',
-            c)();
-        assert.strictEqual(c.calls.some(call => call[0] === "reset"), false);
-        assert.strictEqual(c.CPU.registerVal[7], undefined);
-        assert.deepStrictEqual(c.calls.filter(call => call[0] === "hum"), [["hum"]]);
-    }
-
-    const running = createContext({
-        CPU: { runState: 1, displayAddress: 0x2345, registerVal: [] }
+(function startDelegatesToControllerAndKeepsPresentationFeedback() {
+    const c = createContext({
+        panel: { halt: 1 },
+        CPU: { displayAddress: 0x123456, registerVal: [] }
     });
-    running.iopage = { reset() { running.calls.push(["reset"]); } };
-    bindClickHandler(
+    const click = bindClickHandler(
         '  // --- START (class="switch redBase"',
         '  // --- REBOOT button',
         '[data-action="start"]',
-        running)();
-    assert.strictEqual(running.calls.some(call => call[0] === "reset"), false,
-        "START is ignored unless the guest CPU is HALTed");
-    assert.strictEqual(running.CPU.registerVal[7], undefined);
+        c);
+
+    click();
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "start"),
+        [["start", 0x123456]],
+        "START delegates the display address to the Panel Controller");
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "hum"), [["hum"]],
+        "START refreshes ambient hum even when the command is rejected");
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "move" || call[0] === "press"),
+        [["move", 1], ["press"]],
+        "the DOM adapter retains momentary switch feedback");
+    assert.deepStrictEqual(c.timers.map(timer => timer.delay), [350],
+        "the momentary switch springs back after 350 ms");
 })();
 
 console.log("Panel command handler characterization tests: all passed");

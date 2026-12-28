@@ -47,6 +47,19 @@
             return true;
         }
 
+        function start(address) {
+            if (!machine ||
+                typeof machine.isHalted !== "function" ||
+                typeof machine.start !== "function" ||
+                state.powerSwitch !== 0 ||
+                !machine.isHalted()) {
+                return false;
+            }
+
+            machine.start(address, !state.halt);
+            return true;
+        }
+
         function examine() {
             if (!canAccessMemory()) {
                 return false;
@@ -90,6 +103,7 @@
             rotate: rotate,
             toggle: toggle,
             continue: continueMachine,
+            start: start,
             examine: examine,
             deposit: deposit
         };

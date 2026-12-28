@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** the operator state model, telemetry projection and initial semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS and EXAM/DEP interlocks; machine-side EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. CONT is extracted into the Panel Controller; START remains in the DOM adapter.
+**Status:** the operator state model, telemetry projection and incremental semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS, EXAM/DEP interlocks, CONT and START. Machine-side EXAM/DEP memory access lives in `src/core/front-panel-memory.js`; START's device reset, PC load and optional RUN remain in the machine adapter. Full CI acceptance for START is pending.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals
@@ -104,7 +104,7 @@ Commands are not simple property setters because several coordinate machine stat
 - `examine()`: performs the current virtual/physical address selection, auto-increment, MMU mode and trap-suppression behaviour, then publishes the resulting data-path display.
 - `deposit(value)`: performs the corresponding write path and preserves PSW-write special handling and address-error behaviour.
 - `continue()`: honours the physical ENABLE/HALT interlock and S INST/S BUS selection; does not resume a host-paused machine by accident.
-- `start()`: preserves current START semantics: reset the bus/devices, load PC from the display address, and enter RUN only when the physical HALT interlock allows it.
+- `start()`: applies the POWER/guest-HALT interlocks and delegates the display address plus the physical HALT decision to the machine adapter. The machine adapter resets the I/O page, loads the low 16 bits of the display address into PC, and enters RUN only when the physical HALT interlock allows it.
 - `setPower(position)`: delegates to Machine Control for power transitions, config synchronization and configured auto-boot behaviour. The panel model records the exact OFF/POWER/LOCK detent, but does not itself manipulate configuration, storage or audio.
 - `resetControls()`: resets physical controls as the existing reboot path does. Reboot/bootstrap orchestration remains in Machine Control.
 
@@ -183,7 +183,7 @@ Initial module boundaries should stay small:
 
 - `src/panel/panel-state.js`: validated operator settings and transient switch state; no DOM.
 - `src/panel/panel-telemetry.js`: pure projection of machine view + panel settings.
-- `src/panel/panel-controller.js`: semantic rotary/toggle actions, LOAD ADRS and EXAM/DEP command gating; it delegates memory operations to the machine runtime.
+- `src/panel/panel-controller.js`: semantic rotary/toggle actions and LOAD ADRS, EXAM/DEP, CONT and START command gating; it delegates memory and machine operations to the runtime.
 - `src/pdp11-panel.js`: compatibility DOM adapter during migration; gradually removes direct CPU access.
 
 Do not introduce a class for every control, a generic event bus, or a new state-management framework. Each new standalone module gets focused unit tests in the same commit.
@@ -193,7 +193,7 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 1. Add characterization tests for current panel semantics and snapshot fields.
 2. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour. (Implemented.)
 3. Extract panel operator state with tests; keep the existing global `panel` as a compatibility facade. (Implemented.)
-4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions and LOAD ADRS are implemented. EXAM/DEP are characterized and extracted: the controller enforces POWER/HALT interlocks and the machine-side module performs the existing memory/MMU operation. CONT is extracted; START remains in the adapter.
+4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions and LOAD ADRS are implemented. EXAM/DEP are characterized and extracted: the controller enforces POWER/HALT interlocks and the machine-side module performs the existing memory/MMU operation. CONT and START are extracted; the DOM adapter retains presentation feedback.
 5. Rewire the DOM adapter to the controller without changing markup or selectors.
 6. Keep JS API and headless adapters on the same controller.
 7. Only then make the controller transport-neutral for a Worker-backed runtime.

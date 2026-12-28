@@ -105,6 +105,46 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.strictEqual(controller.continue(), false);
 })();
 
+(function startRequiresPoweredUnlockedHaltedMachineAndDelegatesRuntimeEffects() {
+    const calls = [];
+    const state = PanelState.createPanelState({ powerSwitch: 0, halt: 0 });
+    const machine = {
+        isHalted: () => true,
+        start: (address, shouldRun) => calls.push([address, shouldRun])
+    };
+    const controller = PanelController.createPanelController({ state, machine });
+
+    assert.strictEqual(controller.start(0x123456), true);
+    assert.deepStrictEqual(calls, [[0x123456, true]]);
+
+    state.halt = 1;
+    assert.strictEqual(controller.start(0xabcd), true);
+    assert.deepStrictEqual(calls, [[0x123456, true], [0xabcd, false]]);
+
+    state.powerSwitch = -1;
+    assert.strictEqual(controller.start(0x1111), false);
+    state.powerSwitch = 1;
+    assert.strictEqual(controller.start(0x2222), false);
+
+    state.powerSwitch = 0;
+    const running = PanelController.createPanelController({
+        state,
+        machine: Object.assign({}, machine, { isHalted: () => false })
+    });
+    assert.strictEqual(running.start(0x3333), false);
+    assert.deepStrictEqual(calls, [[0x123456, true], [0xabcd, false]],
+        "rejected START commands must not reset devices, load PC or run");
+})();
+
+(function startRequiresRuntimeOperation() {
+    const state = PanelState.createPanelState({ powerSwitch: 0 });
+    const controller = PanelController.createPanelController({
+        state,
+        machine: { isHalted: () => true }
+    });
+    assert.strictEqual(controller.start(0x1234), false);
+})();
+
 (function memoryCommandsAreUnavailableWithoutMachineAccess() {
     const state = PanelState.createPanelState({ powerSwitch: 0 });
     const controller = PanelController.createPanelController({ state });

@@ -2880,6 +2880,14 @@ window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
             if (pdp11MachineControl) pdp11MachineControl.step();
             else CPU.runState = STATE_STEP;
         },
+        start: function (address, shouldRun) {
+            iopage.reset();
+            CPU.registerVal[7] = address & 0xffff;
+            if (shouldRun) {
+                if (pdp11MachineControl) pdp11MachineControl.run();
+                else CPU.runState = STATE_RUN;
+            }
+        },
         examineDeposit: frontPanelMemory.examineDeposit
     }
 });

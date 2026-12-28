@@ -104,17 +104,17 @@ The following milestones are complete on the current architecture branch. Their 
 
 **Panel API — incremental command extraction.**
 
-The rotary and toggle state transitions, LOAD ADRS, and EXAM/DEP now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. CONT is now extracted into the Panel Controller; START remains in the DOM adapter.
+The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. START delegates device reset, PC loading and optional RUN to the machine adapter. The DOM adapter retains switch animation and ambient-hum feedback. Full CI acceptance for START is pending.
 
-The controller owns operator-state transitions and EXAM/DEP power/guest-HALT interlocks. The machine module owns the existing address/MMU/memory/PSW sequence. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
+The controller owns operator-state transitions and command interlocks. The machine modules/adapters own the existing address/MMU/memory/PSW sequence and START's I/O reset, PC load and optional RUN. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
 Acceptance criteria for the remaining command extraction:
 
-- LOAD ADRS is extracted and tested; EXAM/DEP are characterized, extracted and tested. CONT and START remain characterized but not extracted.
+- LOAD ADRS, EXAM/DEP and CONT are extracted and tested. START is now extracted with focused controller and DOM-adapter tests; full CI acceptance is pending.
 - Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
 - Preserve focused characterization tests as the implementation moves behind the controller.
 - Do not extract multiple commands merely because they share a DOM handler shape.
-- Extract CONT and START individually after reviewing their remaining device and runtime side effects. CONT extraction is complete; START remains.
+- CONT and START have been extracted individually after reviewing their device and runtime side effects. Do not begin the next architecture stage until the full CI gate for START is green.
 
 The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
 
@@ -124,7 +124,7 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Complete the remaining panel command: START. LOAD ADRS, EXAM/DEP and CONT are extracted.
+1. Complete the remaining panel command: START. (Implementation is in place; full CI acceptance is pending.) LOAD ADRS, EXAM/DEP and CONT are extracted.
 2. Preserve their current interlocks and side effects, including address selection, auto-increment, MMU mode, PSW handling, device reset and guest run-state behavior.
 3. Keep POWER LOCK and reboot orchestration with Machine Control/host integration; do not make the panel controller a storage/config/audio coordinator.
 4. Expose a stable headless/application-facing panel facade only after its contract is covered by module and integration tests.

@@ -463,16 +463,7 @@ function toggleSwitch(id) {
   if (start) {
     start.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) {
-          iopage.reset();
-          CPU.registerVal[7] = CPU.displayAddress & 0xffff;
-          if (!panel.halt) {
-            if (window.yapdpMachineControl) window.yapdpMachineControl.run();
-            else CPU.runState = STATE_RUN;
-          }
-        }
-      }
+      window.yapdpMachinePanel.start(CPU.displayAddress);
       // Starting the machine raises the hum back to full level at once.
       if (window.Hum) window.Hum.update();
     });
