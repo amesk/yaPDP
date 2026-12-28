@@ -79,4 +79,27 @@ function harness() {
     assert.strictEqual([...h.timers.values()][0].delay, 3);
 })();
 
+
+(function callbackCanReplaceItsOwnWakeup() {
+    const h = harness();
+    h.onWake(() => {
+        assert.strictEqual(h.scheduler.hasPending, false,
+            "the fired handle is detached before reentrant scheduling");
+        assert.strictEqual(h.scheduler.schedule(5), true);
+        assert.strictEqual(h.scheduler.cancel(), true,
+            "the callback can cancel a wake-up it just scheduled");
+        assert.strictEqual(h.scheduler.schedule(2), true,
+            "the callback can replace that wake-up without leaving duplicates");
+    });
+    assert.strictEqual(h.scheduler.schedule(8), true);
+    const first = [...h.timers.values()][0];
+    h.timers.delete(first.id);
+    first.fn();
+    assert.strictEqual(h.wakes, 1);
+    assert.strictEqual(h.scheduler.hasPending, true);
+    assert.strictEqual(h.timers.size, 1,
+        "only the final reentrant wake-up remains pending");
+    assert.strictEqual([...h.timers.values()][0].delay, 2);
+})();
+
 console.log("CPU host-scheduler tests: all passed");

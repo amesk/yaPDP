@@ -82,6 +82,25 @@ function controllerContract() {
     assert.strictEqual(delay.isDue(), true);
     delay.clear();
 
+
+    // A repeated guest RESET instruction restarts the full hardware interval.
+    delay.start(60);
+    now += 45;
+    assert.strictEqual(delay.getRemainingMs(), 15);
+    delay.start(60);
+    assert.strictEqual(delay.getRemainingMs(), 60,
+        "a repeated RESET replaces the previous deadline with a fresh interval");
+    now += 59;
+    assert.strictEqual(delay.isDue(), false,
+        "the replaced deadline cannot complete the newer RESET");
+    now += 1;
+    assert.strictEqual(delay.isDue(), true,
+        "the repeated RESET completes only after its own full interval");
+    delay.clear();
+    delay.clear();
+    assert.strictEqual(delay.getRemainingMs(), 0,
+        "repeated clear remains harmless");
+
     console.log("PASS RESET delay controller: monotonic timing and pause accounting");
 }
 
