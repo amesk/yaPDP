@@ -65,6 +65,12 @@ function createPanelHarness(options) {
                     panel[name] = 1 - panel[name];
                     events.push(["panel.state.toggle", name, panel[name]]);
                     return panel[name];
+                },
+                continue: function () {
+                    if (panel.powerSwitch !== 0 || CPU.runState !== 3) return false;
+                    if (panel.halt) machineControl.step();
+                    else machineControl.run();
+                    return true;
                 }
             },
             Hum: { update: function () { events.push("hum.update"); } },
