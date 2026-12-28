@@ -265,6 +265,7 @@ function rewrittenReturnPcCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -336,6 +337,7 @@ function reusedSlotCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -434,6 +436,7 @@ function reusedSlotSameVectorCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -528,6 +531,7 @@ function twoKernelStacksCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -627,6 +631,7 @@ function preservedFramesCore(stackB, label) {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -777,6 +782,7 @@ function suspendedStackDeliveryCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -868,6 +874,7 @@ function emtInsideIsrCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -951,6 +958,7 @@ function abortedRtiCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1023,6 +1031,7 @@ function abandonedPirCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1079,6 +1088,7 @@ function vectorScopingCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -1161,6 +1171,7 @@ function frameBookCapCore() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1233,6 +1244,7 @@ function stubFallback() {
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/panel/panel-controller.js");
   load(sb, "src/pdp11.js");
 
   // A CPU without the frame book is what the device unit tests drive. The
