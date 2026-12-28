@@ -2849,6 +2849,10 @@ function pdp11Processor() {
 
 
 var panelState = window.yapdpPanelState.createPanelState();
+window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
+    state: panelState
+});
+
 var panel = window.yapdpPanelState.createPanelFacade(panelState, {
     LIGHTS_MODE: [0x10, 0x20, 0, 0x40], // Kernel, Super, Undefined, User -> Kernel, Super, User lights
     LIGHTS_STATE: [0x280, 0x300, 0x200, 0x80], // RUN, RESET, WAIT, HALT -> RUN, MASTER, PAUSE lights

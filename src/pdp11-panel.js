@@ -431,11 +431,7 @@ function examineDeposit(data) {
   if (rotary0) {
     rotary0.addEventListener('click', function (e) {
       if (typeof window.playSwitchClick === 'function') window.playSwitchClick();
-      if (e.shiftKey) {
-        if (--panel.rotary0 < 0) panel.rotary0 = 7;
-      } else {
-        if (++panel.rotary0 > 7) panel.rotary0 = 0;
-      }
+      window.yapdpPanelController.rotate(0, e.shiftKey ? -1 : 1);
       this.style.transform = 'rotate(' + (panel.rotary0 * 45 - 45) + 'deg)';
       panel.autoIncr = 0;
     });
@@ -446,11 +442,7 @@ function examineDeposit(data) {
   if (rotary1) {
     rotary1.addEventListener('click', function (e) {
       if (typeof window.playSwitchClick === 'function') window.playSwitchClick();
-      if (e.shiftKey) {
-        if (--panel.rotary1 < 0) panel.rotary1 = 3;
-      } else {
-        if (++panel.rotary1 > 3) panel.rotary1 = 0;
-      }
+      window.yapdpPanelController.rotate(1, e.shiftKey ? -1 : 1);
       this.style.transform = 'rotate(' + (panel.rotary1 * 45 - 45) + 'deg)';
       panel.autoIncr = 0;
     });
