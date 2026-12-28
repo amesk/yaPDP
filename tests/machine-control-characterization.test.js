@@ -118,8 +118,7 @@ function invoke(action, options) {
     const appSource = fs.readFileSync(
         path.join(__dirname, "..", "src", "pdp11-app.js"), "utf8");
     const start = appSource.indexOf("function applyMachinePower(powerOn, skipAutoBoot) {");
-    const endMarker = "\\nwindow.applyMachinePower = applyMachinePower;";
-    const end = appSource.indexOf(endMarker, start);
+    const end = appSource.indexOf("window.applyMachinePower = applyMachinePower;", start);
     assert.ok(start >= 0 && end > start, "machine power command is present");
     const factory = appSource.slice(start, end);
 
@@ -153,7 +152,6 @@ function invoke(action, options) {
             boot: function () { events.push("boot"); }
         };
         vm.runInNewContext(factory, sandbox);
-        sandbox.applyMachinePower = sandbox.applyMachinePower || undefined;
         vm.runInNewContext(
             "this.applyMachinePower = applyMachinePower;", sandbox);
         sandbox.applyMachinePower(powerOn, skipAutoBoot);
