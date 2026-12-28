@@ -27,13 +27,13 @@ async function run() {
   assert.ok(machineControl, "headless runtime exposes Machine Control");
   assert.deepStrictEqual(Object.keys(machineControl).sort(), ["halt", "run", "step"]);
   machineControl.run();
-  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_RUN"),
+  assert.strictEqual(evalIn("CPU.runState"), 0,
     "headless Machine Control requests guest RUN");
   machineControl.step();
-  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_STEP"),
+  assert.strictEqual(evalIn("CPU.runState"), 4,
     "headless Machine Control requests guest STEP");
   machineControl.halt();
-  assert.strictEqual(evalIn("CPU.runState"), evalIn("CPU.STATE_HALT"),
+  assert.strictEqual(evalIn("CPU.runState"), 3,
     "headless Machine Control requests guest HALT");
 
   assert.ok(stats.bootPromptMs >= 0, "bootloader @ prompt reached");
