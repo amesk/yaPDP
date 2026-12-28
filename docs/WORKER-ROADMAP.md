@@ -101,9 +101,9 @@ The following milestones are complete on the current architecture branch. Their 
 
 ## 5. Current stage
 
-**Panel Controller — toggle state transitions.**
+**Panel API — operator command characterization.**
 
-The next coherent change moves only the state transition for the three characterized two-position toggles into the existing Panel Controller:
+The rotary and toggle state transitions now live in the Panel Controller. The next stage is to characterize LOAD ADRS, EXAM/DEP, CONT and START individually before moving any of their semantics into the controller.
 
 - `lampTest`
 - `halt`
@@ -111,16 +111,15 @@ The next coherent change moves only the state transition for the three character
 
 The controller owns the operator-state transition. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, this stage must not accidentally turn those host effects into controller responsibilities.
 
-Acceptance criteria:
+Acceptance criteria for the upcoming command-characterization stage:
 
-- The controller accepts only the three known toggle names and returns the new 0/1 state.
-- Dedicated unit tests cover both transitions and reject unknown or non-toggle fields.
-- Existing adapter characterization tests still prove the side-effect order and power-position conditions.
-- No serialized state shape or runtime behavior changes.
-- Update this roadmap and `docs/PANEL-API.md` in the same logical change.
-- No changelog entry is needed for a behavior-preserving refactor.
+- Record current LOAD ADRS, EXAM/DEP, CONT and START preconditions, state changes, device interactions and presentation side effects.
+- Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
+- Add focused characterization tests before implementation changes.
+- Do not extract multiple commands merely because they share a DOM handler shape.
+- After the tests are green, select the smallest command boundary for extraction.
 
-After this change, rerun full CI. Do not start the next panel command extraction until it is green.
+The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
 
 ## 6. Next stages — provisional sequence
 

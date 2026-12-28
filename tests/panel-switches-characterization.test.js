@@ -34,7 +34,7 @@ function bindClickHandler(startMarker, endMarker, selector, context) {
             }
         }
     }, context.window || {});
-    const sandbox = Object.assign({
+    const sandbox = Object.assign({}, context, {
         document: {
             querySelector: function (query) {
                 assert.strictEqual(query, selector);
@@ -42,7 +42,7 @@ function bindClickHandler(startMarker, endMarker, selector, context) {
             }
         },
         window: window
-    }, context);
+    });
 
     vm.runInNewContext(source.slice(start, end), sandbox);
     assert.strictEqual(typeof handler, "function",
