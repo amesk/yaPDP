@@ -2912,53 +2912,19 @@ function setLamp(lamp, lit) {
 
 function updateLights() {
     "use strict";
-    let addressLights, displayLights, statusLights;
+    const telemetry = window.yapdpPanelTelemetry.projectPanelTelemetry(CPU, panel);
+    const addressLights = telemetry.addressLights;
+    const displayLights = telemetry.displayLights;
+    const statusLights = telemetry.statusLights;
 
-    function updatePanel(oldMask, newMask, idArray) { // Update lights to match newMask
-        let mask = newMask ^ oldMask; // difference mask
+    function updatePanel(oldMask, newMask, idArray) {
+        let mask = newMask ^ oldMask;
         for (let id = 0; mask; id++, mask >>>= 1) {
             while (!(mask & 1)) {
                 id++;
                 mask >>>= 1;
             }
             setLamp(idArray[id], (newMask & (1 << id)) !== 0);
-        }
-    }
-    if (panel.powerSwitch < 0) {
-        addressLights = 0;
-        displayLights = 0;
-        statusLights = 0;
-    } else {
-        if (panel.lampTest) {
-            addressLights = 0x3fffff;
-            displayLights = 0xffff;
-            statusLights = 0x3ffffff;
-        } else {
-            if (panel.rotary0 === 1) {
-                addressLights = CPU.displayPhysical & 0x3fffff; // Set by memory management
-            } else {
-                addressLights = CPU.displayAddress; // Set by memory management virtual address OR by console operations
-            }
-            switch (panel.rotary1) {
-                case 0:
-                    displayLights = CPU.displayDataPaths; // Approximated by random result calculations
-                    break;
-                case 1:
-                    displayLights = CPU.displayMicroAdrs; // Dummy micro address fpp/cpu display
-                    break;
-                case 2:
-                    displayLights = CPU.displayRegister; // Set by software write to @#17777570
-                    break;
-                case 3:
-                    displayLights = CPU.displayBusReg; // Dummy bus register display
-                    break;
-            }
-            // rotary1 rotary0 PAR PE AE Rn Pa Ma Us Su Ke Da 16 18 22
-            statusLights = (0x400000 << panel.rotary1) | (0x4000 << panel.rotary0) | 0x3000 |
-                (CPU.mmuEnable ? ((CPU.MMR3 & 0x10) ? 1 : 2) : 4) | (CPU.mmuLastPage & 8) | // MMU lights & Data light
-                panel.LIGHTS_STATE[CPU.runState] | // Run Pause and Master lights
-                panel.LIGHTS_MODE[CPU.mmuMode] | // User Super and Kernel lights
-                ((CPU.displayPhysical & 0x400000) >>> 12);
         }
     }
 

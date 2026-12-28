@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** proposed contract for review; no runtime implementation yet.
+**Status:** proposed application-facing contract; the first pure telemetry projection is implemented in `src/panel/panel-telemetry.js` and used by the existing renderer. The state model and semantic controller remain proposed.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals

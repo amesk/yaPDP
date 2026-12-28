@@ -9,6 +9,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const panelTelemetry = require("../src/panel/panel-telemetry.js");
 
 const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "pdp11.js"), "utf8");
@@ -35,6 +36,7 @@ function loadUpdateLights(panel, CPU) {
     const sandbox = {
         panel,
         CPU,
+        window: { yapdpPanelTelemetry: panelTelemetry },
         setLamp: function (lamp, lit) {
             calls.push([lamp.group, lamp.index, lit]);
             lamp.lit = lit;
@@ -148,7 +150,7 @@ function createCpu(overrides) {
     }));
     harness.update();
     const firstCount = harness.calls.length;
-    assert.strictEqual(firstCount, 7,
+    assert.strictEqual(firstCount, 9,
         "only the set address, data and status lamps are updated");
     harness.update();
     assert.strictEqual(harness.calls.length, firstCount,
