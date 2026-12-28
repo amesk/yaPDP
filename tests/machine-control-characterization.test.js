@@ -237,7 +237,7 @@ function invokeSequence(actions, options) {
     const panelSource = fs.readFileSync(
         path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
     const start = panelSource.indexOf("function doReboot(forceBoot) {");
-    const end = panelSource.indexOf("\\n  // The operator console page", start);
+    const end = panelSource.indexOf("\n  // The operator console page", start);
     assert.ok(start >= 0 && end > start, "machine reboot command is present");
     const factory = panelSource.slice(start, end);
 
