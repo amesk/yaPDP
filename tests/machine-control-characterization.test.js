@@ -71,6 +71,13 @@ function createPanelHarness(options) {
                     if (panel.halt) machineControl.step();
                     else machineControl.run();
                     return true;
+                },
+                start: function (address) {
+                    if (panel.powerSwitch !== 0 || CPU.runState !== 3) return false;
+                    iopage.reset();
+                    CPU.registerVal[7] = address & 0xffff;
+                    if (!panel.halt) machineControl.run();
+                    return true;
                 }
             },
             Hum: { update: function () { events.push("hum.update"); } },
