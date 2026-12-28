@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** the operator state model, telemetry projection and initial semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS and EXAM/DEP interlocks; machine-side EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. CONT and START remain in the DOM adapter.
+**Status:** the operator state model, telemetry projection and initial semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS and EXAM/DEP interlocks; machine-side EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. CONT is extracted into the Panel Controller; START remains in the DOM adapter.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals
@@ -193,7 +193,7 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 1. Add characterization tests for current panel semantics and snapshot fields.
 2. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour. (Implemented.)
 3. Extract panel operator state with tests; keep the existing global `panel` as a compatibility facade. (Implemented.)
-4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions and LOAD ADRS are implemented. EXAM/DEP are characterized and extracted: the controller enforces POWER/HALT interlocks and the machine-side module performs the existing memory/MMU operation. CONT and START remain in the adapter.
+4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions and LOAD ADRS are implemented. EXAM/DEP are characterized and extracted: the controller enforces POWER/HALT interlocks and the machine-side module performs the existing memory/MMU operation. CONT is extracted; START remains in the adapter.
 5. Rewire the DOM adapter to the controller without changing markup or selectors.
 6. Keep JS API and headless adapters on the same controller.
 7. Only then make the controller transport-neutral for a Worker-backed runtime.

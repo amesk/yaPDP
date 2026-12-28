@@ -104,7 +104,7 @@ The following milestones are complete on the current architecture branch. Their 
 
 **Panel API — incremental command extraction.**
 
-The rotary and toggle state transitions, LOAD ADRS, and EXAM/DEP now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. CONT and START remain in the DOM adapter.
+The rotary and toggle state transitions, LOAD ADRS, and EXAM/DEP now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. CONT is now extracted into the Panel Controller; START remains in the DOM adapter.
 
 The controller owns operator-state transitions and EXAM/DEP power/guest-HALT interlocks. The machine module owns the existing address/MMU/memory/PSW sequence. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
@@ -114,7 +114,7 @@ Acceptance criteria for the remaining command extraction:
 - Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
 - Preserve focused characterization tests as the implementation moves behind the controller.
 - Do not extract multiple commands merely because they share a DOM handler shape.
-- Extract CONT and START individually after reviewing their remaining device and runtime side effects.
+- Extract CONT and START individually after reviewing their remaining device and runtime side effects. CONT extraction is complete; START remains.
 
 The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
 
@@ -124,7 +124,7 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Complete the remaining panel commands one at a time: CONT and START. LOAD ADRS and EXAM/DEP are extracted.
+1. Complete the remaining panel command: START. LOAD ADRS, EXAM/DEP and CONT are extracted.
 2. Preserve their current interlocks and side effects, including address selection, auto-increment, MMU mode, PSW handling, device reset and guest run-state behavior.
 3. Keep POWER LOCK and reboot orchestration with Machine Control/host integration; do not make the panel controller a storage/config/audio coordinator.
 4. Expose a stable headless/application-facing panel facade only after its contract is covered by module and integration tests.

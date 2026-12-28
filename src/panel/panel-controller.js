@@ -29,6 +29,24 @@
                 machine.isHalted();
         }
 
+        function continueMachine() {
+            if (!machine ||
+                typeof machine.isHalted !== "function" ||
+                typeof machine.run !== "function" ||
+                typeof machine.step !== "function" ||
+                state.powerSwitch !== 0 ||
+                !machine.isHalted()) {
+                return false;
+            }
+
+            if (state.halt) {
+                machine.step();
+            } else {
+                machine.run();
+            }
+            return true;
+        }
+
         function examine() {
             if (!canAccessMemory()) {
                 return false;
@@ -71,6 +89,7 @@
         return {
             rotate: rotate,
             toggle: toggle,
+            continue: continueMachine,
             examine: examine,
             deposit: deposit
         };

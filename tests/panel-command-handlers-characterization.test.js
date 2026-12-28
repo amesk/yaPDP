@@ -92,9 +92,10 @@ function createContext(overrides) {
             playPanelPress() { calls.push(["press"]); },
             playPanelRelease() { calls.push(["release-sound"]); },
             yapdpMachinePanel: {
-            examine() { calls.push(["examine"]); },
-            deposit(value) { calls.push(["deposit", value]); }
-        },
+                examine() { calls.push(["examine"]); },
+                deposit(value) { calls.push(["deposit", value]); },
+                continue() { calls.push(["continue"]); }
+            },
         yapdpMachineControl: {
                 run() { calls.push(["run"]); },
                 step() { calls.push(["step"]); },
@@ -147,7 +148,7 @@ assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
             '[data-action="cont"]',
             c)();
         assert.deepStrictEqual(c.calls.filter(call =>
-            call[0] === "run" || call[0] === "step"), [[testCase.expected]]);
+            call[0] === "continue"), [["continue"]]);
     }
 
     for (const powerSwitch of [-1, 1]) {
@@ -157,8 +158,8 @@ assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
             '  // --- ENABLE/HALT',
             '[data-action="cont"]',
             c)();
-        assert.strictEqual(c.calls.some(call =>
-            call[0] === "run" || call[0] === "step"), false);
+        assert.deepStrictEqual(c.calls.filter(call =>
+            call[0] === "continue"), [["continue"]]);
     }
 
     const running = createContext({ CPU: { runState: 1 } });
@@ -167,9 +168,9 @@ assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
         '  // --- ENABLE/HALT',
         '[data-action="cont"]',
         running)();
-    assert.strictEqual(running.calls.some(call =>
-        call[0] === "run" || call[0] === "step"), false,
-        "CONT does not change an already running guest");
+    assert.deepStrictEqual(running.calls.filter(call =>
+        call[0] === "continue"), [["continue"]],
+        "CONT delegates guest-state and interlock decisions to Panel Controller");
 })();
 
 (function startResetsDevicesLoadsPcAndHonoursHaltInterlock() {

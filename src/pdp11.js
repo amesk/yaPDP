@@ -2872,6 +2872,14 @@ window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
     state: panelState,
     machine: {
         isHalted: function () { return CPU.runState === STATE_HALT; },
+        run: function () {
+            if (pdp11MachineControl) pdp11MachineControl.run();
+            else CPU.runState = STATE_RUN;
+        },
+        step: function () {
+            if (pdp11MachineControl) pdp11MachineControl.step();
+            else CPU.runState = STATE_STEP;
+        },
         examineDeposit: frontPanelMemory.examineDeposit
     }
 });

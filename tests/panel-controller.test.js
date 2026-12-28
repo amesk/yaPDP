@@ -64,6 +64,47 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.deepStrictEqual(calls, [-1, 0x1234]);
 })();
 
+(function continueHonoursPowerGuestHaltAndPhysicalHaltInterlocks() {
+    const calls = [];
+    const state = PanelState.createPanelState({ powerSwitch: 0 });
+    const machine = {
+        isHalted: () => true,
+        run: () => calls.push("run"),
+        step: () => calls.push("step")
+    };
+    const controller = PanelController.createPanelController({ state, machine });
+
+    assert.strictEqual(controller.continue(), true);
+    assert.deepStrictEqual(calls, ["run"]);
+
+    state.halt = 1;
+    assert.strictEqual(controller.continue(), true);
+    assert.deepStrictEqual(calls, ["run", "step"]);
+
+    state.powerSwitch = -1;
+    assert.strictEqual(controller.continue(), false);
+    state.powerSwitch = 1;
+    assert.strictEqual(controller.continue(), false);
+
+    state.powerSwitch = 0;
+    const running = PanelController.createPanelController({
+        state,
+        machine: Object.assign({}, machine, { isHalted: () => false })
+    });
+    assert.strictEqual(running.continue(), false);
+    assert.deepStrictEqual(calls, ["run", "step"]);
+})();
+
+(function continueRequiresMachineControlOperations() {
+    const state = PanelState.createPanelState({ powerSwitch: 0 });
+    const controller = PanelController.createPanelController({
+        state,
+        machine: { isHalted: () => true }
+    });
+
+    assert.strictEqual(controller.continue(), false);
+})();
+
 (function memoryCommandsAreUnavailableWithoutMachineAccess() {
     const state = PanelState.createPanelState({ powerSwitch: 0 });
     const controller = PanelController.createPanelController({ state });

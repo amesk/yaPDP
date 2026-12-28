@@ -426,15 +426,7 @@ function toggleSwitch(id) {
   if (cont) {
     cont.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch && CPU.runState === STATE_HALT) {
-        if (panel.halt) {
-          if (window.yapdpMachineControl) window.yapdpMachineControl.step();
-          else CPU.runState = STATE_STEP;
-        } else {
-          if (window.yapdpMachineControl) window.yapdpMachineControl.run();
-          else CPU.runState = STATE_RUN;
-        }
-      }
+      window.yapdpMachinePanel.continue();
     });
   }
 
