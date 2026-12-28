@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** proposed application-facing contract; the first pure telemetry projection is implemented in `src/panel/panel-telemetry.js` and used by the existing renderer. The state model and semantic controller remain proposed.
+**Status:** the operator state model in `src/panel/panel-state.js` and pure telemetry projection in `src/panel/panel-telemetry.js` are implemented and used by the existing renderer through a legacy `panel.*` compatibility facade. The semantic controller remains proposed.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals
@@ -191,8 +191,8 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 ## 9. Migration sequence
 
 1. Add characterization tests for current panel semantics and snapshot fields.
-2. Extract validated panel state with tests; keep the existing global `panel` as a compatibility facade.
-3. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour.
+2. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour. (Implemented.)
+3. Extract panel operator state with tests; keep the existing global `panel` as a compatibility facade. (Implemented.)
 4. Introduce the controller for one low-risk action at a time (rotary/toggles, then LOAD ADRS, then EXAM/DEP, then START/CONT/POWER).
 5. Rewire the DOM adapter to the controller without changing markup or selectors.
 6. Keep JS API and headless adapters on the same controller.

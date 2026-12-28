@@ -2848,23 +2848,17 @@ function pdp11Processor() {
 }
 
 
-var panel = {
+var panelState = window.yapdpPanelState.createPanelState();
+var panel = window.yapdpPanelState.createPanelFacade(panelState, {
     LIGHTS_MODE: [0x10, 0x20, 0, 0x40], // Kernel, Super, Undefined, User -> Kernel, Super, User lights
     LIGHTS_STATE: [0x280, 0x300, 0x200, 0x80], // RUN, RESET, WAIT, HALT -> RUN, MASTER, PAUSE lights
     addressId: [], // DOM id's for addressLights
     addressLights: 0, // lamps the DOM shows lit right now (a0-a21); set by initPanel()
-    autoIncr: 0, // panel auto increment
     displayId: [], // DOM id's for displayLights
     displayLights: 0, // lamps the DOM shows lit right now (d0-d15); set by initPanel()
-    halt: 0, // halt switch position
-    lampTest: 0, // lamp switch test position
-    powerSwitch: 0, // -1 off, 0 run, 1 locked
-    rotary0: 0, // rotary switch 0 position
-    rotary1: 0, // rotary switch 1 position
-    statusId: [], //  DOM id's for statusLights
-    statusLights: 0, // lamps the DOM shows lit right now (s0-s25); set by initPanel()
-    step: 0 // S Inst / S Bus switch position
-};
+    statusId: [], // DOM id's for statusLights
+    statusLights: 0 // lamps the DOM shows lit right now (s0-s25); set by initPanel()
+});
 
 function initPanel(idArray, idName, idCount) {
     "use strict";

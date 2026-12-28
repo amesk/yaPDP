@@ -203,6 +203,7 @@ async function bootHeadless(opts = {}) {
   load(sb, "src/core/host-scheduler.js");
   load(sb, "src/core/cpu-runtime-driver.js");
   load(sb, "src/core/machine-control.js");
+  load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   load(sb, "src/fpp.js");
