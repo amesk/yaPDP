@@ -299,4 +299,141 @@ function invokeSequence(actions, options) {
     ], "reboot remains compatible when host pause coordination is unavailable");
 })();
 
+
+
+(function powerLockSelectsAndCyclesAllThreePositions() {
+    const panelSource = fs.readFileSync(
+        path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
+    const start = panelSource.indexOf("var powerStates = { off: -1, run: 0, lock: 1 };");
+    const end = panelSource.indexOf(
+        "// --- Front-panel state (machine-state persistence)", start);
+    assert.ok(start >= 0 && end > start, "POWER LOCK control implementation is present");
+    const factory = panelSource.slice(start, end);
+
+    function createHarness(initialPosition) {
+        const events = [];
+        const panel = { powerSwitch: initialPosition };
+        const CPU = { runState: 0 };
+        const labels = {};
+        ["off", "run", "lock"].forEach(function (state) {
+            labels[state] = {
+                handlers: {},
+                getAttribute: function (name) {
+                    return name === "data-power-state" ? state : null;
+                },
+                addEventListener: function (name, handler) {
+                    this.handlers[name] = handler;
+                }
+            };
+        });
+        const lock = {
+            handlers: {},
+            addEventListener: function (name, handler) {
+                this.handlers[name] = handler;
+            }
+        };
+        const key = { style: {} };
+        const sandbox = {
+            panel, CPU, STATE_HALT: 3,
+            document: {
+                querySelectorAll: function (selector) {
+                    return selector === ".lockPanelPos"
+                        ? [labels.off, labels.run, labels.lock] : [];
+                },
+                querySelector: function (selector) {
+                    return selector === ".lock" ? lock : null;
+                },
+                getElementById: function (id) {
+                    return id === "key" ? key : null;
+                }
+            },
+            window: {
+                applyMachinePower: function (powerOn) {
+                    events.push(["applyMachinePower", powerOn]);
+                    panel.powerSwitch = powerOn ? 0 : -1;
+                    if (!powerOn) CPU.runState = 3;
+                },
+                playComputerButton: function () { events.push("computer.click"); }
+            }
+        };
+        vm.runInNewContext(factory, sandbox);
+        return {
+            panel, CPU, events, key, labels, lock,
+            clickLabel: function (state) {
+                labels[state].handlers.click.call(labels[state], {});
+            },
+            clickKey: function (shiftKey) {
+                lock.handlers.click.call(lock, {
+                    shiftKey: !!shiftKey,
+                    target: { closest: function () { return null; } }
+                });
+            },
+            clickOverLabel: function () {
+                lock.handlers.click.call(lock, {
+                    shiftKey: false,
+                    target: { closest: function (selector) {
+                        return selector === ".lockPanelPos" ? {} : null;
+                    } }
+                });
+            }
+        };
+    }
+
+    const forward = createHarness(-1);
+    forward.clickKey(false);
+    assert.strictEqual(forward.panel.powerSwitch, 0,
+        "plain key click advances OFF to POWER");
+    forward.clickKey(false);
+    assert.strictEqual(forward.panel.powerSwitch, 1,
+        "plain key click advances POWER to LOCK without powering off");
+    forward.clickKey(false);
+    assert.strictEqual(forward.panel.powerSwitch, -1,
+        "plain key click wraps LOCK to OFF");
+    assert.strictEqual(forward.CPU.runState, 3,
+        "the transition to OFF halts the guest CPU");
+
+    const reverse = createHarness(-1);
+    reverse.clickKey(true);
+    assert.strictEqual(reverse.panel.powerSwitch, 1,
+        "Shift-click moves OFF backward to LOCK");
+    reverse.clickKey(true);
+    assert.strictEqual(reverse.panel.powerSwitch, 0,
+        "Shift-click moves LOCK backward to POWER");
+    reverse.clickKey(true);
+    assert.strictEqual(reverse.panel.powerSwitch, -1,
+        "Shift-click moves POWER backward to OFF");
+
+    const selected = createHarness(-1);
+    selected.clickLabel("lock");
+    assert.strictEqual(selected.panel.powerSwitch, 1,
+        "direct LOCK selection keeps power on while selecting the locked position");
+    assert.strictEqual(selected.key.style.transform, "rotate(45deg)");
+    assert.deepStrictEqual(selected.events.filter(function (event) {
+        return Array.isArray(event) && event[0] === "applyMachinePower";
+    }), [["applyMachinePower", true]],
+        "selecting LOCK powers on the machine exactly once");
+    selected.clickLabel("lock");
+    assert.strictEqual(selected.events.filter(function (event) {
+        return event === "computer.click";
+    }).length, 1,
+        "selecting the already active position does not play another key sound");
+    selected.clickLabel("run");
+    assert.strictEqual(selected.panel.powerSwitch, 0,
+        "direct POWER selection unlocks the panel without changing power state");
+    selected.clickLabel("off");
+    assert.strictEqual(selected.panel.powerSwitch, -1);
+    assert.strictEqual(selected.CPU.runState, 3);
+
+    const bubbling = createHarness(0);
+    bubbling.clickOverLabel();
+    assert.strictEqual(bubbling.panel.powerSwitch, 0,
+        "the key's cycle handler does not override a direct label click");
+    assert.ok(!bubbling.events.includes("computer.click"),
+        "a bubbled label click is not treated as a second key press");
+
+    assert.strictEqual(forward.events.filter(function (event) {
+        return event === "computer.click";
+    }).length, 3, "each physical key cycle produces one click sound");
+})();
+
 console.log("machine-control-characterization.test.js: all tests passed");
