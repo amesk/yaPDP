@@ -257,6 +257,7 @@ async function synchronousTrapInsideIsrCore() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
