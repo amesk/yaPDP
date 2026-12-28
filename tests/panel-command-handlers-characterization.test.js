@@ -44,6 +44,15 @@ function bindClickHandler(startMarker, endMarker, selector, context) {
         }
     }, context);
 
+    // The click-handler block calls the production momentary-switch helper.
+    // Load that helper from its own source range so the test exercises its real
+    // press sound, spring-return timer and release sound behaviour.
+    const helperStart = source.indexOf("function toggleSwitch(id) {");
+    const helperEnd = source.indexOf("\n}\n", helperStart) + 2;
+    assert.ok(helperStart >= 0 && helperEnd > helperStart,
+        "production toggleSwitch helper exists");
+    vm.runInNewContext(source.slice(helperStart, helperEnd), sandbox);
+
     vm.runInNewContext(source.slice(start, end), sandbox);
     assert.strictEqual(typeof handler, "function",
         "production click handler is registered");
