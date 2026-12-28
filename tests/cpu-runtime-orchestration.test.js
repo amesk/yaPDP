@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, "..");
 const source = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
 function extractProcessor() {
     const start = source.indexOf("function pdp11Processor() {");
-    const end = source.indexOf("\n\n\nvar panel =", start);
+    const end = source.indexOf("\n\n\nvar panelState =", start);
     assert.ok(start >= 0 && end > start, "production CPU processor has a stable boundary");
     return "var pdp11CpuRuntimeDriver = null;\n" + source.slice(start, end);
 }
