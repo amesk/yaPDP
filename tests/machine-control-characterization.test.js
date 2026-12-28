@@ -113,4 +113,82 @@ function invoke(action, options) {
         "START has no effect unless the CPU is HALTed");
 })();
 
+
+(function machinePowerCommandsPreserveTheirExistingContract() {
+    const appSource = fs.readFileSync(
+        path.join(__dirname, "..", "src", "pdp11-app.js"), "utf8");
+    const start = appSource.indexOf("function applyMachinePower(powerOn, skipAutoBoot) {");
+    const endMarker = "\\nwindow.applyMachinePower = applyMachinePower;";
+    const end = appSource.indexOf(endMarker, start);
+    assert.ok(start >= 0 && end > start, "machine power command is present");
+    const factory = appSource.slice(start, end);
+
+    function invokePower(powerOn, skipAutoBoot, initial) {
+        initial = initial || {};
+        const events = [];
+        const panel = { powerSwitch: initial.powerSwitch === undefined ? -1 : initial.powerSwitch };
+        const CPU = { runState: initial.runState === undefined ? 0 : initial.runState };
+        const config = { bootDevice: initial.bootDevice === undefined ? "rk" : initial.bootDevice };
+        const pauseState = { paused: true };
+        const sandbox = {
+            panel, CPU,
+            STATE_RUN: 0,
+            STATE_HALT: 3,
+            document: { getElementById: function () {
+                return { style: {} };
+            } },
+            window: {
+                Hum: { update: function () { events.push("hum.update"); } },
+                PanelLed: { update: function () { events.push("panelLed.update"); } }
+            },
+            Config: {
+                get: function () { return config; },
+                set: function (value) { events.push(["config.set", value.powerOn]); }
+            },
+            EmulationControl: {
+                isPaused: function () { return pauseState.paused; },
+                pause: function () { pauseState.paused = true; },
+                resume: function () { pauseState.paused = false; }
+            },
+            boot: function () { events.push("boot"); }
+        };
+        vm.runInNewContext(factory, sandbox);
+        sandbox.applyMachinePower = sandbox.applyMachinePower || undefined;
+        vm.runInNewContext(
+            "this.applyMachinePower = applyMachinePower;", sandbox);
+        sandbox.applyMachinePower(powerOn, skipAutoBoot);
+        return { panel, CPU, events, pauseState };
+    }
+
+    const off = invokePower(false, false, { powerSwitch: 0, runState: 0 });
+    assert.strictEqual(off.panel.powerSwitch, -1);
+    assert.strictEqual(off.CPU.runState, 3,
+        "power-off halts the guest CPU");
+    assert.ok(!off.events.includes("boot"));
+    assert.strictEqual(off.pauseState.paused, true,
+        "power-off does not change host-level pause");
+
+    const on = invokePower(true, false, { powerSwitch: -1, runState: 3 });
+    assert.strictEqual(on.panel.powerSwitch, 0);
+    assert.deepStrictEqual(on.events.filter(function (e) { return e === "boot"; }), ["boot"],
+        "power-on from OFF starts the configured Boot ROM");
+    assert.strictEqual(on.pauseState.paused, true,
+        "power-on does not implicitly resume host-level pause");
+
+    const alreadyOn = invokePower(true, false, { powerSwitch: 0, runState: 3 });
+    assert.ok(!alreadyOn.events.includes("boot"),
+        "repeated power-on does not restart the Boot ROM");
+
+    const suppressed = invokePower(true, true, { powerSwitch: -1, runState: 3 });
+    assert.ok(!suppressed.events.includes("boot"),
+        "callers performing their own reboot can suppress automatic boot");
+
+    const emptySocket = invokePower(true, false, {
+        powerSwitch: -1, runState: 0, bootDevice: "none"
+    });
+    assert.strictEqual(emptySocket.CPU.runState, 3,
+        "power-on with an empty Boot ROM socket parks a running CPU in HALT");
+    assert.ok(!emptySocket.events.includes("boot"));
+})();
+
 console.log("machine-control-characterization.test.js: all tests passed");
