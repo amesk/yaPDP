@@ -2802,6 +2802,17 @@ function executePdp11Instructions() {
 
 }
 
+// Expose guest CPU commands independently of the browser panel.
+var pdp11MachineControl = null;
+if (typeof window !== "undefined" && window.yapdpCore &&
+    typeof window.yapdpCore.createMachineControl === "function") {
+    pdp11MachineControl = window.yapdpCore.createMachineControl({
+        cpu: CPU,
+        states: { RUN: STATE_RUN, STEP: STATE_STEP, HALT: STATE_HALT }
+    });
+    window.yapdpMachineControl = pdp11MachineControl;
+}
+
 var pdp11CpuRuntimeDriver = null;
 
 function pdp11Processor() {

@@ -293,7 +293,10 @@ function examineDeposit(data) {
     } else {
       // Fallback before pdp11-app.js has loaded (clicks only happen later).
       panel.powerSwitch = position;
-      if (!powerOn) CPU.runState = STATE_HALT;
+      if (!powerOn) {
+        if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+        else CPU.runState = STATE_HALT;
+      }
       if (window.Hum) window.Hum.update();
       if (typeof Config !== 'undefined') Config.set({ powerOn: powerOn });
     }
@@ -511,9 +514,11 @@ function examineDeposit(data) {
       toggleSwitch(this);
       if (!panel.powerSwitch && CPU.runState === STATE_HALT) {
         if (panel.halt) {
-          CPU.runState = STATE_STEP;
+          if (window.yapdpMachineControl) window.yapdpMachineControl.step();
+          else CPU.runState = STATE_STEP;
         } else {
-          CPU.runState = STATE_RUN;
+          if (window.yapdpMachineControl) window.yapdpMachineControl.run();
+          else CPU.runState = STATE_RUN;
         }
       }
     });
@@ -527,7 +532,8 @@ function examineDeposit(data) {
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
       if (!panel.powerSwitch) {
         if (panel.halt) {
-          CPU.runState = STATE_HALT;
+          if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+          else CPU.runState = STATE_HALT;
           // A halted machine must stop producing console output at once.
           flushG60Console();
         }
@@ -556,7 +562,8 @@ function examineDeposit(data) {
           iopage.reset();
           CPU.registerVal[7] = CPU.displayAddress & 0xffff;
           if (!panel.halt) {
-            CPU.runState = STATE_RUN;
+            if (window.yapdpMachineControl) window.yapdpMachineControl.run();
+            else CPU.runState = STATE_RUN;
           }
         }
       }
@@ -650,7 +657,8 @@ function examineDeposit(data) {
       // No bootstrap: halt the CPU so the machine really rests. Without this,
       // a bootstrap already loaded in RAM (e.g. from an earlier boot) would
       // keep running and print its prompt again.
-      CPU.runState = STATE_HALT;
+      if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+      else CPU.runState = STATE_HALT;
     }
   }
 

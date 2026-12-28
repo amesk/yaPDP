@@ -42,6 +42,11 @@ function createPanelHarness(options) {
         displayAddress: 0x1234
     }, options.cpu);
 
+    const machineControl = {
+        run: function () { events.push("machine.run"); CPU.runState = 0; },
+        step: function () { events.push("machine.step"); CPU.runState = 4; },
+        halt: function () { events.push("machine.halt"); CPU.runState = 3; }
+    };
     const sandbox = {
         panel,
         CPU,
@@ -54,7 +59,8 @@ function createPanelHarness(options) {
         toggleSwitch: function () { events.push("toggleSwitch"); },
         flushG60Console: function () { events.push("flushConsole"); },
         iopage: { reset: function () { events.push("iopage.reset"); } },
-        window: { Hum: { update: function () { events.push("hum.update"); } },
+        window: { yapdpMachineControl: machineControl,
+            Hum: { update: function () { events.push("hum.update"); } },
             playPanelToggle: function () { events.push("panel.toggle"); } }
     };
 
@@ -86,11 +92,13 @@ function invokeSequence(actions, options) {
     const run = invoke("cont", { panel: { halt: 0 } });
     assert.strictEqual(run.CPU.runState, 0,
         "CONT with ENABLE selected resumes a halted CPU in RUN");
+    assert.ok(run.events.includes("machine.run"), "CONT delegates RUN to Machine Control");
     assert.ok(run.events.includes("toggleSwitch"));
 
     const step = invoke("cont", { panel: { halt: 1 } });
     assert.strictEqual(step.CPU.runState, 4,
         "CONT with HALT selected requests one instruction in STEP");
+    assert.ok(step.events.includes("machine.step"), "CONT delegates STEP to Machine Control");
 
     const waiting = invoke("cont", { runState: 2 });
     assert.strictEqual(waiting.CPU.runState, 2,
@@ -107,6 +115,7 @@ function invokeSequence(actions, options) {
     assert.strictEqual(stopped.CPU.runState, 3);
     assert.ok(stopped.events.includes("flushConsole"),
         "front-panel HALT flushes pending Model 33 output");
+    assert.ok(stopped.events.includes("machine.halt"), "front-panel HALT delegates to Machine Control");
 
     const enabled = invoke("enableHalt", { panel: { halt: 1 } });
     assert.strictEqual(enabled.panel.halt, 0);
@@ -120,6 +129,7 @@ function invokeSequence(actions, options) {
     assert.strictEqual(started.CPU.registerVal[7], 0x1234);
     assert.strictEqual(started.CPU.runState, 0,
         "START enters RUN when ENABLE is selected");
+    assert.ok(started.events.includes("machine.run"), "START delegates RUN to Machine Control");
 
     const held = invoke("start", { panel: { halt: 1 } });
     assert.strictEqual(held.CPU.registerVal[7], 0x1234);
@@ -155,6 +165,9 @@ function invokeSequence(actions, options) {
                 return { style: {} };
             } },
             window: {
+                yapdpMachineControl: {
+                    halt: function () { events.push("machine.halt"); CPU.runState = 3; }
+                },
                 Hum: { update: function () { events.push("hum.update"); } },
                 PanelLed: { update: function () { events.push("panelLed.update"); } }
             },
@@ -180,6 +193,7 @@ function invokeSequence(actions, options) {
     assert.strictEqual(off.panel.powerSwitch, -1);
     assert.strictEqual(off.CPU.runState, 3,
         "power-off halts the guest CPU");
+    assert.ok(off.events.includes("machine.halt"), "power-off delegates HALT to Machine Control");
     assert.ok(!off.events.includes("boot"));
     assert.strictEqual(off.pauseState.paused, true,
         "power-off does not change host-level pause");
@@ -255,6 +269,9 @@ function invokeSequence(actions, options) {
             Config: { get: function () { return { bootDevice: bootDevice }; } },
             boot: function () { events.push("boot"); },
             window: {
+                yapdpMachineControl: {
+                    halt: function () { events.push("machine.halt"); CPU.runState = 3; }
+                },
                 __yapdpFlushAndResetDisks: function () { events.push("disks.flush-reset"); }
             }
         };
@@ -279,6 +296,7 @@ function invokeSequence(actions, options) {
     ], "plain reboot resumes host execution before synchronous reset work");
     assert.strictEqual(reboot.CPU.runState, 3,
         "plain reboot without a configured Boot ROM leaves the guest halted");
+    assert.ok(reboot.events.includes("machine.halt"), "plain reboot delegates HALT to Machine Control");
 
     const bootstrap = invoke(true, "none", true);
     assert.strictEqual(bootstrap.events[0], "host.resume",

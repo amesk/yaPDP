@@ -2166,7 +2166,8 @@ function applyMachinePower(powerOn, skipAutoBoot) {
   var wasOn = panel.powerSwitch >= 0;
   panel.powerSwitch = powerOn ? 0 : -1;
   if (!powerOn && typeof CPU !== 'undefined') {
-    CPU.runState = STATE_HALT;
+    if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+    else CPU.runState = STATE_HALT;
   }
   var key = document.getElementById('key');
   if (key) key.style.transform = 'rotate(' + (panel.powerSwitch * 90 - 45) + 'deg)';

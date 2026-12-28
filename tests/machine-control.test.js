@@ -9,6 +9,11 @@
 
 const assert = require("assert");
 const { createMachineControl } = require("../src/core/machine-control.js");
+const fs = require("fs");
+const path = require("path");
+const html = fs.readFileSync(path.join(__dirname, "..", "pdp11.html"), "utf8");
+const headless = fs.readFileSync(path.join(__dirname, "..", "tools", "headless-machine.js"), "utf8");
+const processor = fs.readFileSync(path.join(__dirname, "..", "src", "pdp11.js"), "utf8");
 
 const states = { RUN: 0, RESET: 1, WAIT: 2, HALT: 3, STEP: 4 };
 
@@ -64,6 +69,19 @@ const states = { RUN: 0, RESET: 1, WAIT: 2, HALT: 3, STEP: 4 };
     assert.strictEqual(host.paused, true);
     assert.strictEqual(panel.powerSwitch, 1);
     assert.strictEqual(panel.halt, 1);
+})();
+
+(function browserAndHeadlessLoadTheFactoryBeforeMachineInitialization() {
+    const browserFactory = html.indexOf("src/core/machine-control.js");
+    const browserProcessor = html.indexOf("src/pdp11.js", browserFactory);
+    assert.ok(browserFactory >= 0 && browserProcessor > browserFactory,
+        "browser loads Machine Control before pdp11.js");
+    const headlessFactory = headless.indexOf('load(sb, "src/core/machine-control.js")');
+    const headlessProcessor = headless.indexOf('load(sb, "src/pdp11.js")', headlessFactory);
+    assert.ok(headlessFactory >= 0 && headlessProcessor > headlessFactory,
+        "headless runtime loads Machine Control before pdp11.js");
+    assert.ok(processor.includes("window.yapdpMachineControl = pdp11MachineControl"),
+        "CPU initialization publishes the shared Machine Control instance");
 })();
 
 (function validatesItsRequiredContract() {
