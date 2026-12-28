@@ -15,7 +15,8 @@ const source = fs.readFileSync(
 
 function loadUpdateLights(panel, CPU) {
     const start = source.indexOf("function updateLights() {");
-    const end = source.indexOf("\n}\n\n// Reset processor", start);
+    const endMarker = source.indexOf("\n}\n\n// Reset processor", start);
+    const end = endMarker < 0 ? -1 : endMarker + 2;
     assert.ok(start >= 0 && end > start, "production updateLights function exists");
 
     const lamps = { address: [], display: [], status: [] };
@@ -147,8 +148,8 @@ function createCpu(overrides) {
     }));
     harness.update();
     const firstCount = harness.calls.length;
-    assert.strictEqual(firstCount, 3,
-        "only the three initially set lamps are updated");
+    assert.strictEqual(firstCount, 7,
+        "only the set address, data and status lamps are updated");
     harness.update();
     assert.strictEqual(harness.calls.length, firstCount,
         "unchanged masks produce no additional lamp writes");
