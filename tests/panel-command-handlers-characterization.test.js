@@ -80,6 +80,7 @@ function createContext(overrides) {
         playPanelPress() { calls.push(["press"]); },
         playPanelRelease() { calls.push(["release"]); },
         window: {
+            playPanelPress() { calls.push(["press"]); },
             playPanelRelease() { calls.push(["release-sound"]); },
             yapdpMachineControl: {
                 run() { calls.push(["run"]); },
