@@ -91,7 +91,11 @@ function createContext(overrides) {
         window: {
             playPanelPress() { calls.push(["press"]); },
             playPanelRelease() { calls.push(["release-sound"]); },
-            yapdpMachineControl: {
+            yapdpMachinePanel: {
+            examine() { calls.push(["examine"]); },
+            deposit(value) { calls.push(["deposit", value]); }
+        },
+        yapdpMachineControl: {
                 run() { calls.push(["run"]); },
                 step() { calls.push(["step"]); },
                 halt() { calls.push(["halt"]); }
@@ -120,35 +124,15 @@ function createContext(overrides) {
         "the momentary switch springs back after 350 ms");
 })();
 
-(function examineAndDepositRequirePowerAndGuestHalt() {
-    for (const command of [
-        { name: "EXAM", marker: '  // --- EXAM (class="switch purpleBase"', end: '  // --- DEP', selector: '[data-action="examine"]', expected: -1 },
-        { name: "DEP", marker: '  // --- DEP (class="switch redBase"', end: '  // --- CONT', selector: '[data-action="deposit"]', expected: 0x1234 }
-    ]) {
-        const c = createContext();
-        c.calls.length = 0;
-        c.examineDeposit = value => c.calls.push(["examineDeposit", value]);
-        const click = bindClickHandler(
-            command.marker, command.end, command.selector, c);
-        click();
-        assert.deepStrictEqual(c.calls.filter(call => call[0] === "examineDeposit"),
-            [["examineDeposit", command.expected]],
-            command.name + " dispatches its operation when powered and HALTed");
-
-        for (const powerSwitch of [-1, 1]) {
-            const blocked = createContext({ panel: { powerSwitch } });
-            blocked.examineDeposit = value => blocked.calls.push(["examineDeposit", value]);
-            bindClickHandler(command.marker, command.end, command.selector, blocked)();
-            assert.strictEqual(blocked.calls.some(call => call[0] === "examineDeposit"), false,
-                command.name + " is blocked in OFF and LOCK");
-        }
-
-        const running = createContext({ CPU: { runState: 1 } });
-        running.examineDeposit = value => running.calls.push(["examineDeposit", value]);
-        bindClickHandler(command.marker, command.end, command.selector, running)();
-        assert.strictEqual(running.calls.some(call => call[0] === "examineDeposit"), false,
-            command.name + " is blocked unless the guest CPU is HALTed");
-    }
+(function examineAndDepositDelegateToController() {
+for(const cmd of [
+{name:"EXAM",marker:'  // --- EXAM (class="switch purpleBase"',end:'  // --- DEP',selector:'[data-action="examine"]',expected:-1},
+{name:"DEP",marker:'  // --- DEP (class="switch redBase"',end:'  // --- CONT',selector:'[data-action="deposit"]',expected:0x1234}]) {
+const c=createContext();bindClickHandler(cmd.marker,cmd.end,cmd.selector,c)();
+assert.deepStrictEqual(c.calls.filter(x=>x[0]==="examine"||x[0]==="deposit"),cmd.name==="EXAM"?[["examine"]]:[["deposit",cmd.expected]]);
+assert.deepStrictEqual(c.calls.filter(x=>x[0]==="move"||x[0]==="press"),[["move",1],["press"]]);
+assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
+}
 })();
 
 (function continueHonoursPowerGuestHaltAndPhysicalHaltInterlock() {

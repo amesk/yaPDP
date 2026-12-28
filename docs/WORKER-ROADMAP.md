@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-28
+**Last reconciled:** 2026-12-29
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -91,7 +91,7 @@ The following milestones are complete on the current architecture branch. Their 
 - Persistent operator state extracted into `src/panel/panel-state.js`; transient `autoIncr` remains transient.
 - Existing `panel.*` global remains a compatibility facade; serialized panel fields and `CPU.switchRegister` ownership/format remain compatible.
 
-### Panel controller (initial)
+### Panel controller
 
 - `src/panel/panel-controller.js` introduced with rotary detent movement and auto-increment reset.
 - Rotary adapter wiring is covered by characterization and module tests.
@@ -102,19 +102,19 @@ The following milestones are complete on the current architecture branch. Their 
 
 ## 5. Current stage
 
-**Panel API — operator command characterization.**
+**Panel API — incremental command extraction.**
 
-The rotary and toggle state transitions now live in the Panel Controller. The next stage is to characterize LOAD ADRS, EXAM/DEP, CONT and START individually before moving any of their semantics into the controller.
+The rotary and toggle state transitions, LOAD ADRS, and EXAM/DEP now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. CONT and START remain in the DOM adapter.
 
-The controller owns each operator-state transition. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
+The controller owns operator-state transitions and EXAM/DEP power/guest-HALT interlocks. The machine module owns the existing address/MMU/memory/PSW sequence. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
-Acceptance criteria for the upcoming command-characterization stage:
+Acceptance criteria for the remaining command extraction:
 
-- Record current LOAD ADRS, EXAM/DEP, CONT and START preconditions, state changes, device interactions and presentation side effects.
+- LOAD ADRS is extracted and tested; EXAM/DEP are characterized, extracted and tested. CONT and START remain characterized but not extracted.
 - Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
-- Add focused characterization tests before implementation changes.
+- Preserve focused characterization tests as the implementation moves behind the controller.
 - Do not extract multiple commands merely because they share a DOM handler shape.
-- After the tests are green, select the smallest command boundary for extraction.
+- Extract CONT and START individually after reviewing their remaining device and runtime side effects.
 
 The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
 
@@ -124,7 +124,7 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Characterize and extract panel commands one at a time: LOAD ADRS, EXAM/DEP, CONT and START.
+1. Complete the remaining panel commands one at a time: CONT and START. LOAD ADRS and EXAM/DEP are extracted.
 2. Preserve their current interlocks and side effects, including address selection, auto-increment, MMU mode, PSW handling, device reset and guest run-state behavior.
 3. Keep POWER LOCK and reboot orchestration with Machine Control/host integration; do not make the panel controller a storage/config/audio coordinator.
 4. Expose a stable headless/application-facing panel facade only after its contract is covered by module and integration tests.

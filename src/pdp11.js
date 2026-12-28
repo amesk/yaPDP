@@ -2849,9 +2849,6 @@ function pdp11Processor() {
 
 
 var panelState = window.yapdpPanelState.createPanelState();
-window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
-    state: panelState
-});
 
 var panel = window.yapdpPanelState.createPanelFacade(panelState, {
     LIGHTS_MODE: [0x10, 0x20, 0, 0x40], // Kernel, Super, Undefined, User -> Kernel, Super, User lights
@@ -2863,6 +2860,22 @@ var panel = window.yapdpPanelState.createPanelFacade(panelState, {
     statusId: [], // DOM id's for statusLights
     statusLights: 0 // lamps the DOM shows lit right now (s0-s25); set by initPanel()
 });
+var frontPanelMemory = window.yapdpCore.createFrontPanelMemoryAccess({
+    cpu: CPU, panel: panel, cpuType: CPU_TYPE,
+    IOBASE_18BIT: IOBASE_18BIT, IOBASE_22BIT: IOBASE_22BIT,
+    IOBASE_UNIBUS: IOBASE_UNIBUS, MAX_MEMORY: MAX_MEMORY,
+    readWordByVirtual: readWordByVirtual, writeWordByVirtual: writeWordByVirtual,
+    readWordByPhysical: readWordByPhysical, writeWordByPhysical: writeWordByPhysical,
+    readPSW: readPSW, writePSW: writePSW
+});
+window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
+    state: panelState,
+    machine: {
+        isHalted: function () { return CPU.runState === STATE_HALT; },
+        examineDeposit: frontPanelMemory.examineDeposit
+    }
+});
+
 
 function initPanel(idArray, idName, idCount) {
     "use strict";

@@ -148,80 +148,6 @@ function toggleSwitch(id) {
 }
 
 // ==================================================================
-// Examine / Deposit logic
-// ==================================================================
-
-function examineDeposit(data) {
-  var result, autoMask, trapState;
-  if (data < 0) {
-    autoMask = 1; // Examine auto increment mask
-  } else {
-    autoMask = 2; // Deposit auto increment mask
-  }
-  trapState = CPU.trapPSW;
-  CPU.trapPSW = -2; // Disable trap handling
-  if (panel.rotary0 >= 1 && panel.rotary0 <= 6) { // If a virtual address is selected...
-    if (panel.autoIncr & autoMask) {
-      CPU.displayAddress += 2; // auto increment if applicable
-    }
-    CPU.displayAddress &= 0xffff;
-    CPU.displayAddress |= [0, 0, 0, 0, 0x10000, 0x10000, 0x10000, 0][panel.rotary0];
-    CPU.mmuMode = [0, 0, 1, 3, 3, 1, 0, 0][panel.rotary0];
-    if (data < 0) { // examine (read)
-      result = readWordByVirtual(CPU.displayAddress);
-    } else { // deposit (write)
-      data &= 0xffff; // 16 bits only
-      result = writeWordByVirtual(CPU.displayAddress, data);
-      if (result >= 0) {
-        result = data; // Write return may just be a status
-      }
-    }
-    CPU.displayAddress &= 0xffff;
-  } else { // Physical address stuff...
-    CPU.displayAddress &= 0x3fffff; // 22 bits max
-    if (CPU_TYPE !== 70 && CPU.displayAddress >= IOBASE_18BIT) { // For 18 bit CPU map address to 22 bit
-      CPU.displayAddress |= IOBASE_22BIT;
-    }
-    if (panel.autoIncr & autoMask) {
-      if (CPU.displayAddress >= 017777700 && CPU.displayAddress <= 017777717) {
-        CPU.displayAddress++; // register addresses increment only by 1
-        if (CPU.displayAddress >= 017777720) {
-          CPU.displayAddress = 017777700; // and registers loop around! (!)
-        }
-      } else {
-        CPU.displayAddress += 2; // ordinary increment to next word
-      }
-    }
-    CPU.displayAddress &= 0x3fffff; // 22 bits only
-    if (CPU.displayAddress < IOBASE_UNIBUS && ((CPU.displayAddress & 1) || CPU.displayAddress >= MAX_MEMORY)) {
-      CPU.displayAddress |= 0x400000; // Set ADRS ERR light
-    } else {
-      if (data < 0) { // examine (read)
-        result = readWordByPhysical(CPU.displayAddress);
-      } else { // deposit (write)
-        data &= 0xffff; // 16 bits only
-        result = writeWordByPhysical(CPU.displayAddress, data);
-        if (result >= 0) {
-          result = data; // Write return may just be a status
-        } else {
-          if (CPU.displayAddress == 017777776) { // write to PSW
-            result = readPSW(); // PSW write return is a false error
-          }
-        }
-      }
-    }
-  }
-  CPU.trapPSW = trapState; // Reenable trap handling
-  writePSW(CPU.PSW); // Restore mode (CPU.mmuMode)
-  if (result >= 0) {
-    panel.autoIncr = autoMask; // Set auto increment for next time
-    CPU.displayDataPaths = result;
-  } else {
-    panel.autoIncr = 0;
-  }
-}
-
-// ==================================================================
 // DOM event binding (replaces inline onclick / onClick)
 // ==================================================================
 
@@ -482,9 +408,7 @@ function examineDeposit(data) {
   if (exam) {
     exam.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) examineDeposit(-1);
-      }
+      window.yapdpMachinePanel.examine();
     });
   }
 
@@ -493,9 +417,7 @@ function examineDeposit(data) {
   if (dep) {
     dep.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) examineDeposit(CPU.switchRegister);
-      }
+      window.yapdpMachinePanel.deposit(CPU.switchRegister);
     });
   }
 
