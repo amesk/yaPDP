@@ -263,6 +263,7 @@ function rewrittenReturnPcCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -332,6 +333,7 @@ function reusedSlotCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -428,6 +430,7 @@ function reusedSlotSameVectorCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -520,6 +523,7 @@ function twoKernelStacksCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -617,6 +621,7 @@ function preservedFramesCore(stackB, label) {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -765,6 +770,7 @@ function suspendedStackDeliveryCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -854,6 +860,7 @@ function emtInsideIsrCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -935,6 +942,7 @@ function abortedRtiCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { clock, consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1005,6 +1013,7 @@ function abandonedPirCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1059,6 +1068,7 @@ function vectorScopingCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -1139,6 +1149,7 @@ function frameBookCapCore() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
   const { consoleDev } = makeConsoleMachine(sb, CPU);
@@ -1209,6 +1220,7 @@ function stubFallback() {
   const sb = makeSandbox();
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/pdp11.js");
 
   // A CPU without the frame book is what the device unit tests drive. The
