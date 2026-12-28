@@ -141,7 +141,7 @@ function createHarness(overrides) {
     ]);
     assert.strictEqual(h.CPU.displayDataPaths, 0x00e5);
     assert.strictEqual(h.panel.autoIncr, 2);
-    assert.deepStrictEqual(h.trapStates, [-2, -2]);
+    assert.deepStrictEqual(h.trapStates, [-2, -2, 0x1234]);
     assert.strictEqual(h.CPU.trapPSW, 0x1234);
 })();
 
