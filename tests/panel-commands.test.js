@@ -26,6 +26,7 @@ const MAX_MEMORY = IOBASE_UNIBUS - 16384;
 
 function createHarness(overrides) {
     const calls = [];
+    const trapStates = [];
     const CPU = Object.assign({
         trapPSW: 0x1234,
         displayAddress: 0,
@@ -46,31 +47,37 @@ function createHarness(overrides) {
         IOBASE_UNIBUS,
         MAX_MEMORY,
         readWordByVirtual(address) {
+            trapStates.push(CPU.trapPSW);
             calls.push(["readVirtual", address]);
             return 0x1357;
         },
         writeWordByVirtual(address, value) {
+            trapStates.push(CPU.trapPSW);
             calls.push(["writeVirtual", address, value]);
             return 0;
         },
         readWordByPhysical(address) {
+            trapStates.push(CPU.trapPSW);
             calls.push(["readPhysical", address]);
             return 0x2468;
         },
         writeWordByPhysical(address, value) {
+            trapStates.push(CPU.trapPSW);
             calls.push(["writePhysical", address, value]);
             return 0;
         },
         readPSW() {
+            trapStates.push(CPU.trapPSW);
             calls.push(["readPSW"]);
             return 0x00e5;
         },
         writePSW(value) {
+            trapStates.push(CPU.trapPSW);
             calls.push(["writePSW", value]);
         }
     };
     vm.runInNewContext(match[0], context);
-    return { examineDeposit: context.examineDeposit, CPU, panel, calls };
+    return { examineDeposit: context.examineDeposit, CPU, panel, calls, trapStates };
 }
 
 function run() {
@@ -158,6 +165,52 @@ function run() {
         assert.strictEqual(h.calls[1].join("|"), "readPSW");
         assert.strictEqual(h.CPU.displayDataPaths, 0x00e5,
             "the PSW value is displayed after the special write path");
+    }
+
+
+    // DEP uses its own auto-increment latch and masks the deposited value to
+    // one PDP-11 word, including in virtual address mode.
+    {
+        const h = createHarness({
+            CPU: { displayAddress: 0xfffe },
+            panel: { rotary0: 4, autoIncr: 2 }
+        });
+        h.examineDeposit(0x1abcd);
+        assert.strictEqual(h.calls[0].join("|"), "writeVirtual|65536|43981");
+        assert.strictEqual(h.CPU.displayAddress, 0,
+            "virtual address display is reduced to 16 bits after access");
+        assert.strictEqual(h.CPU.mmuMode, 3);
+        assert.strictEqual(h.CPU.displayDataPaths, 0xabcd);
+        assert.strictEqual(h.panel.autoIncr, 2,
+            "a successful DEP arms only the DEP auto-increment latch");
+        assert.deepStrictEqual(h.trapStates, [-2, 0x1234],
+            "trap handling is suppressed for the access and restored before PSW mode writeback");
+    }
+
+    // EXAM must not consume a DEP-only auto-increment latch.
+    {
+        const h = createHarness({
+            CPU: { displayAddress: 0x2000 },
+            panel: { rotary0: 0, autoIncr: 2 }
+        });
+        h.examineDeposit(-1);
+        assert.strictEqual(h.calls[0].join("|"), "readPhysical|8192");
+        assert.strictEqual(h.CPU.displayAddress, 0x2000);
+        assert.strictEqual(h.panel.autoIncr, 1,
+            "successful EXAM replaces the latch with the EXAM mask");
+    }
+
+    // DEP must not consume an EXAM-only auto-increment latch.
+    {
+        const h = createHarness({
+            CPU: { displayAddress: 0x3000 },
+            panel: { rotary0: 0, autoIncr: 1 }
+        });
+        h.examineDeposit(0x55aa);
+        assert.strictEqual(h.calls[0].join("|"), "writePhysical|12288|21930");
+        assert.strictEqual(h.CPU.displayAddress, 0x3000);
+        assert.strictEqual(h.panel.autoIncr, 2,
+            "successful DEP replaces the latch with the DEP mask");
     }
 
     console.log("panel-commands: all tests passed");

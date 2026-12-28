@@ -101,18 +101,11 @@ function createContext(overrides) {
     };
 }
 
-(function loadAddressDelegatesToControllerAndPreservesMomentaryFeedback() {
+(function loadAddressCopiesSwitchRegisterAndClearsAutoIncrement() {
     const c = createContext({
         panel: { powerSwitch: 1, autoIncr: 3 },
         CPU: { switchRegister: 0xabcd, runState: 1, displayAddress: 0x1111 }
     });
-    c.window.yapdpMachinePanel = {
-        loadAddressFromSwitches() {
-            c.calls.push(["loadAddressFromSwitches"]);
-            c.CPU.displayAddress = c.CPU.switchRegister;
-            c.panel.autoIncr = 0;
-        }
-    };
     const click = bindClickHandler(
         '  // --- LOAD ADRS (class="switch redBase"',
         '  // --- EXAM (class="switch purpleBase"',
@@ -122,9 +115,7 @@ function createContext(overrides) {
     click();
     assert.strictEqual(c.CPU.displayAddress, 0xabcd);
     assert.strictEqual(c.panel.autoIncr, 0);
-    assert.deepStrictEqual(c.calls, [
-        ["move", 1], ["press"], ["loadAddressFromSwitches"]
-    ]);
+    assert.deepStrictEqual(c.calls, [["move", 1], ["press"]]);
     assert.deepStrictEqual(c.timers.map(timer => timer.delay), [350],
         "the momentary switch springs back after 350 ms");
 })();

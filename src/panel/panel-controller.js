@@ -40,30 +40,7 @@
             return state[name];
         }
 
-        function loadAddressFromSwitches() {
-            var machine = options.machine;
-            if (!machine ||
-                typeof machine.readSwitchRegister !== "function" ||
-                typeof machine.writeDisplayAddress !== "function") {
-                throw new TypeError("machine switch-register access is required");
-            }
-
-            var address = machine.readSwitchRegister();
-            if (typeof address !== "number" || !isFinite(address) ||
-                Math.floor(address) !== address || address < 0 || address > 0xffff) {
-                throw new RangeError("switch register must be an unsigned 16-bit value");
-            }
-
-            machine.writeDisplayAddress(address);
-            state.autoIncr = 0;
-            return address;
-        }
-
-        return {
-            rotate: rotate,
-            toggle: toggle,
-            loadAddressFromSwitches: loadAddressFromSwitches
-        };
+        return { rotate: rotate, toggle: toggle };
     }
 
     return { createPanelController: createPanelController };

@@ -97,25 +97,24 @@ The following milestones are complete on the current architecture branch. Their 
 - Rotary adapter wiring is covered by characterization and module tests.
 - LAMP TEST, ENABLE/HALT and S INST/S BUS behavior has been characterized, including the distinction between state changes and adapter-side effects.
 - Their state transitions have been moved into `PanelController.toggle()`; presentation feedback and machine-side effects remain in the DOM adapter. Implementation: `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`.
-- LOAD ADRS now delegates to `PanelController.loadAddressFromSwitches()`. The controller uses a narrow machine port (`readSwitchRegister` / `writeDisplayAddress`), clears transient `autoIncr`, and leaves the momentary switch feedback in the DOM adapter.
 
 **Verified baseline before toggle extraction:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully. The toggle extraction and its test-harness follow-up are the current CI gate.
 
 ## 5. Current stage
 
-**Panel API — incremental command extraction.**
+**Panel API — operator command characterization.**
 
-LOAD ADRS has been characterized and moved into `PanelController.loadAddressFromSwitches()`. The rotary and toggle state transitions also live in the controller. EXAM/DEP, CONT and START have characterization coverage but remain in the DOM adapter pending individual design and extraction.
+The rotary and toggle state transitions now live in the Panel Controller. The next stage is to characterize LOAD ADRS, EXAM/DEP, CONT and START individually before moving any of their semantics into the controller.
 
-The controller owns semantic state changes and the LOAD ADRS register transfer through a narrow machine port. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. The controller must not absorb those host effects.
+The controller owns each operator-state transition. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
-Acceptance criteria for the remaining command work:
+Acceptance criteria for the upcoming command-characterization stage:
 
-- Recheck each command's preconditions, state changes, device interactions and presentation side effects before extraction.
+- Record current LOAD ADRS, EXAM/DEP, CONT and START preconditions, state changes, device interactions and presentation side effects.
 - Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
-- Keep EXAM and DEP's address/MMU/trap/PSW semantics together only where their shared production implementation justifies it; test both entry paths.
+- Add focused characterization tests before implementation changes.
 - Do not extract multiple commands merely because they share a DOM handler shape.
-- Run module tests and full CI after each coherent command extraction.
+- After the tests are green, select the smallest command boundary for extraction.
 
 The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
 
