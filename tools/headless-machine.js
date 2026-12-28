@@ -635,6 +635,8 @@ async function bootHeadless(opts = {}) {
       getTtyOut: (unit) => (ttys[unit] ? ttys[unit].getOut() : ""),
       evalIn: (code) => vm.runInContext(code, sb),
       machine,
+      // Guest CPU commands, independent of the browser panel adapter.
+      machineControl: sb.window.yapdpMachineControl,
     // The CPU VM context — tests that preset Boot ROM globals after a boot
     // (a manual BOOT replayed by 'last') assign them here.
     sandbox: sb,
