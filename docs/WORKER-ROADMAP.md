@@ -116,7 +116,7 @@ Acceptance criteria for the remaining command extraction:
 - Do not extract multiple commands merely because they share a DOM handler shape.
 - CONT and START have been extracted individually after reviewing their device and runtime side effects. Do not begin the next architecture stage until the full CI gate for START is green.
 
-The preceding toggle-state extraction is in commit `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`; its full CI result is the gate before this next stage.
+CONT extraction was accepted by full CI #1056 for commit `ae7624bd27f7e3ad9bc0bce0849c7953ac633708`. START extraction is committed as `340abe12c148c8ac0fb173ba4aa4a948afc572e0`; its full CI result is the current acceptance gate.
 
 ## 6. Next stages — provisional sequence
 
