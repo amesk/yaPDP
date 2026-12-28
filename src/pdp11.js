@@ -2850,7 +2850,11 @@ function pdp11Processor() {
 
 var panelState = window.yapdpPanelState.createPanelState();
 window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
-    state: panelState
+    state: panelState,
+    machine: {
+        readSwitchRegister: function () { return CPU.switchRegister; },
+        writeDisplayAddress: function (address) { CPU.displayAddress = address; }
+    }
 });
 
 var panel = window.yapdpPanelState.createPanelFacade(panelState, {
