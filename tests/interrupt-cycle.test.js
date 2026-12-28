@@ -364,6 +364,7 @@ async function trapFrameLifoCore() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -496,6 +497,7 @@ async function abandonedEmtFrameCore() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -632,6 +634,7 @@ async function abandonedHardwareFrameCore() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -766,6 +769,7 @@ async function stackFaultInRtiCore() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
@@ -869,6 +873,7 @@ async function run() {
   load(sb, "src/panel/panel-state.js");
   load(sb, "src/panel/panel-telemetry.js");
   load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   const CPU = vm.runInContext("CPU", sb);
 
