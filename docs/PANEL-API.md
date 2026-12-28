@@ -183,7 +183,7 @@ Initial module boundaries should stay small:
 
 - `src/panel/panel-state.js`: validated operator settings and transient switch state; no DOM.
 - `src/panel/panel-telemetry.js`: pure projection of machine view + panel settings.
-- `src/panel/panel-controller.js`: the initial `rotate(index, direction)` semantic action; broader toggle and machine commands remain in the adapter until separately characterized.
+- `src/panel/panel-controller.js`: semantic rotary and two-position operator-toggle actions; machine commands remain in the adapter until separately characterized.
 - `src/pdp11-panel.js`: compatibility DOM adapter during migration; gradually removes direct CPU access.
 
 Do not introduce a class for every control, a generic event bus, or a new state-management framework. Each new standalone module gets focused unit tests in the same commit.
@@ -193,7 +193,7 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 1. Add characterization tests for current panel semantics and snapshot fields.
 2. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour. (Implemented.)
 3. Extract panel operator state with tests; keep the existing global `panel` as a compatibility facade. (Implemented.)
-4. Introduce the controller for one low-risk action at a time. Rotary-selector detents and auto-increment reset are implemented; toggle and machine-command semantics remain to be characterized.
+4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, auto-increment reset and state transitions for LAMP TEST, ENABLE/HALT and S INST/S BUS are implemented; their presentation feedback remains in the adapter. Machine-command semantics remain to be characterized.
 5. Rewire the DOM adapter to the controller without changing markup or selectors.
 6. Keep JS API and headless adapters on the same controller.
 7. Only then make the controller transport-neutral for a Worker-backed runtime.

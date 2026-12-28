@@ -20,6 +20,23 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.strictEqual(controller.rotate(1, 1), 0);
 })();
 
+(function togglesOnlyTheThreeOperatorToggleSettings() {
+    const state = PanelState.createPanelState();
+    const controller = PanelController.createPanelController({ state });
+
+    assert.strictEqual(controller.toggle("lampTest"), 1);
+    assert.strictEqual(controller.toggle("lampTest"), 0);
+    assert.strictEqual(controller.toggle("halt"), 1);
+    assert.strictEqual(controller.toggle("step"), 1);
+    assert.deepStrictEqual(state.getPersistentState(), {
+        powerSwitch: 0, rotary0: 0, rotary1: 0,
+        lampTest: 0, halt: 1, step: 1
+    });
+    assert.throws(() => controller.toggle("powerSwitch"), RangeError);
+    assert.throws(() => controller.toggle("autoIncr"), RangeError);
+    assert.throws(() => controller.toggle("unknown"), RangeError);
+})();
+
 (function rejectsUnknownRotariesAndDirections() {
     const state = PanelState.createPanelState();
     const controller = PanelController.createPanelController({ state });

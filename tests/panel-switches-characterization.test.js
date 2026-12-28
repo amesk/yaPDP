@@ -8,6 +8,10 @@ const vm = require("vm");
 const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
 
+function panelStateToggle(panel, name) {
+    panel[name] = 1 - panel[name];
+}
+
 function bindClickHandler(startMarker, endMarker, selector, context) {
     const start = source.indexOf(startMarker);
     const end = source.indexOf(endMarker, start);
@@ -22,6 +26,14 @@ function bindClickHandler(startMarker, endMarker, selector, context) {
             handler = callback;
         }
     };
+    const window = Object.assign({
+        yapdpMachinePanel: {
+            toggle: function (name) {
+                panelStateToggle(context.panel, name);
+                return context.panel[name];
+            }
+        }
+    }, context.window || {});
     const sandbox = Object.assign({
         document: {
             querySelector: function (query) {
@@ -29,7 +41,7 @@ function bindClickHandler(startMarker, endMarker, selector, context) {
                 return element;
             }
         },
-        window: {}
+        window: window
     }, context);
 
     vm.runInNewContext(source.slice(start, end), sandbox);

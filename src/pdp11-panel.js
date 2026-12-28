@@ -459,7 +459,7 @@ function examineDeposit(data) {
   var lampTest = document.querySelector('.switch.white');
   if (lampTest) {
     lampTest.addEventListener('click', function () {
-      moveSwitch(this, panel.lampTest = 1 - panel.lampTest);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("lampTest"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
       if (!panel.powerSwitch) {
         if (panel.lamp) panel.lamp = 1;
@@ -520,7 +520,7 @@ function examineDeposit(data) {
   var enableHalt = document.querySelector('[data-action="enableHalt"]');
   if (enableHalt) {
     enableHalt.addEventListener('click', function () {
-      moveSwitch(this, panel.halt = 1 - panel.halt);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("halt"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
       if (!panel.powerSwitch) {
         if (panel.halt) {
@@ -539,7 +539,7 @@ function examineDeposit(data) {
   var step = document.querySelector('[data-action="step"]');
   if (step) {
     step.addEventListener('click', function () {
-      moveSwitch(this, panel.step = 1 - panel.step);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("step"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
     });
   }

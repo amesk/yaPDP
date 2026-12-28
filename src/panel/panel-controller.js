@@ -32,7 +32,15 @@
             return state[field];
         }
 
-        return { rotate: rotate };
+        function toggle(name) {
+            if (name !== "lampTest" && name !== "halt" && name !== "step") {
+                throw new RangeError("unknown panel toggle: " + name);
+            }
+            state[name] = 1 - state[name];
+            return state[name];
+        }
+
+        return { rotate: rotate, toggle: toggle };
     }
 
     return { createPanelController: createPanelController };
