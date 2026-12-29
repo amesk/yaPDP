@@ -100,85 +100,188 @@ The following milestones are complete on the current architecture branch. Their 
 
 **Verified baseline before toggle extraction:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully.
 
-## 5. Current stage
+## 5. Current status and handoff
 
-**Panel API — switch-register extraction and production-path characterization are complete and covered by full CI; POWER LOCK/reset ownership is under characterization.**
+**This section is the authoritative live status.** Earlier sections describe architectural findings and historical milestones. When a status statement elsewhere conflicts with this section, update the stale passage rather than treating both as current.
 
-The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback.
+**Last reconciled:** 2026-12-29  
+**Branch:** `architecture/worker-and-presentation`  
+**PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
+**PR state:** open, not merged; GitHub currently reports `mergeable: true`. Do not merge without explicit user approval.  
+**Current head:** `4d72bc83b92305ac41cf042b067599f121ad8ede`
 
-START passed full CI #1060. LOAD ADRS and its characterization harness correction are accepted by CI #1062 (`52496096727`) for commit `1ead35739f25cf3ee577f63ff364b332d0bcc42a`: Node 20, Node 22 and the complete E2E suite all succeeded. The earlier CI #1061 failure was confined to the test double omitting the controller-owned `autoIncr` reset; the assertion remained intact and the mock was corrected to reproduce the delegated contract.
+### 5.1 Current stage
 
-Switch-register ownership was audited before extraction. The operator rocker click was the only direct UI mutation (`CPU.switchRegister ^= mask`); LOAD ADRS reads the value in the machine adapter, DEP reads it as input, core initialization clears it, and `StateFormat.captureCPU()` serializes CPU fields generically. The switch register remains a CPU-owned, snapshot-compatible field. Commit `d914229a8aa8afcc11fdc38d5a29bf317de8460e` routes rocker changes and panel reset through validated controller methods; full CI #1063 (`52503668294`) passed on Node 20, Node 22 and all E2E suites.
+The Panel API implementation now includes:
 
-Production-path characterization was completed in commit `2849cb9b485674d7b2a25b0d96cbf04e83dd7514`: the real rocker helper and machine adapter are exercised together. Full CI #1064 (`52512615878`) passed on Node 20, Node 22 and every E2E suite. No runtime code changed in that test-only step.
+- controller-owned rotary and toggle state transitions;
+- semantic LOAD ADRS, EXAM/DEP, CONT and START operations with machine-side effects kept outside the DOM renderer;
+- switch-register set/toggle ownership through the controller, while preserving `CPU.switchRegister` as a CPU-owned, snapshot-compatible field;
+- `resetControls()`, with operator-state reset separated from power/reboot orchestration;
+- defensive `getState()` and `getTelemetry()` snapshots;
+- production DOM consumers using the controller getters for state/telemetry;
+- one coherent telemetry projection at the existing CPU-pass repaint boundary, plus explicit pause/resume repaint;
+- no `subscribe()` API: it remains deliberately deferred until a real independent push consumer and its publication contract exist.
 
-### Remaining Panel API work (accepted direction)
+The last code change fixed a regression in `restorePanelState()`: saved rotary detents must be restored from serialized panel state, not from the live operator-state snapshot. The reset-panel path continues to use the controller snapshot.
 
-1. **Switch-register ownership — complete.** The CPU field remains snapshot-compatible; the controller owns validated set/toggle operations. The production rocker helper and machine adapter are covered by CI #1064.
-2. **POWER LOCK and reset boundary — active.** Characterize current state transitions first. Panel Controller may own operator-state reset and semantic power-position requests; Machine Control/application integration must retain Config synchronization, guest halt, auto-boot and reboot orchestration. Reset must not absorb host pause, storage, disk flush or boot orchestration.
-3. **Read-only state and telemetry.** Define defensive `getState()` and `getTelemetry()` snapshots. Add `subscribe(listener)` only with identified consumers and explicit coherent publish points. No generic event bus and no per-instruction notification stream.
-4. **Application-facing/headless facade.** Expose one `machine.panel` contract to browser and Node/headless callers. It must drive the same runtime and host scheduler; it must not create another machine or scheduler. Add focused module and integration tests.
-5. **Compatibility and docs.** Keep legacy browser globals/automation as adapters until parity is proven. Keep proposed methods explicitly marked as proposals until exported and tested.
+**Acceptance status:** implementation and Node 20/22 unit tests are green on the current head; the complete E2E job is still running. Therefore the Panel API stage is **awaiting full CI acceptance**, not yet marked fully complete.
 
-The current POWER LOCK/reset audit confirms that `setPowerState()` in `src/pdp11-panel.js` maps OFF/POWER/LOCK and calls the app power applier; `applyMachinePower()` in `src/pdp11-app.js` owns guest HALT on OFF, Config synchronization, indicators/hum and conditional boot; `resetPanelControls()` resets operator controls and suppresses duplicate auto-boot; and `doReboot()` owns host resume, console flush, asynchronous disk flush, control reset and boot/halt selection. The controller owns operator-state transitions and command interlocks. Machine modules/adapters own address/MMU/memory/PSW operations and START's I/O reset, PC load and optional RUN. The DOM adapter owns switch animation, sound, ambient hum, console flush and legacy lamp-cache effects. POWER/reboot orchestration belongs to Machine Control/host integration.
+### 5.2 Live work-status table
 
-## 6. Next stages — provisional sequence
+| Work area | Status | Current evidence / exit condition |
+|---|---|---|
+| CPU execution boundary and runtime driver | Complete (foundation) | Driver is wired into the production processor loop; existing instruction engine retained. |
+| Machine deadlines vs host wake-up scheduling | Complete (foundation) | Shared deadline queue and host scheduler exist; DL11/KW11-P timing and pause behavior are characterized. UDA50 callback deferrals remain a separately tracked investigation. |
+| Minimal guest Machine Control (`run/step/halt`) | Complete (foundation) | Shared facade and headless scheduler integration tests exist. This does **not** complete application-level power, pause, boot and reboot orchestration. |
+| Panel state and telemetry projection | Complete | Pure projection and persistent operator state are extracted; transient `autoIncr` remains transient. |
+| Panel Controller semantic operations | Complete, pending stage CI | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT, START, switch-register operations and reset boundary are behind the controller/adapters. |
+| Panel read API (`getState/getTelemetry`) | Implemented, pending full CI | Defensive snapshots are implemented and consumed by the DOM path. |
+| Panel subscriptions (`subscribe`) | Deferred intentionally | No independent push consumer currently justifies a subscription mechanism. Revisit only when a concrete consumer exists. |
+| Full Panel API CI acceptance | In progress | CI #1084: Node 20 and Node 22 passed; E2E is running. |
+| Console / Terminal contract and StepEngine boundary | Not started | Next architectural investigation after current CI passes; first trace existing paths and characterize behavior. |
+| Host-side Audio Engine boundary | Not started (design/extraction) | Existing audio functionality is not being replaced; identify semantic event boundary before moving ownership. |
+| Media Manager boundary | Not started (contract) | Existing media and disk services must be audited before deciding whether a new facade is needed. |
+| Snapshot Service boundary | Not started (contract) | Existing StateFormat/snapshot implementation remains; define a safe capture/restore boundary without changing formats. |
+| Application-level Machine Control | Not started (contract) | Define host pause, power, boot/reboot and physical interlock orchestration separately from guest run/step/halt. |
+| Transport-neutral runtime assembly | Not started | Define explicit I/O, clock, scheduler and host capabilities while reusing the same CPU/machine implementation. |
+| Storage boundary review | Not started | Audit existing providers and ownership; do not move browser persistence into Worker by default. |
+| Worker protocol and browser Worker host | Not started | Blocked on understanding the runtime-facing contracts and transport-neutral assembly. |
+| Node / Worker behavioral parity | Not started | Required before making Worker-backed execution the default. |
+| Existing DOM presentation as adapter | In progress / compatibility path | It remains the production presentation and migration reference; continue removing direct dependencies only when contracts are ready. |
+| Three.js panel, terminals, paper and printer | Not started | Later presentation work over shared semantic APIs; do not duplicate machine/device behavior. |
+| Headless/text presentation contract | Partial foundation | Headless runtime and automation exist; a complete shared presentation/operator contract remains to be demonstrated. |
 
-These are ordered by dependency, but the exact scope of each stage must be revalidated against the code and tests when reached.
+Status meanings:
+- **Complete** means implemented and accepted by the relevant tests/CI, not merely designed or documented.
+- **In progress** means a concrete implementation or validation is underway.
+- **Not started** means no accepted implementation exists; existing adjacent code or an audit does not count as completion of the boundary.
+- **Deferred intentionally** means a conscious decision not to add the capability until a real requirement appears.
 
-### A. Complete the Panel API
+### 5.3 Recent implementation commits
 
-1. Switch-register extraction and production-path characterization: complete (commits `d914229a8aa8afcc11fdc38d5a29bf317de8460e`, `2849cb9b485674d7b2a25b0d96cbf04e83dd7514`; CI #1063 and #1064 green).
-2. Characterize POWER LOCK and `resetPanelControls()` before moving ownership — complete.
-3. Characterize `doReboot()` ordering and asynchronous disk-flush independence — under test.
-4. Define the smallest controller/application boundary for power-position requests and physical-control reset.
-4. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
-5. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing runtime/scheduler.
-6. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
+The following commits are the recent Panel API work on this branch, in chronological order:
 
-### B. Separate logical console I/O from terminal presentation
+| Commit | Change |
+|---|---|
+| `b41a60c` | Implemented `resetControls()` and its controller/characterization coverage. |
+| `3a53c8d` | Added defensive `getState()` and `getTelemetry()` controller reads. |
+| `25252c6` | Added snapshot-isolation and invalid telemetry-provider unit tests. |
+| `a6e0c27` | Wired the production telemetry provider and routed the CPU-pass light update through the Panel API. |
+| `5c20a37` | Changed the DOM reset path to read operator state through `getState()`. |
+| `6fc4694` | Made a missing telemetry provider an explicit error rather than a silent null result. |
+| `1d48b2c` | Updated tests for the explicit missing-provider error. |
+| `79c369f` | Reconciled `docs/PANEL-API.md` with the read API, coherent publication point and intentionally deferred subscriptions. |
+| `efcf25b` | Corrected characterization harnesses for the new controller getters; this change also exposed a saved-state rotary restoration regression. |
+| `4d72bc8` | Fixed `restorePanelState()` to restore rotary detents from serialized panel state; reset-panel reads remain controller-backed. |
 
-1. Audit DL11, console bridges, Model 33, VT52/VT100 and 15IE paths.
-2. Identify which behavior is guest/device semantics (registers, interrupts, receive/transmit pacing, break, byte streams) and which is host presentation (glyph mapping, terminal screen, paper, keyboard UI, scroll/focus).
-3. Preserve the existing JS automation and steps-engine contracts through adapters.
-4. Add headless tests for logical I/O and browser tests for rendering/input mapping.
-5. Do not replace terminal behavior with a generic byte pipe if doing so loses device-specific timing or control signals.
+Earlier accepted Panel API milestones and their CI references remain documented in the historical sections above and in `docs/PANEL-API.md`.
 
-### C. Define host-side audio events
+### 5.4 Current CI result
 
-1. Inventory current sound call sites and their semantic causes.
-2. Separate event production from audio playback, gain/pan and user preferences.
+**Workflow:** CI #1084  
+**Run ID:** `52556324208`  
+**Head:** `4d72bc83b92305ac41cf042b067599f121ad8ede`  
+**Run URL:** https://github.com/amesk/yaPDP/actions/runs/52556324208
+
+| Job | Result at last check |
+|---|---|
+| Unit tests (Node 20) | Passed |
+| Unit tests (Node 22) | Passed |
+| E2E (every suite, via `tools/validate.js`) | In progress |
+
+**Overall result: pending.** Do not mark the Panel API stage accepted and do not start the next implementation change until the E2E job completes successfully. If E2E fails, inspect the failing suite and logs, fix the regression, push the smallest justified correction, and wait for a new full CI run. A green unit-test matrix alone is insufficient.
+
+Previous E2E run #1083 exposed failures in `snapshots`, `snapshot-image`, `state`, `import-export` and `state:disk-access`. The suspected cause was the accidental use of live operator state in `restorePanelState()`; commit `4d72bc8` restores the serialized-state source. CI #1084 is the acceptance check for that correction.
+
+### 5.5 Exact next task
+
+**Immediate task: finish CI #1084.** Poll the existing run until the E2E job has a final conclusion. Do not make unrelated code changes while it is running.
+
+**If CI #1084 is fully green:** close the Panel API stage in this roadmap (record the final run result and date), then begin the next work item:
+
+> **Console / Terminal source audit — no extraction yet.** Trace the production paths for DL11, console bridges, Model 33, VT52, VT100 and 15IE, including all StepEngine and public JS automation consumers. For each path, document (a) guest/device semantics such as registers, interrupts, receive/transmit pacing, BREAK and byte ordering, and (b) host presentation concerns such as glyph mapping, screen state, paper rendering, keyboard input, focus and scrolling. Identify the smallest existing seam and the behavior that must be characterized before changing ownership. Add or identify focused characterization tests. Update the relevant design document and this roadmap before proposing the first extraction.
+
+The audit must not replace device-specific semantics with a generic byte pipe. Do not start a Console/Terminal implementation until the source trace and test plan are reviewed and the boundaries are clear.
+
+**If CI #1084 fails:** the next task remains diagnosis and repair of the failing E2E behavior. Do not proceed to the Console / Terminal audit implementation until the current Panel API acceptance gate is green.
+
+## 6. Remaining architecture work after the current gate
+
+The following is a dependency-aware plan, not a commitment to create a separate module for every row. At each stage, reuse existing tested code where it already owns the responsibility.
+
+### A. Console / Terminal
+
+1. Complete the source audit and classify guest/device behavior versus host presentation.
+2. Trace DL11, console bridges, Model 33, VT52/VT100/15IE, StepEngine and public automation consumers.
+3. Characterize byte ordering, input/output pacing, BREAK, receive/transmit completion, keyboard mapping and terminal control behavior.
+4. Define the smallest logical console/terminal contract and adapters.
+5. Add focused unit tests for every new contract and headless/browser integration tests for the actual paths.
+6. Preserve existing JS automation and StepEngine behavior through compatibility adapters.
+
+### B. Application-level Machine Control
+
+1. Audit current host pause/resume, guest RUN/WAIT/HALT/STEP, power switch, reset, boot and reboot paths.
+2. Preserve the distinction between guest run state and host pause.
+3. Keep physical panel interlocks in panel/operator semantics; keep boot/reboot and power orchestration in the application/host layer.
+4. Define only the missing app-facing contract, with tests for ordering and failure behavior.
+
+### C. Audio Engine boundary
+
+1. Inventory sound call sites and their semantic causes.
+2. Separate event production from host playback, gain/pan and user preferences.
 3. Preserve per-source controls and pause/mute behavior.
-4. Keep audio outside the Worker machine state; a host adapter consumes semantic events.
+4. Keep Web Audio and playback state host-side; do not put audio playback in the machine Worker.
 
-### D. Consolidate media and snapshot boundaries
+### D. Media and Snapshot boundaries
 
-1. Audit existing Machine, DiskService, media registry, storage providers, StateFormat and snapshots before creating new services.
-2. Define the machine-facing mounted-media contract and identity/version rules.
-3. Keep browser file selection, IndexedDB and download/share UI host-side.
-4. Preserve preflight validation and existing state compatibility; test restore failure atomicity.
-5. Avoid moving storage into the Worker merely because the Worker owns the CPU.
+1. Audit existing Machine, DiskService, media registry, storage providers, StateFormat and snapshot paths.
+2. Define mounted-media identity and machine-facing operations only where a real seam is missing.
+3. Define a coherent runtime snapshot barrier and preserve existing serialization formats.
+4. Keep file selection, IndexedDB, download/share UI and codecs/persistence host-side unless evidence requires otherwise.
+5. Test restore failure atomicity and asynchronous disk completion ordering.
 
-### E. Make machine assembly transport-neutral
+### E. Storage boundary review
 
-1. Identify the smallest runtime factory that can assemble the same CPU/bus/devices against an explicit IO/clock contract.
-2. Use the existing headless assembly as evidence and test oracle; do not create a second emulator implementation.
-3. Make time, scheduling, device callbacks and host capabilities explicit dependencies.
+1. Map existing persistence providers and their consumers.
+2. Separate persistence mechanisms from machine/runtime state transitions.
+3. Avoid moving storage into the Worker merely because the Worker owns CPU execution.
+4. Reuse existing storage APIs if they already provide a stable host boundary.
+
+### F. Transport-neutral runtime assembly
+
+1. Identify the smallest runtime factory that can assemble the same CPU, bus and devices against explicit I/O, clock, scheduler and host capabilities.
+2. Use the existing headless assembly as evidence and test oracle.
+3. Do not create a second emulator implementation or a second scheduler.
 4. Test equivalent behavior in Node and browser contexts before introducing Worker messaging.
 
-### F. Introduce the browser Worker boundary
+### G. Browser Worker host and protocol
 
-1. Define a versioned, narrow message contract for commands, input, telemetry, snapshots and lifecycle.
-2. Keep messages data-only; do not expose CPU/device objects or DOM references across the boundary.
-3. Start with lifecycle and a minimal vertical slice (boot, inspect state, run/halt, console I/O).
-4. Add failure, restart, timeout and stale-message tests; ensure host pause is distinct from guest HALT.
-5. Compare the Worker-backed path against the established headless/browser behavior before making it the default.
-6. Retain a compatibility path until integration tests demonstrate parity.
+1. Define a versioned, narrow, data-only message contract for commands, input, telemetry, snapshots and lifecycle.
+2. Do not expose CPU/device objects or DOM references across the boundary.
+3. Start with a minimal vertical slice: lifecycle, boot, inspect state, run/halt and console I/O.
+4. Add failure, restart, timeout, stale-message and host-pause tests.
+5. Compare Worker-backed behavior against the established direct Node/browser paths before making it the default.
+6. Retain the compatibility path until integration tests demonstrate parity.
 
-### G. Presentation adapters
+### H. Presentation adapters
 
-1. Keep the current DOM presentation as the first adapter over the stable application-facing contracts.
-2. Ensure a headless/text adapter can inspect state and invoke semantic operations without DOM globals.
-3. Treat Three.js as a later renderer using the same contracts, not as a reason to duplicate panel, terminal or machine semantics.
-4. Keep rendering cadence and animation on the host; publish coherent runtime telemetry at bounded points.
+1. Keep the existing DOM UI working as the first presentation adapter.
+2. Provide headless/text access to semantic operations without DOM globals.
+3. Add Three.js as another renderer over the same panel and terminal contracts.
+4. Stage 3D work: panel and switches first, then VT100/VT52, then paper/Model 33/printer.
+5. Keep rendering cadence, animation, glyph rendering and audio playback on the host.
+
+## 7. Handoff and maintenance rules
+
+This roadmap is the shared source of truth for parallel continuation. Any assistant or contributor resuming the work must:
+
+1. Read this document first, then the focused design document for the active area (currently `docs/PANEL-API.md`; next `docs/CONSOLE-TERMINAL-API.md` or the agreed audit document once created).
+2. Verify the current branch head, PR state and latest CI in GitHub rather than trusting a status copied from an earlier conversation.
+3. Resume the exact next task in §5.5; do not infer that a later stage is authorized.
+4. Update this roadmap in the same logical change as every accepted architectural milestone: status table, relevant commit(s), tests, full CI run/result, unresolved questions and next exact task.
+5. While CI is running, record it as in progress; never pre-emptively mark a stage complete.
+6. If a change alters the plan, update the dependency order and explain why. Do not silently reorder stages.
+7. Keep this document concise enough to recover quickly, but detailed enough that another assistant can continue without relying on chat history.
+8. Do not merge PR #252 unless the user explicitly asks.
 
