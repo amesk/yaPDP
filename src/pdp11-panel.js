@@ -477,38 +477,38 @@ function toggleSwitch(id) {
   // so a reboot cannot leave the panel inconsistent with the machine — e.g.
   // the ENABLE/HALT switch still in HALT while the RUN light is lit.
   function resetPanelControls() {
-    panel.halt = 0; // ENABLE/HALT switch -> ENABLE (run) position
+    // The controller owns operator-state reset and the CPU-owned switch
+    // register. This DOM adapter only repaints the physical controls and asks
+    // the application power service to synchronize the powered-on state.
+    if (!window.yapdpMachinePanel.resetControls()) {
+      throw new Error('Panel controls could not be reset by the machine adapter');
+    }
+
     var enableHalt = document.querySelector('[data-action="enableHalt"]');
-    if (enableHalt) moveSwitch(enableHalt, 0);
+    if (enableHalt) moveSwitch(enableHalt, panel.halt);
 
-    panel.step = 0; // S INST/S BUS switch -> S INST position
     var step = document.querySelector('[data-action="step"]');
-    if (step) moveSwitch(step, 0);
+    if (step) moveSwitch(step, panel.step);
 
-    panel.lampTest = 0; // LAMP TEST switch -> off
     var lampTest = document.querySelector('.switch.white');
-    if (lampTest) moveSwitch(lampTest, 0);
+    if (lampTest) moveSwitch(lampTest, panel.lampTest);
 
-    window.yapdpMachinePanel.setSwitchRegister(0); // Data/address switches -> all cleared
     document.querySelectorAll('.switch[data-weight]').forEach(function (el) {
       moveSwitch(el, 0);
     });
 
-    panel.rotary0 = 0; // Rotary switches -> position 0
-    panel.rotary1 = 0;
-    panel.autoIncr = 0;
     var rotary0 = document.querySelector('.rotaryTopPanel .rotarySwitch');
-    if (rotary0) rotary0.style.transform = 'rotate(-45deg)';
+    if (rotary0) rotary0.style.transform = 'rotate(' + (panel.rotary0 * 45 - 45) + 'deg)';
     var rotary1 = document.querySelector('.rotaryBottomPanel .rotarySwitch');
-    if (rotary1) rotary1.style.transform = 'rotate(-45deg)';
+    if (rotary1) rotary1.style.transform = 'rotate(' + (panel.rotary1 * 45 - 45) + 'deg)';
 
     // Processor state is reset by boot() itself, which performs a full
     // virtual power cycle (registers, PSW, MMU) while preserving main memory.
-    // The panel only resets the switches and the power lock.
-
+    // The panel only resets operator controls; reboot orchestration remains
+    // in doReboot() and power/configuration effects remain in Machine Control.
+    //
     // Power lock -> RUN position (powered on). skipAutoBoot: doReboot() starts
-    // the bootstrap itself, so resetting the panel must not trigger the
-    // auto-boot option again.
+    // the bootstrap itself, so resetting the panel must not trigger auto-boot.
     setPowerState('run', true);
 
     // Reflect the powered-on RUN state in the ambient hum immediately.
