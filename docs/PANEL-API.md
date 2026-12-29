@@ -202,10 +202,28 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 8. Expose a single application-facing `machine.panel` facade shared by browser and headless composition. It must use the existing runtime/scheduler, not create a second scheduler or a second machine implementation. Cover it with module and integration tests.
 9. Reconcile the public JS compatibility adapter and headless API with the actual facade. Only then make the controller transport-neutral for a Worker-backed runtime.
 
-## 10. Open questions to resolve before implementation
+## 10. Resolved boundary decisions and remaining questions
+
+### 10.1 POWER LOCK is split between panel intent and Machine Control
+
+`setPower()` is **not** a Panel Controller command. POWER LOCK has two distinct responsibilities:
+
+- The panel owns the physical detent (`powerSwitch`: OFF `-1`, POWER `0`, LOCK `1`) and the interlocks that depend on it. A future controller setter may update this operator state, but it must not itself persist configuration, start a Boot ROM, change audio, or manipulate host services.
+- Machine Control / the application power service owns the actual power transition: guest HALT on power-off, configuration persistence, ambient hum and status-indicator synchronization, and configured auto-boot. The current `applyMachinePower()` remains the compatibility implementation until that service is extracted.
+
+The DOM adapter's `setPowerState()` is orchestration: it requests the boolean power transition from the application service, then records the exact detent. This last step is essential because the POWER and LOCK positions are both powered-on states, while `applyMachinePower(true, ...)` intentionally normalizes its boolean input to POWER. Reboot uses the same service with `skipAutoBoot=true` so the reboot workflow, not the power-on side effect, owns bootstrap selection.
+
+Do not put configuration, boot, disk, audio or presentation work into `PanelController` merely to make the power key appear unified.
+
+### 10.2 `resetControls()` is a panel operation, not reboot orchestration
+
+The eventual controller operation resets operator-owned settings to their powered-on defaults and clears the transient switch-register bank through the machine adapter. It must not flush disks, resume host pause, write the console newline, choose a bootstrap, or start/stop the CPU as a reboot side effect. The DOM adapter remains responsible for repainting switch/rotary positions and requesting the Machine Control power transition; `doReboot()` remains the upper-level orchestration owner.
+
+This split preserves the observed order: host resume and console handling, asynchronous disk flush request, panel-control reset and power synchronization, then synchronous boot-or-halt selection. Disk flush must remain non-blocking; boot must not await its promise.
+
+### 10.3 Remaining questions
 
 - Which existing public JS functions are used externally (not only by in-repo tests), and which must remain indefinitely?
-- Should `setPower()` be part of the Panel API or be exposed by Machine Control and merely invoked by the DOM panel? The current design lists it as a semantic convenience but assigns ownership to Machine Control.
 - Is the `step` selector currently used by guest-visible single-step behaviour in all combinations, and which edge transitions need exact characterization?
 - What is the smallest telemetry set consumed by existing DOM lamps and the planned 3D panel?
 - Can the current `updateLights()` projection be made pure without changing the order in which the CPU and panel update the display registers?
