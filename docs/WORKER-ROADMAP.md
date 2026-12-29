@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (code head `1621950`; full CI #1101 passed; Console/Terminal characterization handoff updated)  
+**Last reconciled:** 2026-12-30 (code head `d832da6`; full CI #1105 passed; StepEngine / bridge characterization accepted)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch head at reconciliation:** `df24e0883271b50446ec66b3f2da34d124b5e224` (Console/Terminal characterization documentation update; code under test is `16219503607f2ac2434e2d3b7726af9043c965a2`)  
-**Latest completed full CI for the latest code change:** [run #1101](https://github.com/amesk/yaPDP/actions/runs/52616382665), head `16219503607f2ac2434e2d3b7726af9043c965a2`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). The subsequent commit `df24e08` updates documentation only; run #1101 validates the code and tests it documents.
+**Current code head at reconciliation:** `d832da6905bc786120eab603e788e39b82ddde66` (`d832da6`; StepEngine console contract characterization). Documentation commits follow this code head.  
+**Latest completed full CI:** [run #1105](https://github.com/amesk/yaPDP/actions/runs/52621767032), head `d832da6905bc786120eab603e788e39b82ddde66`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite).
 
 ### 5.1 Current stage and acceptance
 
@@ -130,7 +130,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
-| Console / Terminal contract | **DL11 + browser-routing characterization complete; integration review remains** | `docs/CONSOLE-TERMINAL-API.md` defines the narrow host adapter and records tests for drain boundary, BREAK flush/interrupt, output-hook ordering/errors, immediate output versus XCSR DONE, and production routing for console VT/Model 33 plus tty1/tty2. Still review StepEngine prompt observation, PaperTape AUTO, LP11 separation and reset/clear ownership before adapter implementation. |
+| Console / Terminal contract | **Characterization complete; adapter ownership decision remains** | `tests/dl11-host-contract.test.js` and `tests/step-engine-console-contract.test.js` pin DL11/browser routing, StepEngine prompt/wait/output marks/clear behavior, and bridge single-slot replacement. PaperTape AUTO's queue-to-RBUF drain boundary and LP11 separation are understood. Before implementation, define independent output fan-out and compatibility semantics for the legacy setter. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -163,44 +163,45 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Console/Terminal design proposal | `1751161` | Define host adapter boundary, semantic distinctions, compatibility and characterization matrix; no runtime changes. |
 | Latest roadmap handoff | `68ea111` | Reconcile source audit, design status, CI baseline and exact next characterization task. |
 | DL11/browser routing characterization | `a968a1d`, `ecd8cbc`, `02a4f88`, `8714adbf`, `1621950` | Pin exact DL11 host callback behavior and production browser routing; latest CI #1101 passed. |
-| Console/Terminal characterization documentation | `df24e08` | Update §8 matrix and implementation sequence to reflect actual coverage and remaining integration review. |
-| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170` | Status/handoff and CI tracking documentation; no runtime behavior change. |
+| Console/Terminal characterization documentation | `df24e08`, `96144b6` | Update design proposal and handoff with DL11/browser routing and StepEngine/bridge characterization findings. |
+| StepEngine console characterization | `145f549`, `d832da6` | Add tests for observer installation, prompt-driven waits, output marks/clear semantics, and legacy bridge replacement behavior. Full CI #1105 passed. |
+| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6` | Status/handoff and CI tracking documentation; no runtime behavior change. |
 
 ### 5.4 Latest CI record
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1101 |
-| Run ID | `52616382665` |
-| Head SHA | `16219503607f2ac2434e2d3b7726af9043c965a2` |
+| Workflow | CI #1105 |
+| Run ID | `52621767032` |
+| Head SHA | `d832da6905bc786120eab603e788e39b82ddde66` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub job status was independently checked for the current PR head: all three required jobs completed successfully. CI #1101 validates code head `1621950`, including the full DL11/browser-routing characterization suite. Node 20, Node 22 and the complete sequential E2E suite are green. The following documentation-only commit `df24e08` records these results and does not change runtime code.
+GitHub job status was independently checked: all three jobs completed successfully. CI #1105 validates the StepEngine console characterization test in addition to the previously accepted DL11/browser-routing coverage. Node 20, Node 22 and the complete sequential E2E suite are green. Subsequent documentation commits record these results and do not change runtime code.
 
 ### 5.5 Exact next task
 
-**Next task: review StepEngine and PaperTape AUTO integration dependencies before authorizing the browser Console Adapter.**
+**Next task: design the output-observer ownership and fan-out contract for the minimal browser Console Adapter. Do not start runtime implementation yet.**
 
-Read `docs/CONSOLE-TERMINAL-API.md` together with `docs/WORKER-MIGRATION-AUDIT.md` §§9–11. The decision is to keep DL11 authoritative for guest device behavior and begin with a small browser-side host adapter over existing callbacks/hooks. Do not implement the adapter until current semantics are pinned.
+The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
-Characterization batch accepted on code head `1621950` after full CI #1101:
-- `tests/dl11-host-contract.test.js` pins `onDrained` after the last byte enters RBUF and before guest read; current unit-0-only scope.
-- Existing `tests/dl11-break.test.js` covers the 150 ms BREAK lifetime, repeated BREAK restart, pause/resume remainder and RESET cancellation. The new host-contract suite adds flush callback and receive interrupt under receive IE.
-- Output contract tests pin `onOutput` before installed hooks, hook-chain order, exception isolation and `clearOutputHook()` clearing the chain.
-- Immediate output emission is distinguished from later XCSR DONE/transmit completion.
-- Production `consoleOutput()` routing is pinned for unit-0 VT, unit-0 Model 33, tty1 and tty2, including current renderer-exception behavior.
+Accepted findings:
+- `tests/step-engine-console-contract.test.js` pins bridge observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, and `clearOutput()` retaining absolute position while clearing retained text.
+- Production `__yapdpBridge.setOutputHook()` replaces one mutable callback and returns the previous callback; it does not itself chain. StepEngine ignores the returned callback and does not restore the displaced observer.
+- StepEngine maintains its own output buffer, but production browser routing calls the renderer before the prompt observer in one composite callback. A renderer exception suppresses prompt observation and activity indication. The observer is not waiting for repaint completion, but its delivery is still coupled to the renderer callback's success.
+- PaperTape AUTO depends on `onDrained` firing when the final queued byte has entered RBUF, before guest RBUF read. It is not a guest-consumption acknowledgement.
+- `StepEngine.clearConsole()` clears presentation and punch-output surfaces, not the ASR input tape. QuickBoot separately stops the reader when entering its working state. LP11/printer output remains a separate subsystem and must not be routed through DL11.
 
-Full CI #1101 passed: Node 20 unit tests, Node 22 unit tests and every E2E suite. No runtime behavior was changed in this characterization batch.
+Before coding, specify and test the ownership model:
+1. Define how renderer, prompt observer and activity observer are independently registered and disposed, with deterministic per-unit ordering and per-consumer exception isolation.
+2. Define how the legacy single-slot `setOutputHook()` API coexists with adapter-owned observers. Preserve its return/replacement contract for compatibility; do not silently turn it into an incompatible subscription API.
+3. Ensure prompt observation cannot be lost because rendering throws or repaint work is delayed, while keeping DL11 emission and transmitter timing unchanged.
+4. Decide whether legacy direct hook callers are included in adapter fan-out or remain an explicit compatibility lane; audit all production callers before deciding.
+5. Add dedicated unit tests for any new ownership/fan-out entity and production integration tests for StepEngine, renderer failure and disposal.
 
-Before implementing the browser Console Adapter, review the remaining integration dependencies:
-1. Trace StepEngine prompt observation and verify it consumes output independently of terminal repaint cadence, preserving waits, marks, cancellation and phase behavior.
-2. Trace PaperTape AUTO's dependency on `onDrained`; confirm it relies on queue-to-RBUF transfer, not guest consumption. Keep LP11/printer bridges separate.
-3. Review current reset/clear UI ownership and adapter disposal requirements. Add focused characterization tests only where source audit and existing tests leave a material ambiguity.
-
-If that review confirms the existing contract without unresolved behavior, implement only the minimal browser Console Adapter with dedicated module tests and production integration tests. Preserve public globals, `?bridge=1`, StepEngine, QuickBoot/snapshot, tape AUTO and LP11 compatibility. Do not begin Worker protocol, Three.js terminal/paper rendering, generic event bus, or terminal/paper model extraction. Audio Engine listening acceptance remains a separate outstanding validation item.
+Only after this contract is reviewed and accepted should the minimal browser Console Adapter be implemented. Preserve public globals, `?bridge=1`, QuickBoot/snapshot, tape AUTO and LP11 behavior. Do not begin Worker protocol, Three.js terminal/paper rendering, generic event bus, or terminal/paper model extraction. Audio Engine listening acceptance remains a separate outstanding validation item.
 
 ## 6. Remaining architecture work after the current gate
 
