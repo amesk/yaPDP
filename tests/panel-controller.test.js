@@ -53,7 +53,7 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.throws(() => controller.getTelemetry(), /must return an object/);
 
     const withoutProvider = PanelController.createPanelController({ state });
-    assert.strictEqual(withoutProvider.getTelemetry(), null);
+    assert.throws(() => withoutProvider.getTelemetry(), /provider is unavailable/);
 })();
 
 (function rotarySelectorsWrapAndClearAutoIncrement() {
