@@ -20,6 +20,32 @@
 
         var state = options.state;
         var machine = options.machine || null;
+        var telemetryProvider = typeof options.getTelemetry === "function"
+            ? options.getTelemetry : null;
+
+        function getState() {
+            if (typeof state.getState !== "function") {
+                throw new TypeError("panel state model must support getState()");
+            }
+            return state.getState();
+        }
+
+        function getTelemetry() {
+            if (!telemetryProvider) {
+                return null;
+            }
+            var telemetry = telemetryProvider();
+            if (!telemetry || typeof telemetry !== "object" || Array.isArray(telemetry)) {
+                throw new TypeError("panel telemetry provider must return an object");
+            }
+            // Current telemetry is a flat set of numeric lamp masks. Return a
+            // fresh object so renderers cannot mutate the provider's snapshot.
+            var snapshot = {};
+            Object.keys(telemetry).forEach(function (name) {
+                snapshot[name] = telemetry[name];
+            });
+            return snapshot;
+        }
 
         function canAccessMemory() {
             return !!machine &&
@@ -160,6 +186,8 @@
         }
 
         return {
+            getState: getState,
+            getTelemetry: getTelemetry,
             rotate: rotate,
             toggle: toggle,
             continue: continueMachine,
