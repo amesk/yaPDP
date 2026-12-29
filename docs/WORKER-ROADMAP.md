@@ -104,18 +104,18 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-29 (Console/Terminal proposal committed; CI #1090 passed on parent baseline)  
+**Last reconciled:** 2026-12-29 (rechecked against PR head `ee681701`; full CI #1094 passed)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch head at reconciliation:** `175116160d0384b4407481235ea191781ec9ab42`  
-**Latest completed full CI:** [run #1090](https://github.com/amesk/yaPDP/actions/runs/52565940721), head `700e8c8925d1e00a614f9ba1f4778255e9916d61`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). This is the verified parent baseline; documentation commits `1751161` and this roadmap update require their own CI run.
+**Current branch head at reconciliation:** `ee68170167dac6e5efb3f712a997521980760ec7`  
+**Latest completed full CI:** [run #1094](https://github.com/amesk/yaPDP/actions/runs/52570706028), head `ee68170167dac6e5efb3f712a997521980760ec7`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). This run validates the current PR head, including the latest documentation reconciliation.
 
 ### 5.1 Current stage and acceptance
 
 The foundational runtime scheduling work, minimal guest Machine Control, and the Panel API are implemented and covered by the accepted full CI run above. The Panel API stage is **accepted**; it is no longer waiting for E2E.
 
-The latest code correction, `4d72bc8`, restored saved rotary detents from serialized panel state in `restorePanelState()`; reset-panel behavior continues to read the controller's operator-state snapshot. CI #1088 passed on the resulting branch head.
+The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary detents from serialized panel state in `restorePanelState()`; reset-panel behavior continues to read the controller's operator-state snapshot. That correction was subsequently covered by successful CI, and the current branch head is now fully green in CI #1094.
 
 ### 5.2 Live work-status table
 
@@ -162,21 +162,21 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Saved rotary restoration fix | `4d72bc8` | Restore serialized rotary detents from saved panel state. |
 | Console/Terminal design proposal | `1751161` | Define host adapter boundary, semantic distinctions, compatibility and characterization matrix; no runtime changes. |
 | Latest roadmap handoff | `68ea111` | Reconcile source audit, design status, CI baseline and exact next characterization task. |
-| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a` | Status/handoff and CI tracking documentation; no runtime behavior change. |
+| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170` | Status/handoff and CI tracking documentation; no runtime behavior change. |
 
 ### 5.4 Latest CI record
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1090 |
-| Run ID | `52565940721` |
-| Head SHA | `700e8c8925d1e00a614f9ba1f4778255e9916d61` |
+| Workflow | CI #1094 |
+| Run ID | `52570706028` |
+| Head SHA | `ee68170167dac6e5efb3f712a997521980760ec7` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-The user confirmed that tests were green; GitHub job status was independently checked and all three required jobs completed successfully. This CI validates parent commit `700e8e8`. The Console/Terminal proposal commit `1751161` and this roadmap reconciliation are later documentation-only commits; their CI is not yet recorded and must be checked before the next implementation change.
+GitHub job status was independently checked for the current PR head: all three required jobs completed successfully. CI #1094 validates `ee68170`, including the Console/Terminal proposal and latest roadmap reconciliation. Node 20, Node 22 and the complete sequential E2E suite are green.
 
 ### 5.5 Exact next task
 
