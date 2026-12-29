@@ -178,14 +178,14 @@ The earlier #1083 failure exposed snapshot/state/import-export regressions; the 
 
 ### 5.5 Exact next task
 
-**Next task: finish the Console / Terminal source audit — no extraction yet.**
+**Next task: complete the remaining Console / Terminal source audit — no extraction yet.**
 
 1. Read `docs/WORKER-MIGRATION-AUDIT.md`, `docs/CPU-RUNTIME-BOUNDARY.md`, and the existing DL11/StepEngine analysis before editing code.
-2. Trace the production paths for DL11, console bridges, Model 33, VT52, VT100 and 15IE, plus every StepEngine and public JS automation consumer.
-3. For each path, separate guest/device semantics (registers, interrupts, receive/transmit pacing, BREAK, byte ordering and queue/drain behavior) from host presentation (glyph mapping, screen/paper state, keyboard mapping, focus, scrolling and rendering).
-4. Identify the smallest existing seam and list behavior that needs characterization. Add/identify focused characterization tests; do not introduce a new API until the trace and test plan are clear.
-5. Record findings and the proposed contract in a focused design document, then update this roadmap with the audit result and the next narrowly scoped task.
-6. Do not start Worker protocol work or Three.js implementation as part of this audit.
+2. The first source pass is now recorded in `docs/WORKER-MIGRATION-AUDIT.md` §§9–11: DL11, StepEngine, browser fan-out, VT/IE15, Model 33/G60 and LP11/paper model. Treat these as findings, not as a completed API.
+3. Continue with the remaining call-path trace: (a) keyboard/paste/mobile input to the selected DL11 unit, including IE15 layout and VT52/VT100 application-key modes; (b) every public bridge/output-hook consumer (QuickBoot, snapshots, tape AUTO and `?bridge=1` tooling); (c) Model 33/LP11 G60Printer construction, reset, flush, clear, destroy and snapshot restore.
+4. Enumerate the exact LP11 test files and classify assertions as device-register semantics, paper-model behavior or DOM/presentation behavior. Identify gaps where a new boundary would otherwise be uncharacterized.
+5. From those traces, propose the smallest division among runtime device semantics, host ordered-byte adapter, terminal/paper models and visual/audio presentation. Do not introduce the contract until its ordering and compatibility requirements are explicit.
+6. Record the final audit/test plan in the focused design document and this roadmap. Do not start Worker protocol work or Three.js implementation as part of this audit.
 
 The next implementation step is selected only after the audit identifies a defensible boundary. Keep Audio Engine listening acceptance visible as a separate validation item; it does not block starting the Console/Terminal audit, but it must be completed before claiming the audio workstream fully accepted.
 
