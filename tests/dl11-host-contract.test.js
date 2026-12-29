@@ -173,6 +173,9 @@ function browserConsoleOutputRouting() {
       vt52Write: (unit, ch) => events.push("vt:" + unit + ":" + ch),
       g60ConsoleWrite: (ch) => events.push("paper:" + ch),
       outputHook: (ch) => events.push("hook:" + ch),
+      outputObservers: {
+        publish: (unit, ch) => events.push("queued:" + unit + ":" + ch),
+      },
       NavActivity: {
         pulseConsole: (type) => events.push("console:" + type),
         pulseTerminal: (unit) => events.push("terminal:" + unit),
@@ -189,15 +192,15 @@ function browserConsoleOutputRouting() {
     const h = loadConsoleOutput();
     h.fn(0, { consoleType: "vt52" }, 0x41);
     assert.deepStrictEqual(h.events, [
-      "vt:0:65", "hook:65", "console:vt52",
-    ], "video console output renders before prompt hook and activity pulse");
+      "vt:0:65", "hook:65", "queued:0:65", "console:vt52",
+    ], "video console output preserves the legacy hook lane and queues adapter observers");
   }
   {
     const h = loadConsoleOutput();
     h.fn(0, { consoleType: "model33" }, 0x42);
     assert.deepStrictEqual(h.events, [
-      "paper:66", "hook:66", "console:model33",
-    ], "Model 33 output uses paper before prompt hook and activity pulse");
+      "paper:66", "hook:66", "queued:0:66", "console:model33",
+    ], "Model 33 output preserves the legacy hook lane and queues adapter observers");
   }
   {
     const h = loadConsoleOutput();
@@ -217,10 +220,10 @@ function browserConsoleOutputRouting() {
     const h = loadConsoleOutput({
       vt52Write: () => { h.events.push("render"); throw new Error("render failed"); },
     });
-    assert.throws(() => h.fn(0, { consoleType: "vt52" }, 0x44),
-      /render failed/);
-    assert.deepStrictEqual(h.events, ["render"],
-      "a renderer exception currently prevents later consumers in this composite callback");
+    assert.doesNotThrow(() => h.fn(0, { consoleType: "vt52" }, 0x44));
+    assert.deepStrictEqual(h.events, [
+      "render", "hook:68", "queued:0:68", "console:vt52",
+    ], "renderer failure is isolated from legacy hook, queued observers and activity");
   }
 }
 
