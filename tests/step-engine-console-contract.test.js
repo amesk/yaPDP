@@ -143,7 +143,7 @@ async function testBridgeObserverFeedsPromptWait() {
         onDone: () => { completed++; }
     });
 
-    // The prompt arrives through the exact callback installed by StepEngine,
+    // The prompt arrives through the adapter observer installed by StepEngine,
     // not through a renderer or a test-only outputContains callback.
     loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
     assert.strictEqual(loaded.engine.outputContains("login:"), false,
@@ -201,6 +201,7 @@ function testOutputMarksAndClearBuffer() {
 
     const firstMark = engine.outputMark();
     loaded.emitOutput(Array.from("BOOT> login:", (ch) => ch.charCodeAt(0)));
+    loaded.flushObservers();
     assert.strictEqual(engine.outputContainsSince("login:", firstMark), true,
         "output after a mark is visible to prompt matching");
     assert.strictEqual(
@@ -215,6 +216,7 @@ function testOutputMarksAndClearBuffer() {
         "clearOutput does not rewind the absolute output position");
 
     loaded.emitOutput(Array.from("ready:", (ch) => ch.charCodeAt(0)));
+    loaded.flushObservers();
     assert.strictEqual(engine.outputContainsSince("ready:", positionBeforeClear), true,
         "new output remains correctly addressable after a buffer clear");
     assert.strictEqual(engine.outputContainsSince("login:", positionBeforeClear), false,
