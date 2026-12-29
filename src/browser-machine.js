@@ -287,6 +287,7 @@
             }
         } else {
             try { vt52Write(unit, ch); } catch (e) { /* isolate renderer */ }
+            outputObservers.publish(unit, ch);
             if (typeof NavActivity !== 'undefined') {
                 try { NavActivity.pulseTerminal(unit); }
                 catch (e) { /* isolate activity indication */ }
