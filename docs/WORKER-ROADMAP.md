@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-29 (after CI #1088 completed)  
+**Last reconciled:** 2026-12-29 (Console/Terminal proposal committed; CI #1090 passed on parent baseline)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch head at reconciliation:** `7ebeb7a08fac6d7ca18a727b0bd4ce5bc1ea3e9b`  
-**Latest full CI:** [run #1088](https://github.com/amesk/yaPDP/actions/runs/52558208250), head `7ebeb7a08fac6d7ca18a727b0bd4ce5bc1ea3e9b`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite).
+**Current branch head at reconciliation:** `175116160d0384b4407481235ea191781ec9ab42`  
+**Latest completed full CI:** [run #1090](https://github.com/amesk/yaPDP/actions/runs/52565940721), head `700e8c8925d1e00a614f9ba1f4778255e9916d61`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). This is the verified parent baseline; documentation commits `1751161` and this roadmap update require their own CI run.
 
 ### 5.1 Current stage and acceptance
 
@@ -129,8 +129,8 @@ The latest code correction, `4d72bc8`, restored saved rotary detents from serial
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Partially complete** | DL11 and StepEngine paths analyzed in `docs/WORKER-MIGRATION-AUDIT.md`; full trace of console bridges, Model 33, VT52/VT100/15IE, byte ordering and public automation consumers remains. |
-| Console / Terminal contract | **Not started** | Audit and characterization plan first; no generic byte-pipe abstraction. |
+| Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
+| Console / Terminal contract | **Design proposed; implementation not started** | `docs/CONSOLE-TERMINAL-API.md` defines the narrow host adapter, timing/acknowledgement distinctions, input/output consumers, reset semantics, compatibility and test matrix. First implementation is a browser-side adapter over existing hooks; no terminal/paper extraction. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -166,33 +166,32 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1088 |
-| Run ID | `52558208250` |
-| Head SHA | `7ebeb7a08fac6d7ca18a727b0bd4ce5bc1ea3e9b` |
+| Workflow | CI #1090 |
+| Run ID | `52565940721` |
+| Head SHA | `700e8e8925d1e00a614f9ba1f4778255e9916d61` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-The earlier #1083 failure exposed snapshot/state/import-export regressions; the rotary restore correction is in `4d72bc8`. The complete #1088 run is the accepted validation for the current branch head. Runs #1084 and the intervening documentation-only runs were cancelled by superseding workflows and are not the current acceptance evidence.
+The user confirmed that tests were green; GitHub job status was independently checked and all three required jobs completed successfully. This CI validates parent commit `700e8e8`. The Console/Terminal proposal commit `1751161` and this roadmap reconciliation are later documentation-only commits; their CI is not yet recorded and must be checked before the next implementation change.
 
 ### 5.5 Exact next task
 
-**Next task: design the minimal Console/Terminal host contract and its characterization matrix — no implementation yet.**
+**Next task: add characterization tests for the identified Console/DL11 host-boundary gaps — no adapter implementation yet.**
 
-The source audit is recorded in `docs/WORKER-MIGRATION-AUDIT.md` §§9–11. Read those sections plus `docs/CPU-RUNTIME-BOUNDARY.md` before proposing an API. The audit covers DL11 byte and timing semantics, browser output fan-out, VT52/VT100/IE15, Model 33/G60, LP11/paper, physical/mobile/paste input, tape-reader AUTO, StepEngine and public bridge consumers.
+Read `docs/CONSOLE-TERMINAL-API.md` together with `docs/WORKER-MIGRATION-AUDIT.md` §§9–11. The decision is to keep DL11 authoritative for guest device behavior and begin with a small browser-side host adapter over existing callbacks/hooks. Do not implement the adapter until current semantics are pinned.
 
-The design task is to write a focused `docs/CONSOLE-TERMINAL-API.md` proposal (or extend the audit if that is clearer) which:
-1. Defines ordered per-unit input/output, enqueue/drain acknowledgement, BREAK and transmitter-completion semantics without changing the existing DL11 contract.
-2. Separates host input adapters (physical keyboard, mobile/IME, paste, dialect encodings) from machine device behavior.
-3. Separates output consumers (prompt observer, VT renderer, Model 33 paper/punch, activity indication) while preserving byte order and ensuring renderer work cannot delay guest transmitter timing.
-4. Defines distinct reset/clear operations for guest device state, terminal screen, paper, paper tape and pending output queue.
-5. States the compatibility plan for StepEngine, QuickBoot/snapshot scenarios, `?bridge=1`, terminal APIs, reader AUTO and LP11 public bridges.
-6. Maps each proposed contract behavior to existing unit/E2E tests and lists the characterization gaps that must be filled before extraction.
+First characterization batch:
+1. Pin the exact `onDrained` moment: it fires after the last queued byte has moved into RBUF, before guest RBUF read; preserve its current unit-0-only behavior.
+2. Characterize `breakSignal()`: BREAK status lifetime, receive interrupt behavior, flush callback, and reset/host-pause interaction. Do not change timer lifecycle while testing.
+3. Pin output observation order: `onOutput` versus installed output hook, hook replacement/clearing, and exception isolation.
+4. Pin immediate printable output emission versus later XCSR DONE/transmit interrupt completion.
+5. Where the current harness permits, add production-composition routing characterization for console/tty1/tty2, prompt observer and activity fan-out. Avoid a broad browser test rewrite if a focused harness can establish the same facts.
 
-Also decide whether the first implementation can be only a browser-side adapter over existing callbacks, leaving terminal/paper model extraction for a later stage. Prefer the smallest safe increment. Do not create a generic event bus, do not move VT/Model 33 rendering into the runtime, and do not begin Worker protocol or Three.js work. Every new contract will need dedicated unit tests in the same change and full CI acceptance.
+Keep these as tests against current production behavior; do not fix or reinterpret behavior in this batch. If a test exposes ambiguity, stop and document it rather than selecting new semantics implicitly. Each new helper/module introduced for tests needs its own focused unit tests. Run full CI (Node 20, Node 22 and every E2E suite) before accepting the batch.
 
-The next implementation step is selected only after the audit identifies a defensible boundary. Keep Audio Engine listening acceptance visible as a separate validation item; it does not block starting the Console/Terminal audit, but it must be completed before claiming the audio workstream fully accepted.
+After the characterization batch passes, implement only the browser Console Adapter, preserving public globals, `?bridge=1`, StepEngine, QuickBoot/snapshot, tape AUTO and LP11 compatibility. Do not begin Worker protocol, Three.js terminal/paper rendering, generic event bus, or terminal/paper model extraction. Audio Engine listening acceptance remains a separate outstanding validation item.
 
 ## 6. Remaining architecture work after the current gate
 
