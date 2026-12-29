@@ -102,7 +102,7 @@ The following milestones are complete on the current architecture branch. Their 
 
 ## 5. Current stage
 
-**Panel API — switch-register extraction implemented and covered by full CI; POWER LOCK/reset ownership is next.**
+**Panel API — switch-register extraction and production-path characterization are complete and covered by full CI; POWER LOCK/reset ownership is under characterization.**
 
 The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback.
 
@@ -110,17 +110,17 @@ START passed full CI #1060. LOAD ADRS and its characterization harness correctio
 
 Switch-register ownership was audited before extraction. The operator rocker click was the only direct UI mutation (`CPU.switchRegister ^= mask`); LOAD ADRS reads the value in the machine adapter, DEP reads it as input, core initialization clears it, and `StateFormat.captureCPU()` serializes CPU fields generically. The switch register remains a CPU-owned, snapshot-compatible field. Commit `d914229a8aa8afcc11fdc38d5a29bf317de8460e` routes rocker changes and panel reset through validated controller methods; full CI #1063 (`52503668294`) passed on Node 20, Node 22 and all E2E suites.
 
-A follow-up characterization gap remains to close before POWER LOCK/reset work: the controller unit tests exercise the bit operations, but the production rocker helper and the production machine adapter have not yet been tested together. The next small test-only step should exercise both production paths without changing runtime behavior.
+Production-path characterization was completed in commit `2849cb9b485674d7b2a25b0d96cbf04e83dd7514`: the real rocker helper and machine adapter are exercised together. Full CI #1064 (`52512615878`) passed on Node 20, Node 22 and every E2E suite. No runtime code changed in that test-only step.
 
 ### Remaining Panel API work (accepted direction)
 
-1. **Switch-register ownership.** Audit every `CPU.switchRegister` read/write and the actual rocker-bank gesture semantics. Extract validated `setSwitchRegister(value)`; add a bit-toggle operation only if it represents a real existing interaction. Keep snapshot serialization and public JS compatibility intact.
-2. **POWER LOCK and reset boundary.** Panel state records the physical detent and operator intent. Machine Control owns power transitions, config synchronization, auto-boot and reboot orchestration. `resetControls()` represents the existing physical-control reset as part of that workflow; it must not absorb storage, disk flush or boot orchestration.
+1. **Switch-register ownership — complete.** The CPU field remains snapshot-compatible; the controller owns validated set/toggle operations. The production rocker helper and machine adapter are covered by CI #1064.
+2. **POWER LOCK and reset boundary — active.** Characterize current state transitions first. Panel Controller may own operator-state reset and semantic power-position requests; Machine Control/application integration must retain Config synchronization, guest halt, auto-boot and reboot orchestration. Reset must not absorb host pause, storage, disk flush or boot orchestration.
 3. **Read-only state and telemetry.** Define defensive `getState()` and `getTelemetry()` snapshots. Add `subscribe(listener)` only with identified consumers and explicit coherent publish points. No generic event bus and no per-instruction notification stream.
 4. **Application-facing/headless facade.** Expose one `machine.panel` contract to browser and Node/headless callers. It must drive the same runtime and host scheduler; it must not create another machine or scheduler. Add focused module and integration tests.
 5. **Compatibility and docs.** Keep legacy browser globals/automation as adapters until parity is proven. Keep proposed methods explicitly marked as proposals until exported and tested.
 
-The controller owns operator-state transitions and command interlocks. Machine modules/adapters own address/MMU/memory/PSW operations and START's I/O reset, PC load and optional RUN. The DOM adapter owns switch animation, sound, ambient hum, console flush and legacy lamp-cache effects. POWER/reboot orchestration belongs to Machine Control/host integration.
+The current POWER LOCK/reset audit confirms that `setPowerState()` in `src/pdp11-panel.js` maps OFF/POWER/LOCK and calls the app power applier; `applyMachinePower()` in `src/pdp11-app.js` owns guest HALT on OFF, Config synchronization, indicators/hum and conditional boot; `resetPanelControls()` resets operator controls and suppresses duplicate auto-boot; and `doReboot()` owns host resume, console flush, asynchronous disk flush, control reset and boot/halt selection. The controller owns operator-state transitions and command interlocks. Machine modules/adapters own address/MMU/memory/PSW operations and START's I/O reset, PC load and optional RUN. The DOM adapter owns switch animation, sound, ambient hum, console flush and legacy lamp-cache effects. POWER/reboot orchestration belongs to Machine Control/host integration.
 
 ## 6. Next stages — provisional sequence
 
@@ -128,11 +128,12 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Obtain a green full CI run for the switch-register extraction (Node 20, Node 22 and E2E).
-2. Define POWER LOCK / `resetControls()` ownership without moving reboot orchestration into the controller.
-3. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
-4. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing runtime/scheduler.
-5. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
+1. Switch-register extraction and production-path characterization: complete (commits `d914229a8aa8afcc11fdc38d5a29bf317de8460e`, `2849cb9b485674d7b2a25b0d96cbf04e83dd7514`; CI #1063 and #1064 green).
+2. Characterize POWER LOCK, `resetPanelControls()` and `doReboot()` before moving ownership.
+3. Define the smallest controller/application boundary for power-position requests and physical-control reset.
+4. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
+5. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing runtime/scheduler.
+6. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
 
 ### B. Separate logical console I/O from terminal presentation
 
