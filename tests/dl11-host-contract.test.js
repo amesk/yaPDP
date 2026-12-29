@@ -11,6 +11,8 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs");
+const vm = require("vm");
 const assert = require("assert");
 const { createDeadlineQueue } = require(
   path.join(__dirname, "..", "src", "core", "deadline-queue.js"));
@@ -156,9 +158,69 @@ function outputEmissionPrecedesTransmitCompletion() {
     "transmitter completion does not emit the same byte again");
 }
 
+
+function browserConsoleOutputRouting() {
+  const source = fs.readFileSync(
+    path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
+  const start = source.indexOf("    function consoleOutput(unit, cfg, ch) {");
+  const end = source.indexOf("\\n    var cfg =", start);
+  assert.ok(start >= 0 && end > start,
+    "the production browser consoleOutput function must remain discoverable");
+
+  function loadConsoleOutput(overrides) {
+    const events = [];
+    const sandbox = Object.assign({
+      vt52Write: (unit, ch) => events.push("vt:" + unit + ":" + ch),
+      g60ConsoleWrite: (ch) => events.push("paper:" + ch),
+      outputHook: (ch) => events.push("hook:" + ch),
+      NavActivity: {
+        pulseConsole: (type) => events.push("console:" + type),
+        pulseTerminal: (unit) => events.push("terminal:" + unit),
+      },
+    }, overrides || {});
+    const fn = vm.runInNewContext(
+      "(" + source.slice(start, end).trim() + ")",
+      sandbox,
+      { filename: "src/browser-machine.js" });
+    return { fn, events };
+  }
+
+  {
+    const h = loadConsoleOutput();
+    h.fn(0, { consoleType: "vt52" }, 0x41);
+    assert.deepStrictEqual(h.events, [
+      "vt:0:65", "hook:65", "console:vt52",
+    ], "video console output renders before prompt hook and activity pulse");
+  }
+  {
+    const h = loadConsoleOutput();
+    h.fn(0, { consoleType: "model33" }, 0x42);
+    assert.deepStrictEqual(h.events, [
+      "paper:66", "hook:66", "console:model33",
+    ], "Model 33 output uses paper before prompt hook and activity pulse");
+  }
+  {
+    const h = loadConsoleOutput();
+    h.fn(1, { consoleType: "vt52" }, 0x43);
+    assert.deepStrictEqual(h.events, [
+      "vt:1:67", "terminal:1",
+    ], "user terminal output uses its own VT writer and terminal activity");
+  }
+  {
+    const h = loadConsoleOutput({
+      vt52Write: () => { h.events.push("render"); throw new Error("render failed"); },
+    });
+    assert.throws(() => h.fn(0, { consoleType: "vt52" }, 0x44),
+      /render failed/);
+    assert.deepStrictEqual(h.events, ["render"],
+      "a renderer exception currently prevents later consumers in this composite callback");
+  }
+}
+
 drainedMeansMovedIntoRbuf();
 breakFlushAndReceiveInterrupt();
 outputObserverOrderAndIsolation();
 outputEmissionPrecedesTransmitCompletion();
+browserConsoleOutputRouting();
 
 console.log("dl11 host contract tests: all passed");
