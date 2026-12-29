@@ -415,3 +415,40 @@ These suites establish substantial behavior, but they do not yet prove that term
 6. Only after these traces, propose the smallest split among (a) runtime device semantics, (b) host console byte adapter, (c) terminal/paper models, and (d) visual/audio presentation.
 
 No implementation is authorized by this audit alone. New entities still require focused unit tests in the same change, and the full CI remains the acceptance gate.
+
+
+### 11.7 Input paths and logical-unit selection
+
+The host input paths converge on the DL11 receive queue, but they are not one implementation today:
+
+- Physical keyboard handling and terminal-page handlers live in `src/pdp11-app.js`. VT terminal key translation is performed by the terminal/dialect instance; the resulting bytes are sent through `term.receiveRoutine(term.unit, bytes)`.
+- Clipboard paste is normalized by `src/pasteutil.js`: CR/LF becomes CR, text is converted to 7-bit bytes, then routed by logical unit through `window.__yapdpBridge.dlReceiveQueue` (legacy globals are the fallback when the bridge is absent).
+- `src/mobile-input.js` has DOM-free byte translation helpers and an active-target registry. A target supplies its own `send(bytes)` and `focus()` callbacks; 15IE character encoding can be injected so Cyrillic input is translated to KOI-7 bytes rather than blindly masked to 7 bits.
+- The IE15 RUS/LAT cabinet controls call the terminal's `setKeyboardLayout()` and send SO (0x0E) or SI (0x0F) through that terminal's `receiveRoutine`. The guest's display character-set state remains guest-owned.
+- `src/reader.js` sends tape bytes locally to the G60 paper path in LOCAL mode, or to DL11 unit 0 in LINE mode. AUTO mode uses the DL11 drain callback to schedule the next tape byte; the exact meaning of that callback is documented in §10.2.
+
+**Finding:** logical unit selection is already explicit in paste, mobile and VT key paths, but physical keyboard routing and active focus remain presentation concerns. The future host input adapter must preserve per-unit routing, dialect encoding (including SO/SI), CR normalization, Ctrl latch semantics, paste behavior and the reader's AUTO handshake. It must not move terminal keymaps into the machine runtime.
+
+### 11.8 Automation and public compatibility consumers
+
+- `src/step-engine.js` installs its output observer through `__yapdpBridge.setOutputHook(pushOutput)` (legacy `window.__consoleOutputHook` fallback), sends scenario bytes through `dlReceiveQueue(0, bytes)`, and separately clears G60 paper, paper tape, LP11 paper and VT screens. Scenario timing is pause-aware host time.
+- QuickBoot and snapshot guided sequences consume StepEngine rather than implementing a separate console transport. The StepEngine API and scenario definitions are compatibility surfaces.
+- `src/reader.js` consumes `onConsoleInputDrained` and the bridge receive path; `src/pasteutil.js` consumes the bridge for arbitrary terminal units.
+- `?bridge=1` exposes legacy `window.dlReceiveQueue`, `window.dlConsoleBreak`, `window.__consoleOutputHook` and numbered terminal receive functions. These are explicitly supported tooling hooks and must be inventoried before any removal.
+- Terminal public functions (`vt52Initialize/Get/Write`, `ie15Initialize/Get`, terminal snapshot/restore helpers), reader/tape globals and LP11 print/save/operator bridges are also used by page scripts and tests. They are host compatibility APIs, not Worker protocol candidates.
+
+The exact LP11-focused test inventory is: `tests/lp11-cabinet-css.test.js`, `tests/lp11-compose.test.js`, `tests/lp11-online.test.js`, `tests/lp11-print-symmetry.test.js`, `tests/lp11-print.test.js`, `tests/lp11-scaling.test.js`, `tests/lp11-sheet-aspect.test.js`, and `tests/lp11-text.test.js`. Together with the G60 and E2E suites listed in §11.5, this is a substantial characterization base, but the tests should be classified by runtime/paper/rendering ownership before introducing a new contract.
+
+### 11.9 Audit conclusion and contract-design entry criteria
+
+The source pass now covers DL11 byte semantics, browser fan-out, VT52/VT100/IE15, Model 33/G60, LP11/paper, StepEngine, keyboard/paste/mobile input, paper-tape reader AUTO, and public bridge consumers.
+
+The smallest plausible design is **not** a generic terminal class or event bus. It is a set of narrow host-facing seams whose exact shape remains to be decided:
+
+1. an ordered, per-unit console byte input/output adapter with explicitly named enqueue/drain/BREAK semantics;
+2. host-side terminal input adapters that translate physical keys, mobile/IME, paste and dialect-specific encodings into bytes;
+3. output consumers for prompt observation, VT rendering, Model 33 paper/punch and activity indication, independently subscribed without changing DL11 timing;
+4. a host presentation reset/clear API distinct from emulated device reset and from clearing paper/tape state;
+5. separate terminal/paper model and renderer ownership, preserving current terminal and printer snapshot compatibility.
+
+Before implementation, the design must specify ordering relative to DL11 output hooks, transmit completion and drain notification; lifecycle/disposal; multi-unit identity; compatibility wrappers; and how StepEngine consumes the host adapters. It must also decide whether the first increment can adapt the existing browser callbacks without extracting terminal/paper models yet. This is the recommended bias: smallest safe seam first.
