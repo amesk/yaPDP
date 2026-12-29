@@ -160,6 +160,8 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Audio Engine | `c14b98b`, `32c401a`, `e19e5bb` | Engine, producer routing and integration/test coverage. |
 | Recent Panel API read/reset work | `b41a60c`, `3a53c8d`, `25252c6`, `a6e0c27`, `5c20a37`, `6fc4694`, `1d48b2c`, `79c369f` | Reset boundary, defensive getters, production telemetry and documentation. |
 | Saved rotary restoration fix | `4d72bc8` | Restore serialized rotary detents from saved panel state. |
+| Console/Terminal design proposal | `1751161` | Define host adapter boundary, semantic distinctions, compatibility and characterization matrix; no runtime changes. |
+| Latest roadmap handoff | `68ea111` | Reconcile source audit, design status, CI baseline and exact next characterization task. |
 | Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a` | Status/handoff and CI tracking documentation; no runtime behavior change. |
 
 ### 5.4 Latest CI record
@@ -168,7 +170,7 @@ Selected commit references (short SHAs; see branch history for full IDs):
 |---|---|
 | Workflow | CI #1090 |
 | Run ID | `52565940721` |
-| Head SHA | `700e8e8925d1e00a614f9ba1f4778255e9916d61` |
+| Head SHA | `700e8c8925d1e00a614f9ba1f4778255e9916d61` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
