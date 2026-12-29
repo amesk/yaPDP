@@ -178,14 +178,19 @@ The earlier #1083 failure exposed snapshot/state/import-export regressions; the 
 
 ### 5.5 Exact next task
 
-**Next task: complete the remaining Console / Terminal source audit — no extraction yet.**
+**Next task: design the minimal Console/Terminal host contract and its characterization matrix — no implementation yet.**
 
-1. Read `docs/WORKER-MIGRATION-AUDIT.md`, `docs/CPU-RUNTIME-BOUNDARY.md`, and the existing DL11/StepEngine analysis before editing code.
-2. The first source pass is now recorded in `docs/WORKER-MIGRATION-AUDIT.md` §§9–11: DL11, StepEngine, browser fan-out, VT/IE15, Model 33/G60 and LP11/paper model. Treat these as findings, not as a completed API.
-3. Continue with the remaining call-path trace: (a) keyboard/paste/mobile input to the selected DL11 unit, including IE15 layout and VT52/VT100 application-key modes; (b) every public bridge/output-hook consumer (QuickBoot, snapshots, tape AUTO and `?bridge=1` tooling); (c) Model 33/LP11 G60Printer construction, reset, flush, clear, destroy and snapshot restore.
-4. Enumerate the exact LP11 test files and classify assertions as device-register semantics, paper-model behavior or DOM/presentation behavior. Identify gaps where a new boundary would otherwise be uncharacterized.
-5. From those traces, propose the smallest division among runtime device semantics, host ordered-byte adapter, terminal/paper models and visual/audio presentation. Do not introduce the contract until its ordering and compatibility requirements are explicit.
-6. Record the final audit/test plan in the focused design document and this roadmap. Do not start Worker protocol work or Three.js implementation as part of this audit.
+The source audit is recorded in `docs/WORKER-MIGRATION-AUDIT.md` §§9–11. Read those sections plus `docs/CPU-RUNTIME-BOUNDARY.md` before proposing an API. The audit covers DL11 byte and timing semantics, browser output fan-out, VT52/VT100/IE15, Model 33/G60, LP11/paper, physical/mobile/paste input, tape-reader AUTO, StepEngine and public bridge consumers.
+
+The design task is to write a focused `docs/CONSOLE-TERMINAL-API.md` proposal (or extend the audit if that is clearer) which:
+1. Defines ordered per-unit input/output, enqueue/drain acknowledgement, BREAK and transmitter-completion semantics without changing the existing DL11 contract.
+2. Separates host input adapters (physical keyboard, mobile/IME, paste, dialect encodings) from machine device behavior.
+3. Separates output consumers (prompt observer, VT renderer, Model 33 paper/punch, activity indication) while preserving byte order and ensuring renderer work cannot delay guest transmitter timing.
+4. Defines distinct reset/clear operations for guest device state, terminal screen, paper, paper tape and pending output queue.
+5. States the compatibility plan for StepEngine, QuickBoot/snapshot scenarios, `?bridge=1`, terminal APIs, reader AUTO and LP11 public bridges.
+6. Maps each proposed contract behavior to existing unit/E2E tests and lists the characterization gaps that must be filled before extraction.
+
+Also decide whether the first implementation can be only a browser-side adapter over existing callbacks, leaving terminal/paper model extraction for a later stage. Prefer the smallest safe increment. Do not create a generic event bus, do not move VT/Model 33 rendering into the runtime, and do not begin Worker protocol or Three.js work. Every new contract will need dedicated unit tests in the same change and full CI acceptance.
 
 The next implementation step is selected only after the audit identifies a defensible boundary. Keep Audio Engine listening acceptance visible as a separate validation item; it does not block starting the Console/Terminal audit, but it must be completed before claiming the audio workstream fully accepted.
 
