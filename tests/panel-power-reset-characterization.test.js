@@ -28,7 +28,13 @@ function extract(source, start, end, name) {
         },
         window:{
             applyMachinePower:(on,skip)=>calls.push(["power",on,skip]),
-            yapdpMachinePanel:{setSwitchRegister:v=>calls.push(["register",v])},
+            yapdpMachinePanel:{resetControls:()=>{
+                calls.push(["resetControls"]);
+                panel.halt=0; panel.step=0; panel.lampTest=0;
+                panel.rotary0=0; panel.rotary1=0; panel.autoIncr=0;
+                panel.powerSwitch=0;
+                return true;
+            }},
             Hum:{update:()=>calls.push(["hum"])}
         }
     };
@@ -36,7 +42,7 @@ function extract(source, start, end, name) {
     const reset=extract(panelSource,"  function resetPanelControls() {","\n\n  function doReboot","resetPanelControls");
     vm.runInNewContext("var powerStates={off:-1,run:0,lock:1};\n"+setPower+"\n"+reset+"\nresetPanelControls();",sb);
     assert.deepStrictEqual([panel.halt,panel.step,panel.lampTest,panel.rotary0,panel.rotary1,panel.autoIncr,panel.powerSwitch],[0,0,0,0,0,0,0]);
-    assert.deepStrictEqual(calls.filter(x=>x[0]==="register"),[["register",0]]);
+    assert.deepStrictEqual(calls.filter(x=>x[0]==="resetControls"),[["resetControls"]]);
     assert.deepStrictEqual(calls.filter(x=>x[0]==="power"),[["power",true,true]]);
     assert.deepStrictEqual(calls.filter(x=>x[0]==="move"),[["move",0],["move",0],["move",0],["move",0],["move",0]]);
     assert.strictEqual(r0.style.transform,"rotate(-45deg)");
