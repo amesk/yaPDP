@@ -206,15 +206,15 @@ function browserConsoleOutputRouting() {
     const h = loadConsoleOutput();
     h.fn(1, { consoleType: "vt52" }, 0x43);
     assert.deepStrictEqual(h.events, [
-      "vt:1:67", "terminal:1",
-    ], "user terminal output uses its own VT writer and terminal activity");
+      "vt:1:67", "queued:1:67", "terminal:1",
+    ], "user terminal output reaches its own writer, queued observers and activity");
   }
   {
     const h = loadConsoleOutput();
     h.fn(2, { consoleType: "vt100" }, 0x45);
     assert.deepStrictEqual(h.events, [
-      "vt:2:69", "terminal:2",
-    ], "the second user terminal has an independent VT output route");
+      "vt:2:69", "queued:2:69", "terminal:2",
+    ], "the second user terminal has an independent VT output route and observer stream");
   }
   {
     const h = loadConsoleOutput({
