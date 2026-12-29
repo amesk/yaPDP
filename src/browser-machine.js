@@ -175,6 +175,84 @@
 
     var machine = new core.Machine({}, host, machineIO);
 
+    // Adapter-owned output observers are deliberately separate from the
+    // synchronous legacy outputHook slot. Observers are delivered in FIFO
+    // microtask batches so prompt processing cannot extend the DL11 callback.
+    function createOutputObserverRegistry(schedule) {
+        var observers = [];
+        var pending = [];
+        var scheduled = false;
+        var disposed = false;
+        var nextId = 1;
+
+        if (typeof schedule !== "function") {
+            schedule = function (callback) {
+                if (typeof queueMicrotask === "function") queueMicrotask(callback);
+                else Promise.resolve().then(callback);
+            };
+        }
+
+        function drain() {
+            scheduled = false;
+            if (disposed) {
+                pending.length = 0;
+                return;
+            }
+            var batch = pending;
+            pending = [];
+            batch.forEach(function (record) {
+                observers.slice().forEach(function (entry) {
+                    if (!entry.active || entry.unit !== record.unit) return;
+                    try { entry.callback(record.byte, record.unit); }
+                    catch (e) { /* isolate observers */ }
+                });
+            });
+            if (pending.length && !scheduled && !disposed) {
+                scheduled = true;
+                schedule(drain);
+            }
+        }
+
+        return {
+            subscribe: function (callback, unit) {
+                if (typeof callback !== "function") {
+                    throw new TypeError("output observer must be a function");
+                }
+                var entry = {
+                    id: nextId++,
+                    callback: callback,
+                    unit: unit === undefined ? 0 : unit,
+                    active: true
+                };
+                observers.push(entry);
+                var released = false;
+                return function () {
+                    if (released) return;
+                    released = true;
+                    entry.active = false;
+                    var index = observers.indexOf(entry);
+                    if (index !== -1) observers.splice(index, 1);
+                };
+            },
+            publish: function (unit, byte) {
+                if (disposed) return;
+                pending.push({ unit: unit, byte: byte & 0x7F });
+                if (scheduled) return;
+                scheduled = true;
+                schedule(drain);
+            },
+            dispose: function () {
+                if (disposed) return;
+                disposed = true;
+                pending.length = 0;
+                observers.forEach(function (entry) { entry.active = false; });
+                observers.length = 0;
+            }
+        };
+    }
+
+    var outputObservers = createOutputObserverRegistry();
+
     // ------------------------------------------------------------------
     // Console DL11 (tty0) + user terminals (tty1/tty2)
     // ------------------------------------------------------------------
@@ -182,26 +260,39 @@
         if (unit === 0) {
             // Every video console (DECscope VT52, 15IE-00-013, VT100) takes
             // the byte through its own writer; a teletype prints it on the
-            // Model 33 paper instead.
-            if (cfg && (cfg.consoleType === 'vt52' ||
-                        cfg.consoleType === 'ie15' ||
-                        cfg.consoleType === 'vt100')) {
-                vt52Write(0, ch);
-            } else if (typeof g60ConsoleWrite !== 'undefined') {
-                g60ConsoleWrite(ch);
-            }
+            // Model 33 paper instead. Keep rendering synchronous for legacy
+            // presentation behavior, but isolate it from other consumers.
+            try {
+                if (cfg && (cfg.consoleType === 'vt52' ||
+                            cfg.consoleType === 'ie15' ||
+                            cfg.consoleType === 'vt100')) {
+                    vt52Write(0, ch);
+                } else if (typeof g60ConsoleWrite !== 'undefined') {
+                    g60ConsoleWrite(ch);
+                }
+            } catch (e) { /* isolate renderer */ }
+
+            // Public legacy hook keeps its historical same-stack timing and
+            // replacement semantics. It is intentionally not the observer API.
             if (outputHook) {
                 try { outputHook(ch); } catch (e) { /* fire-and-forget */ }
             }
+
+            // Adapter-owned observers are queued and cannot block DL11 output.
+            outputObservers.publish(0, ch);
+
             if (typeof NavActivity !== 'undefined') {
-                NavActivity.pulseConsole(cfg && cfg.consoleType);
+                try { NavActivity.pulseConsole(cfg && cfg.consoleType); }
+                catch (e) { /* isolate activity indication */ }
             }
         } else {
-            vt52Write(unit, ch);
+            try { vt52Write(unit, ch); } catch (e) { /* isolate renderer */ }
             if (typeof NavActivity !== 'undefined') {
-                NavActivity.pulseTerminal(unit);
+                try { NavActivity.pulseTerminal(unit); }
+                catch (e) { /* isolate activity indication */ }
             }
-        }    }
+        }
+    }
 
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var userTerminals = cfg && cfg.userTerminals ? cfg.userTerminals : 0;
@@ -258,6 +349,11 @@
             var prev = outputHook;
             outputHook = fn;
             return prev; // chain: caller can re-install the old hook
+        },
+        // Adapter-owned observers have independent lifetime and queued delivery.
+        // This does not change the legacy setOutputHook single-slot contract.
+        subscribeOutput: function (fn, unit) {
+            return outputObservers.subscribe(fn, unit);
         },
         // Per-channel line speed bridge (contract of dlReceiveQueue).
         setSerialBauds: function (list) {
