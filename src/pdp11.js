@@ -2888,6 +2888,9 @@ window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
                 else CPU.runState = STATE_RUN;
             }
         },
+        loadAddressFromSwitches: function () {
+            CPU.displayAddress = CPU.switchRegister;
+        },
         examineDeposit: frontPanelMemory.examineDeposit
     }
 });

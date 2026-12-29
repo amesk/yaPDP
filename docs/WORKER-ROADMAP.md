@@ -104,19 +104,19 @@ The following milestones are complete on the current architecture branch. Their 
 
 **Panel API — incremental command extraction.**
 
-The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. START delegates device reset, PC loading and optional RUN to the machine adapter. The DOM adapter retains switch animation and ambient-hum feedback. Full CI acceptance for START is pending.
+The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback. START passed full CI #1060; LOAD ADRS extraction is the current acceptance gate.
 
 The controller owns operator-state transitions and command interlocks. The machine modules/adapters own the existing address/MMU/memory/PSW sequence and START's I/O reset, PC load and optional RUN. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
 
 Acceptance criteria for the remaining command extraction:
 
-- LOAD ADRS, EXAM/DEP and CONT are extracted and tested. START is now extracted with focused controller and DOM-adapter tests; full CI acceptance is pending.
+- LOAD ADRS, EXAM/DEP and CONT are extracted and tested. START is extracted with focused controller, DOM-adapter and machine-adapter tests; full CI #1060 passed.
 - Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
 - Preserve focused characterization tests as the implementation moves behind the controller.
 - Do not extract multiple commands merely because they share a DOM handler shape.
 - CONT and START have been extracted individually after reviewing their device and runtime side effects. Do not begin the next architecture stage until the full CI gate for START is green.
 
-CONT extraction was accepted by full CI #1056 for commit `ae7624bd27f7e3ad9bc0bce0849c7953ac633708`. START extraction is committed as `340abe12c148c8ac0fb173ba4aa4a948afc572e0`; its full CI result is the current acceptance gate.
+CONT extraction was accepted by full CI #1056 for commit `ae7624bd27f7e3ad9bc0bce0849c7953ac633708`. START extraction is committed as `340abe12c148c8ac0fb173ba4aa4a948afc572e0`; the START characterization harness fix is `3eef6c28057855e829cf77cab6bd816c3d522c60`, accepted by full CI #1060 (Node 20, Node 22 and E2E). LOAD ADRS extraction is now in progress.
 
 ## 6. Next stages — provisional sequence
 

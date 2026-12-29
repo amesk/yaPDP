@@ -95,7 +95,11 @@ function createContext(overrides) {
                 examine() { calls.push(["examine"]); },
                 deposit(value) { calls.push(["deposit", value]); },
                 continue() { calls.push(["continue"]); },
-                start(address) { calls.push(["start", address]); }
+                start(address) { calls.push(["start", address]); },
+                loadAddressFromSwitches() {
+                    CPU.displayAddress = CPU.switchRegister;
+                    calls.push(["loadAddressFromSwitches"]);
+                }
             },
         yapdpMachineControl: {
                 run() { calls.push(["run"]); },
@@ -121,7 +125,9 @@ function createContext(overrides) {
     click();
     assert.strictEqual(c.CPU.displayAddress, 0xabcd);
     assert.strictEqual(c.panel.autoIncr, 0);
-    assert.deepStrictEqual(c.calls, [["move", 1], ["press"]]);
+    assert.deepStrictEqual(c.calls, [
+        ["move", 1], ["press"], ["loadAddressFromSwitches"]
+    ], "LOAD ADRS delegates its machine-side address copy to Panel Controller");
     assert.deepStrictEqual(c.timers.map(timer => timer.delay), [350],
         "the momentary switch springs back after 350 ms");
 })();

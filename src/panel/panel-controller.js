@@ -60,6 +60,15 @@
             return true;
         }
 
+        function loadAddressFromSwitches() {
+            if (!machine || typeof machine.loadAddressFromSwitches !== "function") {
+                return false;
+            }
+            machine.loadAddressFromSwitches();
+            state.autoIncr = 0;
+            return true;
+        }
+
         function examine() {
             if (!canAccessMemory()) {
                 return false;
@@ -104,6 +113,7 @@
             toggle: toggle,
             continue: continueMachine,
             start: start,
+            loadAddressFromSwitches: loadAddressFromSwitches,
             examine: examine,
             deposit: deposit
         };

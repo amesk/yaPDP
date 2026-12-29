@@ -398,8 +398,7 @@ function toggleSwitch(id) {
   if (loadAdrs) {
     loadAdrs.addEventListener('click', function () {
       toggleSwitch(this);
-      CPU.displayAddress = CPU.switchRegister;
-      panel.autoIncr = 0;
+      window.yapdpMachinePanel.loadAddressFromSwitches();
     });
   }
 

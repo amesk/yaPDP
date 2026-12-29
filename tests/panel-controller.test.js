@@ -145,6 +145,25 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.strictEqual(controller.start(0x1234), false);
 })();
 
+(function loadAddressCopiesSwitchRegisterAndClearsAutoIncrement() {
+    const calls = [];
+    const state = PanelState.createPanelState({ autoIncr: 3 });
+    const controller = PanelController.createPanelController({
+        state,
+        machine: {
+            loadAddressFromSwitches: () => calls.push("loadAddress")
+        }
+    });
+
+    assert.strictEqual(controller.loadAddressFromSwitches(), true);
+    assert.deepStrictEqual(calls, ["loadAddress"]);
+    assert.strictEqual(state.autoIncr, 0,
+        "LOAD ADRS clears the transient EXAM/DEP auto-increment latch");
+
+    const unavailable = PanelController.createPanelController({ state });
+    assert.strictEqual(unavailable.loadAddressFromSwitches(), false);
+})();
+
 (function memoryCommandsAreUnavailableWithoutMachineAccess() {
     const state = PanelState.createPanelState({ powerSwitch: 0 });
     const controller = PanelController.createPanelController({ state });

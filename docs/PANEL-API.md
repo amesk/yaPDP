@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** the operator state model, telemetry projection and incremental semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS, EXAM/DEP interlocks, CONT and START. Machine-side EXAM/DEP memory access lives in `src/core/front-panel-memory.js`; START's device reset, PC load and optional RUN remain in the machine adapter. Full CI acceptance for START is pending.
+**Status:** the operator state model, telemetry projection and incremental semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS, EXAM/DEP interlocks, CONT and START. Machine-side LOAD ADRS address transfer and START's device reset, PC load and optional RUN remain in the machine adapter; EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. START passed full CI #1060; LOAD ADRS extraction is the current acceptance gate.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals
