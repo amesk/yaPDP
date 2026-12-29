@@ -80,9 +80,11 @@ The concrete names may be adjusted after mapping the current JS API and tests. T
 
 ### 3.1 Read methods
 
-- `getState()` returns a defensive plain-object copy. It must not expose mutable internal arrays or CPU objects.
-- `getTelemetry()` returns a defensive snapshot of derived display values. It must be safe to serialize and transfer to a Worker client.
-- `subscribe(listener)` returns an unsubscribe function. Notifications represent a coherent update, not every internal CPU field write. The initial implementation may use explicit publish points rather than a generic event bus.
+- `getState()` returns a defensive plain-object copy, including transient operator state. It must not expose mutable internal state or CPU objects.
+- `getTelemetry()` returns a defensive snapshot of derived display values. The production controller requires an injected projection provider; a missing provider is an explicit error, not an empty/partial snapshot. The result must be safe to serialize and transfer to a Worker client.
+- `subscribe(listener)` is deliberately deferred. There is not yet a consumer that needs independent push notifications: the current DOM renderer is driven by the existing CPU-pass repaint, and the 3D renderer does not exist yet. Do not add a subscription mechanism until a real consumer and its lifecycle requirements are defined.
+
+The current coherent publication/repaint point is `CpuRuntimeDriver.runPass()`, after guest execution and scheduling decisions; it invokes `updateLights()` once per pass. Pause/resume also repaint explicitly. This preserves the existing bounded cadence and avoids per-instruction notifications or a second timer. Operator actions continue to become visible on the next existing pass, matching current behaviour. When a real subscriber is introduced, publish at this same boundary plus explicit pause/resume and restore points where required.
 
 Telemetry shape should be versionable and stable enough for both DOM and 3D renderers. It should include the values the physical panel actually displays, not a dump of the entire CPU object.
 
@@ -198,7 +200,7 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions, LOAD ADRS, EXAM/DEP, CONT and START are implemented behind the controller. LOAD ADRS is accepted by full CI run #1064 (Node 20, Node 22 and E2E).
 5. Complete switch-register ownership: characterize all writers/readers, route operator changes through validated controller methods, and preserve `CPU.switchRegister` snapshot/public-API compatibility.
 6. Define POWER LOCK and `resetControls()` ownership precisely. POWER LOCK's physical detent belongs to panel state; Machine Control owns power/configuration/auto-boot. `resetControls()` now resets operator-owned settings and the CPU-owned switch register through the machine adapter, while the DOM adapter repaints controls and requests power synchronization. `doReboot()` retains disk-flush, host-resume and bootstrap orchestration. Keep HALT/CONT/START guest-state effects distinct from host pause and presentation feedback. (Implemented; full CI acceptance pending.)
-7. Add read-only `getState()` / `getTelemetry()` and bounded `subscribe(listener)` only after identifying real consumers and coherent publication points. Do not introduce a generic event bus or per-instruction notifications.
+7. Add read-only `getState()` / `getTelemetry()` and bounded `subscribe(listener)` only after identifying real consumers and coherent publication points. The getters are implemented and used by the DOM adapter; subscription is deferred because there is no independent push-notification consumer yet. The current CPU-pass repaint is the publication boundary to preserve if/when subscriptions become necessary. Do not introduce a generic event bus or per-instruction notifications.
 8. Expose a single application-facing `machine.panel` facade shared by browser and headless composition. It must use the existing runtime/scheduler, not create a second scheduler or a second machine implementation. Cover it with module and integration tests.
 9. Reconcile the public JS compatibility adapter and headless API with the actual facade. Only then make the controller transport-neutral for a Worker-backed runtime.
 
