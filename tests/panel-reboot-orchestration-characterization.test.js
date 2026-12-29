@@ -36,7 +36,9 @@ function createHarness(options) {
         window:{
             __yapdpFlushAndResetDisks:options.diskFlush || (()=>{events.push("disk.flush");return Promise.resolve();}),
             applyMachinePower:(on,skip)=>{events.push(["power.apply",on,skip]);panel.powerSwitch=on?0:-1;},
-            yapdpMachinePanel:{resetControls:()=>{
+            yapdpMachinePanel:{
+                getState:()=>Object.assign({}, panel),
+                resetControls:()=>{
                 events.push("panel.resetControls");
                 panel.halt=0; panel.step=0; panel.lampTest=0;
                 panel.rotary0=0; panel.rotary1=0; panel.autoIncr=0;
