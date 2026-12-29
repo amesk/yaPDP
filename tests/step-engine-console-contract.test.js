@@ -58,12 +58,19 @@ function makeClock() {
 function loadEngine(clock, initialOutputHook) {
     let outputHook = initialOutputHook || null;
     const hookRegistrations = [];
+    const observers = [];
+    const pending = [];
     const bridge = {
         setOutputHook(fn) {
             const previous = outputHook;
             outputHook = fn;
             hookRegistrations.push({ installed: fn, previous });
             return previous;
+        },
+        subscribeOutput(fn, unit) {
+            const entry = { fn, unit: unit === undefined ? 0 : unit, active: true };
+            observers.push(entry);
+            return () => { entry.active = false; };
         },
         dlReceiveQueue() {}
     };
@@ -89,11 +96,23 @@ function loadEngine(clock, initialOutputHook) {
     return {
         engine: sandbox.StepEngine,
         emitOutput(bytes) {
-            assert.strictEqual(typeof outputHook, "function",
-                "StepEngine installs an output observer through the bridge");
-            for (const byte of bytes) outputHook(byte);
+            for (const byte of bytes) {
+                if (typeof outputHook === "function") outputHook(byte);
+                pending.push({ unit: 0, byte });
+            }
         },
-        hookRegistrations
+        flushObservers() {
+            const batch = pending.splice(0);
+            for (const record of batch) {
+                for (const entry of observers.slice()) {
+                    if (entry.active && entry.unit === record.unit) {
+                        entry.fn(record.byte, record.unit);
+                    }
+                }
+            }
+        },
+        hookRegistrations,
+        observers
     };
 }
 
@@ -105,10 +124,12 @@ async function testBridgeObserverFeedsPromptWait() {
     const sent = [];
     let completed = 0;
 
-    assert.strictEqual(loaded.hookRegistrations.length, 1,
-        "StepEngine registers one bridge output hook at module initialization");
-    assert.strictEqual(loaded.hookRegistrations[0].previous, previousObserver,
-        "the bridge setter returns the previously installed observer");
+    assert.strictEqual(loaded.hookRegistrations.length, 0,
+        "StepEngine does not claim the legacy single-slot hook");
+    assert.strictEqual(loaded.observers.length, 1,
+        "StepEngine registers an adapter-owned output observer");
+    assert.strictEqual(loaded.observers[0].unit, 0,
+        "StepEngine observes only the console unit");
     assert.strictEqual(loaded.engine.outputContains("login:"), false);
 
     const sequence = loaded.engine.runSteps([
@@ -125,8 +146,13 @@ async function testBridgeObserverFeedsPromptWait() {
     // The prompt arrives through the exact callback installed by StepEngine,
     // not through a renderer or a test-only outputContains callback.
     loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
+    assert.strictEqual(loaded.engine.outputContains("login:"), false,
+        "queued observer delivery does not run on the publish stack");
     assert.strictEqual(previousObserverCalls, 0,
-        "StepEngine replaces the prior single-slot observer rather than chaining it");
+        "the legacy single-slot observer remains untouched");
+    loaded.flushObservers();
+    assert.strictEqual(loaded.engine.outputContains("login:"), true,
+        "the queued observer feeds the StepEngine prompt buffer");
     clock.advanceTo(10);
     assert.deepStrictEqual(sent, [[114, 111, 111, 116, 13]],
         "the prompt observer releases the waiting input step");
