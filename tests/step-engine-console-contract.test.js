@@ -148,8 +148,8 @@ async function testBridgeObserverFeedsPromptWait() {
     loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
     assert.strictEqual(loaded.engine.outputContains("login:"), false,
         "queued observer delivery does not run on the publish stack");
-    assert.strictEqual(previousObserverCalls, 0,
-        "the legacy single-slot observer remains untouched");
+    assert.strictEqual(previousObserverCalls, 6,
+        "the legacy single-slot observer remains installed and receives every byte");
     loaded.flushObservers();
     assert.strictEqual(loaded.engine.outputContains("login:"), true,
         "the queued observer feeds the StepEngine prompt buffer");
