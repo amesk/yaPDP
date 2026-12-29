@@ -117,6 +117,25 @@
             return true;
         }
 
+        // Reset only operator-owned state. Machine power transitions, device
+        // reset, disk flushing and bootstrap selection belong to their
+        // respective application/runtime services.
+        function resetControls() {
+            if (!machine || typeof machine.setSwitchRegister !== "function") {
+                return false;
+            }
+            if (typeof state.reset !== "function") {
+                throw new TypeError("panel state model must support reset()");
+            }
+
+            // Delegate the CPU-owned switch register before changing the
+            // panel model, so a failed adapter operation cannot leave a
+            // partially reset operator state.
+            machine.setSwitchRegister(0);
+            state.reset();
+            return true;
+        }
+
         function rotate(index, direction) {
             if (index !== 0 && index !== 1) {
                 throw new RangeError("rotary index must be 0 or 1");
@@ -149,7 +168,8 @@
             setSwitchRegister: setSwitchRegister,
             toggleDataBit: toggleDataBit,
             examine: examine,
-            deposit: deposit
+            deposit: deposit,
+            resetControls: resetControls
         };
     }
 
