@@ -211,20 +211,18 @@ The source audit found StepEngine as the in-page production caller of `setOutput
 
 A narrow output-observer registry may be justified here; it is not a generic event bus. Its only purpose is independent observation of the existing console output stream, with explicit registration/disposal and no ownership of DL11 state or timing.
 
-### Candidate delivery model for review (not implemented)
+### Accepted output-observer delivery contract
 
-The source audit suggests the following narrow design candidate:
+The source audit does not establish a safe basis for changing the timing of the public legacy hook. Therefore the design preserves its current synchronous lane and introduces a separate queued lane for adapter-owned observers.
 
-1. `consoleOutput(unit, cfg, byte)` captures an immutable `{ unit, byte }` record and appends it to a FIFO owned by the browser Console Adapter. It does not invoke renderers or arbitrary observers on the DL11 callback stack.
-2. One scheduled microtask drains the FIFO in insertion order. A single scheduled drain handles a burst; records are not coalesced or dropped.
-3. For each record, adapter-owned observers are invoked in registration order. Each observer is isolated so one failure cannot suppress another. StepEngine registers as a unit-0 observer and retains its current buffer/mark/wait logic.
-4. The selected renderer is invoked as its own isolated consumer. Activity indication is also isolated. A renderer exception cannot prevent prompt observation or activity indication.
-5. The legacy single-slot hook remains a distinct compatibility consumer, invoked at its documented legacy position after rendering. Its setter still replaces the slot and returns the previous callback; the setter does not become a subscription API. Whether its invocation also moves to the queued drain must be explicitly accepted and tested because it changes same-stack timing, even though it preserves byte order and near-immediate delivery.
-6. Observer registration returns an idempotent disposer. Dispatch uses a stable snapshot of the observer list for each record, so registration/removal during a callback affects subsequent records, not the current one. Adapter disposal prevents queued records from reaching disposed consumers.
+1. `consoleOutput(unit, cfg, byte)` retains the current synchronous rendering path. Renderer exceptions are caught at this boundary so they cannot suppress other consumers.
+2. The legacy `outputHook` remains a synchronous unit-0 compatibility callback, invoked after the renderer and before the activity pulse. Its setter still replaces the single slot and returns the previous callback; the `?bridge=1` property remains an alias. Exceptions remain isolated. This lane is explicitly allowed to extend the guest output callback, as it does today; external tooling compatibility takes precedence over claiming that arbitrary legacy callbacks are non-blocking.
+3. Adapter-owned observers use a separate registration API. Publishing a unit-0 byte appends an immutable record to a FIFO and schedules at most one microtask drain. The drain preserves byte order, does not coalesce/drop records, and invokes a stable snapshot of registered observers in registration order.
+4. Each observer is exception-isolated. A renderer or legacy-hook failure cannot prevent queued prompt observation; one observer failure cannot prevent another. Observer work never gates DL11 deadlines or XCSR completion.
+5. Registration returns an idempotent disposer. Disposing an observer prevents it from receiving future records, including records already queued but not yet dispatched. Disposing the registry cancels its logical delivery and clears pending records.
+6. StepEngine migrates from `setOutputHook(pushOutput)` to the new adapter-owned registration. Its prompt buffer, marks, phase matching and wait policy remain unchanged. Its registration is scoped to unit 0.
 
-This is a candidate, not an accepted runtime decision. The remaining compatibility question is whether legacy tooling requires same-stack callback execution. The source and existing tests establish callback ordering and replacement, but do not establish that external tooling depends on synchronous invocation. StepEngine polls prompt state on a 200 ms host timer, so microtask delivery should precede its next poll in normal browser scheduling; that assumption must be verified by a focused test and full E2E before implementation is accepted.
-
-If same-stack invocation is found to be a required compatibility guarantee, keep the legacy callback on an explicitly documented synchronous lane and do not claim that arbitrary legacy callbacks are non-blocking. Adapter-owned observers and presentation consumers must still be independently dispatched.
+The split is deliberate: the legacy callback keeps same-stack timing; adapter-owned observers are queued. The adapter does not promise that legacy tooling is non-blocking. Microtask delivery is appropriate for StepEngine because it polls prompt state on a host timer; the new tests must prove that queued output is visible before the next prompt poll and that FIFO ordering/disposal/exception isolation hold.
 
 
 
