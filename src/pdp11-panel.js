@@ -128,9 +128,9 @@ function moveSwitch(id, position) { // -1 up  0 centre   1 down  - will move 5/1
 }
 
 function setSwitch(id, weight) {
-  var mask = 1 << weight;
-  CPU.switchRegister ^= mask;
-  moveSwitch(id, (CPU.switchRegister & mask) ? -1 : 0);
+  var value = window.yapdpMachinePanel.toggleDataBit(weight);
+  if (value === false) return;
+  moveSwitch(id, (value & (1 << weight)) ? -1 : 0);
   // Mechanical toggle snick (press + release) so flipping a data/address
   // switch is audible, not just a visual rocker move.
   if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
@@ -489,7 +489,7 @@ function toggleSwitch(id) {
     var lampTest = document.querySelector('.switch.white');
     if (lampTest) moveSwitch(lampTest, 0);
 
-    CPU.switchRegister = 0; // Data/address switches -> all cleared
+    window.yapdpMachinePanel.setSwitchRegister(0); // Data/address switches -> all cleared
     document.querySelectorAll('.switch[data-weight]').forEach(function (el) {
       moveSwitch(el, 0);
     });

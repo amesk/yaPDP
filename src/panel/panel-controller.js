@@ -69,6 +69,38 @@
             return true;
         }
 
+        function setSwitchRegister(value) {
+            if (typeof value !== "number" || !isFinite(value)) {
+                throw new TypeError("switch register must be a finite number");
+            }
+            if (Math.floor(value) !== value || value < 0 || value > 0xffff) {
+                throw new RangeError("switch register must be an unsigned 16-bit value");
+            }
+            if (!machine || typeof machine.setSwitchRegister !== "function") {
+                return false;
+            }
+            machine.setSwitchRegister(value);
+            return value;
+        }
+
+        function toggleDataBit(bit) {
+            if (typeof bit !== "number" || !isFinite(bit)) {
+                throw new TypeError("data switch bit must be a finite number");
+            }
+            if (Math.floor(bit) !== bit || bit < 0 || bit > 15) {
+                throw new RangeError("data switch bit must be between 0 and 15");
+            }
+            if (!machine || typeof machine.getSwitchRegister !== "function") {
+                return false;
+            }
+            var value = machine.getSwitchRegister();
+            if (typeof value !== "number" || !isFinite(value) ||
+                Math.floor(value) !== value || value < 0 || value > 0xffff) {
+                throw new RangeError("machine returned an invalid switch register");
+            }
+            return setSwitchRegister(value ^ (1 << bit));
+        }
+
         function examine() {
             if (!canAccessMemory()) {
                 return false;
@@ -114,6 +146,8 @@
             continue: continueMachine,
             start: start,
             loadAddressFromSwitches: loadAddressFromSwitches,
+            setSwitchRegister: setSwitchRegister,
+            toggleDataBit: toggleDataBit,
             examine: examine,
             deposit: deposit
         };

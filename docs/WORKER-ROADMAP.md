@@ -102,13 +102,13 @@ The following milestones are complete on the current architecture branch. Their 
 
 ## 5. Current stage
 
-**Panel API — LOAD ADRS acceptance gate (blocked by a characterization-test harness defect).**
+**Panel API — switch-register extraction in progress; full CI #1062 is green for the preceding LOAD ADRS/test-harness correction.**
 
 The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback.
 
-START passed full CI #1060 for commit `3eef6c28057855e829cf77cab6bd816c3d522c60`. LOAD ADRS implementation is commit `6668151dee932fa5c0f729ce1f16a27a3f32e499`; CI #1061 (`52482833153`) failed on both Node 20 and Node 22. In both jobs, 198/199 test files passed. The sole failure is `tests/panel-command-handlers-characterization.test.js`, assertion at line 127: expected `panel.autoIncr === 0`, received `3`. The test's mock `window.yapdpMachinePanel.loadAddressFromSwitches()` copies the address but omits the controller-owned transient auto-increment reset. Production `panel-controller.js` does reset `state.autoIncr` after the machine adapter call. E2E was skipped because unit tests failed.
+START passed full CI #1060. LOAD ADRS and its characterization harness correction are accepted by CI #1062 (`52496096727`) for commit `1ead35739f25cf3ee577f63ff364b332d0bcc42a`: Node 20, Node 22 and the complete E2E suite all succeeded. The earlier CI #1061 failure was confined to the test double omitting the controller-owned `autoIncr` reset; the assertion remained intact and the mock was corrected to reproduce the delegated contract.
 
-The immediate correction is to make the characterization test double model the complete delegated controller contract (including the transient reset), not to add a second reset in the DOM adapter or weaken the assertion. Then rerun full CI, including E2E. Do not begin the next implementation stage until that run is green.
+The next coherent stage is switch-register ownership. The production audit found the operator rocker click was the only direct UI mutation (`CPU.switchRegister ^= mask`); LOAD ADRS reads the value in the machine adapter, DEP reads it as input, core initialization clears it, and `StateFormat.captureCPU()` serializes CPU fields generically. The switch register remains a CPU-owned, snapshot-compatible field. The panel controller now mediates operator set/toggle operations while the machine adapter retains storage ownership. This extraction is awaiting its own full CI run.
 
 ### Remaining Panel API work (accepted direction)
 
@@ -126,12 +126,11 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Clear the LOAD ADRS characterization harness failure and obtain a green full CI run (Node 20, Node 22 and E2E).
-2. Extract switch-register setters after auditing all production callers and snapshot compatibility.
-3. Define POWER LOCK / `resetControls()` ownership without moving reboot orchestration into the controller.
-4. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
-5. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing scheduler/runtime.
-6. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
+1. Obtain a green full CI run for the switch-register extraction (Node 20, Node 22 and E2E).
+2. Define POWER LOCK / `resetControls()` ownership without moving reboot orchestration into the controller.
+3. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
+4. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing scheduler/runtime.
+5. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
 
 ### B. Separate logical console I/O from terminal presentation
 

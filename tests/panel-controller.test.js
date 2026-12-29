@@ -32,6 +32,40 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.throws(() => controller.toggle("autoIncr"), RangeError);
 })();
 
+(function switchRegisterOperationsValidateAndDelegateToMachine() {
+    const calls = [];
+    let switchRegister = 0x8001;
+    const state = PanelState.createPanelState();
+    const controller = PanelController.createPanelController({
+        state,
+        machine: {
+            getSwitchRegister: () => switchRegister,
+            setSwitchRegister: value => {
+                calls.push(value);
+                switchRegister = value;
+            }
+        }
+    });
+
+    assert.strictEqual(controller.toggleDataBit(0), 0x8000);
+    assert.strictEqual(controller.toggleDataBit(15), 0x0000);
+    assert.strictEqual(controller.setSwitchRegister(0xffff), 0xffff);
+    assert.deepStrictEqual(calls, [0x8000, 0x0000, 0xffff]);
+
+    for (const bit of [-1, 16, 1.5]) {
+        assert.throws(() => controller.toggleDataBit(bit), RangeError);
+    }
+    assert.throws(() => controller.toggleDataBit("1"), TypeError);
+    for (const value of [-1, 0x10000, 1.5]) {
+        assert.throws(() => controller.setSwitchRegister(value), RangeError);
+    }
+    assert.throws(() => controller.setSwitchRegister("1"), TypeError);
+
+    const unavailable = PanelController.createPanelController({ state });
+    assert.strictEqual(unavailable.setSwitchRegister(0), false);
+    assert.strictEqual(unavailable.toggleDataBit(0), false);
+})();
+
 (function examineAndDepositRequirePoweredUnlockedHaltedMachine() {
     const calls = [];
     const state = PanelState.createPanelState({ powerSwitch: 0 });

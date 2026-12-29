@@ -2891,6 +2891,12 @@ window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
         loadAddressFromSwitches: function () {
             CPU.displayAddress = CPU.switchRegister;
         },
+        getSwitchRegister: function () {
+            return CPU.switchRegister;
+        },
+        setSwitchRegister: function (value) {
+            CPU.switchRegister = value;
+        },
         examineDeposit: frontPanelMemory.examineDeposit
     }
 });
