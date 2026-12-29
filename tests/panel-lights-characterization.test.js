@@ -36,7 +36,14 @@ function loadUpdateLights(panel, CPU) {
     const sandbox = {
         panel,
         CPU,
-        window: { yapdpPanelTelemetry: panelTelemetry },
+        window: {
+            yapdpPanelTelemetry: panelTelemetry,
+            yapdpMachinePanel: {
+                getTelemetry: function () {
+                    return panelTelemetry.projectPanelTelemetry(CPU, panel);
+                }
+            }
+        },
         setLamp: function (lamp, lit) {
             calls.push([lamp.group, lamp.index, lit]);
             lamp.lit = lit;
