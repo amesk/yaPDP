@@ -36,7 +36,13 @@ function createHarness(options) {
         window:{
             __yapdpFlushAndResetDisks:options.diskFlush || (()=>{events.push("disk.flush");return Promise.resolve();}),
             applyMachinePower:(on,skip)=>{events.push(["power.apply",on,skip]);panel.powerSwitch=on?0:-1;},
-            yapdpMachinePanel:{setSwitchRegister:v=>events.push(["switch-register",v])},
+            yapdpMachinePanel:{resetControls:()=>{
+                events.push("panel.resetControls");
+                panel.halt=0; panel.step=0; panel.lampTest=0;
+                panel.rotary0=0; panel.rotary1=0; panel.autoIncr=0;
+                panel.powerSwitch=0;
+                return true;
+            }},
             yapdpMachineControl:{halt:()=>{events.push("machine.halt");sb.CPU.runState=3;}},
             Hum:{update:()=>events.push("hum.update")}
         }
@@ -55,6 +61,7 @@ function createHarness(options) {
     harness.run(false);
     const e=harness.events;
     assert.deepStrictEqual(e.slice(0,4),["host.resume",["console.write",10],"console.flush","disk.flush"]);
+    assert.ok(e.includes("panel.resetControls"));
     assert.ok(e.some(x=>Array.isArray(x)&&x[0]==="power.apply"&&x[1]===true&&x[2]===true));
     assert.ok(e.includes("boot"),"configured boot starts synchronously without waiting for disk flush");
     assert.deepStrictEqual([harness.panel.halt,harness.panel.step,harness.panel.lampTest,harness.panel.rotary0,harness.panel.rotary1,harness.panel.autoIncr,harness.panel.powerSwitch],[0,0,0,0,0,0,0]);
