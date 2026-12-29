@@ -301,9 +301,9 @@ function toggleSwitch(id) {
 
     // Rotary switches: each knob points at its saved detent.
     var rotary0 = document.querySelector('.rotaryTopPanel .rotarySwitch');
-    if (rotary0) rotary0.style.transform = 'rotate(' + (panel.rotary0 * 45 - 45) + 'deg)';
+    if (rotary0) rotary0.style.transform = 'rotate(' + (operatorState.rotary0 * 45 - 45) + 'deg)';
     var rotary1 = document.querySelector('.rotaryBottomPanel .rotarySwitch');
-    if (rotary1) rotary1.style.transform = 'rotate(' + (panel.rotary1 * 45 - 45) + 'deg)';
+    if (rotary1) rotary1.style.transform = 'rotate(' + (operatorState.rotary1 * 45 - 45) + 'deg)';
 
     // The three toggles are ordinary two-position rockers.
     var lampTest = document.querySelector('.switch.white');
@@ -484,14 +484,16 @@ function toggleSwitch(id) {
       throw new Error('Panel controls could not be reset by the machine adapter');
     }
 
+    var operatorState = window.yapdpMachinePanel.getState();
+
     var enableHalt = document.querySelector('[data-action="enableHalt"]');
-    if (enableHalt) moveSwitch(enableHalt, panel.halt);
+    if (enableHalt) moveSwitch(enableHalt, operatorState.halt);
 
     var step = document.querySelector('[data-action="step"]');
-    if (step) moveSwitch(step, panel.step);
+    if (step) moveSwitch(step, operatorState.step);
 
     var lampTest = document.querySelector('.switch.white');
-    if (lampTest) moveSwitch(lampTest, panel.lampTest);
+    if (lampTest) moveSwitch(lampTest, operatorState.lampTest);
 
     document.querySelectorAll('.switch[data-weight]').forEach(function (el) {
       moveSwitch(el, 0);
