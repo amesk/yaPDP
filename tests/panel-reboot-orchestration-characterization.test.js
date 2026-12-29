@@ -61,9 +61,15 @@ function createHarness(options) {
     harness.run(false);
     const e=harness.events;
     assert.deepStrictEqual(e.slice(0,4),["host.resume",["console.write",10],"console.flush","disk.flush"]);
-    assert.ok(e.includes("panel.resetControls"));
-    assert.ok(e.some(x=>Array.isArray(x)&&x[0]==="power.apply"&&x[1]===true&&x[2]===true));
-    assert.ok(e.includes("boot"),"configured boot starts synchronously without waiting for disk flush");
+    const resetIndex=e.indexOf("panel.resetControls");
+    const powerIndex=e.findIndex(x=>Array.isArray(x)&&x[0]==="power.apply");
+    const bootIndex=e.indexOf("boot");
+    assert.ok(resetIndex >= 0,"reboot delegates operator reset to Panel Controller");
+    assert.ok(powerIndex > resetIndex,"power synchronization follows panel-state reset");
+    assert.ok(e[powerIndex][1]===true&&e[powerIndex][2]===true,
+        "reboot requests powered-on state without triggering a second auto-boot");
+    assert.ok(bootIndex > powerIndex,
+        "bootstrap selection follows panel reset and power synchronization");
     assert.deepStrictEqual([harness.panel.halt,harness.panel.step,harness.panel.lampTest,harness.panel.rotary0,harness.panel.rotary1,harness.panel.autoIncr,harness.panel.powerSwitch],[0,0,0,0,0,0,0]);
     resolveFlush();
     await pending;
