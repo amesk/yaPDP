@@ -139,7 +139,7 @@ The last code change fixed a regression in `restorePanelState()`: saved rotary d
 | Panel Controller semantic operations | Complete, pending stage CI | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT, START, switch-register operations and reset boundary are behind the controller/adapters. |
 | Panel read API (`getState/getTelemetry`) | Implemented, pending full CI | Defensive snapshots are implemented and consumed by the DOM path. |
 | Panel subscriptions (`subscribe`) | Deferred intentionally | No independent push consumer currently justifies a subscription mechanism. Revisit only when a concrete consumer exists. |
-| Full Panel API CI acceptance | In progress | CI #1084: Node 20 and Node 22 passed; E2E is running. |
+| Full Panel API CI acceptance | Awaiting E2E rerun | CI #1084: Node 20 and Node 22 passed; the E2E job was cancelled before a conclusion. A rerun of that E2E job has been requested. |
 | Console / Terminal contract and StepEngine boundary | Not started | Next architectural investigation after current CI passes; first trace existing paths and characterize behavior. |
 | Host-side Audio Engine boundary | Not started (design/extraction) | Existing audio functionality is not being replaced; identify semantic event boundary before moving ownership. |
 | Media Manager boundary | Not started (contract) | Existing media and disk services must be audited before deciding whether a new facade is needed. |
@@ -190,15 +190,15 @@ Earlier accepted Panel API milestones and their CI references remain documented 
 |---|---|
 | Unit tests (Node 20) | Passed |
 | Unit tests (Node 22) | Passed |
-| E2E (every suite, via `tools/validate.js`) | In progress |
+| E2E (every suite, via `tools/validate.js`) | Cancelled; rerun requested |
 
-**Overall result: pending.** Do not mark the Panel API stage accepted and do not start the next implementation change until the E2E job completes successfully. If E2E fails, inspect the failing suite and logs, fix the regression, push the smallest justified correction, and wait for a new full CI run. A green unit-test matrix alone is insufficient.
+**Overall result: pending.** The original E2E job (`162613444373`) was cancelled before producing a result; a rerun was requested through GitHub Actions. Do not mark the Panel API stage accepted and do not start the next implementation change until the rerun completes successfully. If E2E fails, inspect the failing suite and logs, fix the regression, push the smallest justified correction, and wait for a new full CI run. A green unit-test matrix alone is insufficient.
 
 Previous E2E run #1083 exposed failures in `snapshots`, `snapshot-image`, `state`, `import-export` and `state:disk-access`. The suspected cause was the accidental use of live operator state in `restorePanelState()`; commit `4d72bc8` restores the serialized-state source. CI #1084 is the acceptance check for that correction.
 
 ### 5.5 Exact next task
 
-**Immediate task: finish CI #1084.** Poll the existing run until the E2E job has a final conclusion. Do not make unrelated code changes while it is running.
+**Immediate task: finish the CI #1084 E2E rerun.** Poll the rerun of job `162613444373` until it has a final conclusion. Do not make unrelated code changes while it is running.
 
 **If CI #1084 is fully green:** close the Panel API stage in this roadmap (record the final run result and date), then begin the next work item:
 
