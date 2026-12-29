@@ -129,8 +129,9 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 ### A. Complete the Panel API
 
 1. Switch-register extraction and production-path characterization: complete (commits `d914229a8aa8afcc11fdc38d5a29bf317de8460e`, `2849cb9b485674d7b2a25b0d96cbf04e83dd7514`; CI #1063 and #1064 green).
-2. Characterize POWER LOCK, `resetPanelControls()` and `doReboot()` before moving ownership.
-3. Define the smallest controller/application boundary for power-position requests and physical-control reset.
+2. Characterize POWER LOCK and `resetPanelControls()` before moving ownership — complete.
+3. Characterize `doReboot()` ordering and asynchronous disk-flush independence — under test.
+4. Define the smallest controller/application boundary for power-position requests and physical-control reset.
 4. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
 5. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing runtime/scheduler.
 6. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
