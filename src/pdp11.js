@@ -2898,6 +2898,9 @@ window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
             CPU.switchRegister = value;
         },
         examineDeposit: frontPanelMemory.examineDeposit
+    },
+    getTelemetry: function () {
+        return window.yapdpPanelTelemetry.projectPanelTelemetry(CPU, panel);
     }
 });
 
@@ -2948,7 +2951,7 @@ function setLamp(lamp, lit) {
 
 function updateLights() {
     "use strict";
-    const telemetry = window.yapdpPanelTelemetry.projectPanelTelemetry(CPU, panel);
+    const telemetry = window.yapdpMachinePanel.getTelemetry();
     const addressLights = telemetry.addressLights;
     const displayLights = telemetry.displayLights;
     const statusLights = telemetry.statusLights;
