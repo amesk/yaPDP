@@ -167,17 +167,30 @@ Existing device tests establish substantial guest-side behavior:
 | BREAK lifetime and reset/pause | `tests/dl11-break.test.js`, `tests/dl11-host-contract.test.js` | Pins 150 ms lifetime, retrigger, pause/resume, reset cancellation, flush callback and receive interrupt under IE. |
 | Output-hook chaining/order/errors | `tests/dl11-host-contract.test.js` | Pins `onOutput` before hook chain, installation order, exception isolation and full-chain clearing. |
 | Browser routing to VT / Model 33 | `tests/dl11-host-contract.test.js` | Pins unit-0 VT and Model 33 selection, tty1/tty2 routing, and current renderer-exception behavior. Browser composite callback exceptions currently suppress later prompt/activity calls. |
-| StepEngine prompt observation | Existing tests cover waits, output marks and phase-aware prompts | Still review whether prompt observation is independent of terminal repaint cadence before adapter implementation. |
+| StepEngine prompt observation | `tests/step-engine-console-contract.test.js` | Pins bridge observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, `clearOutput()` absolute-position behavior, and the production bridge's single-slot replacement semantics. The observer updates its own buffer synchronously; however, production browser routing invokes it after the renderer in the same composite callback, so a renderer exception suppresses prompt observation. |
 | Paper-tape AUTO and LP11 bridges | Existing subsystem tests/flows | Still review AUTO's dependency on the exact drain boundary; keep LP11 output separate. |
 | Reset/clear distinctions | Existing paths distributed | Still review current UI action ownership before consolidating or renaming. |
 
 These are characterization gaps, not evidence of defects. Do not change underlying semantics while adding tests.
 
+### StepEngine / bridge characterization
+
+`tests/step-engine-console-contract.test.js` additionally establishes:
+
+- StepEngine installs its observer through `window.__yapdpBridge.setOutputHook(pushOutput)` when the bridge is available, with a legacy `window.__consoleOutputHook` fallback.
+- Prompt bytes delivered to the observer update StepEngine's private output buffer and release `waitFor`; output marks and phase-aware matching use that buffer.
+- `clearOutput()` clears retained text without rewinding the absolute output position, preventing stale output from satisfying later prompt phases.
+- The production bridge setter replaces its single callback slot and returns the previous callback. It does not chain callbacks itself; StepEngine does not retain or restore the returned callback, so an observer installed earlier can be displaced.
+- The StepEngine buffer is independent of terminal screen storage, but production delivery is not currently failure-isolated from rendering: the browser composite callback invokes the renderer before the prompt observer. A renderer exception prevents the observer from receiving that byte. This is a synchronous callback-order dependency, not evidence that StepEngine waits for a repaint.
+
+This test is characterization only; no runtime behavior was changed. The adapter design must make observer ownership and fan-out explicit rather than relying on the legacy setter's replacement semantics.
+
 ## 9. Recommended implementation sequence
 
 1. **DL11 and browser-routing characterization — complete for the currently identified host boundary.** `tests/dl11-host-contract.test.js` now pins queue-drain timing, BREAK flush/interrupt, output-hook ordering/error behavior, immediate output versus transmitter completion, and production `consoleOutput()` routing for console VT, Model 33, tty1 and tty2. Existing `tests/dl11-break.test.js` supplies BREAK lifetime/retrigger/pause/resume/reset coverage.
-2. **Review remaining integration dependencies before adapter implementation.** Inspect StepEngine prompt observation, PaperTape AUTO's use of `onDrained`, LP11 separation, and current reset/clear ownership. Add focused characterization only where the existing tests/source audit leave a material ambiguity.
-3. **Implement only the minimal browser Console Adapter** after that review. Wrap existing callbacks/hooks; route input by unit; fan output to renderer, prompt and activity consumers while preserving characterized behavior, public globals and callbacks. Do not silently change the current browser composite-callback exception behavior.
+2. **StepEngine / PaperTape AUTO / clear ownership characterization — complete.** `tests/step-engine-console-contract.test.js` pins prompt observation, `waitFor`, output marks, phase-aware matching, clear semantics and the legacy bridge setter. `onDrained` remains the queue-to-RBUF acceptance boundary, not guest consumption; PaperTape AUTO relies on that boundary. LP11 output remains separate. `StepEngine.clearConsole()` clears presentation/punch output surfaces but does not clear the ASR input tape; QuickBoot separately stops the reader when entering its working state.
+3. **Resolve output-observer ownership before adapter implementation.** `__yapdpBridge.setOutputHook()` is a single mutable callback slot: it replaces the previous callback and returns it, but StepEngine ignores the return value and does not restore the previous callback. The current browser composite callback calls renderer, then prompt observer, then activity indication; a renderer exception therefore suppresses the latter two. The adapter must provide independent fan-out with explicit registration/disposal and per-consumer exception isolation, while preserving compatibility for callers that still use the legacy setter. Do not simply wrap or relocate the current single-slot hook and assume fan-out is solved.
+4. **Implement only the minimal browser Console Adapter** after the ownership decision. Route input by unit and fan output to renderer, prompt and activity consumers. Keep prompt observation independent of renderer success and repaint cadence, without changing DL11 timing. Preserve public globals and callbacks. Any deliberate change to the current renderer-exception coupling must be explicit and covered by tests.
 4. **Migrate one consumer at a time.** Start with prompt or activity observer, then input adapters, only after characterization. Do not rewrite VT or Model 33.
 5. **Exercise headless composition.** Reuse the same contract with headless consumers where useful; do not create a second DL11 or scheduler.
 6. **Revisit terminal/paper model extraction only when a real non-DOM consumer (Three.js or text/headless) requires it.**
