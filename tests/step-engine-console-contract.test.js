@@ -55,8 +55,8 @@ function makeClock() {
     };
 }
 
-function loadEngine(clock) {
-    let outputHook = null;
+function loadEngine(clock, initialOutputHook) {
+    let outputHook = initialOutputHook || null;
     const hookRegistrations = [];
     const bridge = {
         setOutputHook(fn) {
@@ -99,12 +99,16 @@ function loadEngine(clock) {
 
 async function testBridgeObserverFeedsPromptWait() {
     const clock = makeClock();
-    const loaded = loadEngine(clock);
+    let previousObserverCalls = 0;
+    const previousObserver = () => { previousObserverCalls++; };
+    const loaded = loadEngine(clock, previousObserver);
     const sent = [];
     let completed = 0;
 
     assert.strictEqual(loaded.hookRegistrations.length, 1,
         "StepEngine registers one bridge output hook at module initialization");
+    assert.strictEqual(loaded.hookRegistrations[0].previous, previousObserver,
+        "the bridge setter returns the previously installed observer");
     assert.strictEqual(loaded.engine.outputContains("login:"), false);
 
     const sequence = loaded.engine.runSteps([
@@ -121,6 +125,8 @@ async function testBridgeObserverFeedsPromptWait() {
     // The prompt arrives through the exact callback installed by StepEngine,
     // not through a renderer or a test-only outputContains callback.
     loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
+    assert.strictEqual(previousObserverCalls, 0,
+        "StepEngine replaces the prior single-slot observer rather than chaining it");
     clock.advanceTo(10);
     assert.deepStrictEqual(sent, [[114, 111, 111, 116, 13]],
         "the prompt observer releases the waiting input step");
@@ -131,6 +137,35 @@ async function testBridgeObserverFeedsPromptWait() {
     await sequence;
     assert.strictEqual(completed, 1,
         "the sequence completes after its post-send delay");
+}
+
+function testBrowserBridgeSetterIsAReplaceableSlot() {
+    const source = fs.readFileSync(
+        path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
+    const marker = "setOutputHook: function (fn) {";
+    const start = source.indexOf(marker);
+    assert.ok(start >= 0, "the production bridge exposes setOutputHook");
+
+    const fnStart = source.indexOf("function (fn)", start);
+    const open = source.indexOf("{", fnStart);
+    let depth = 0;
+    let end = open;
+    for (; end < source.length; end++) {
+        if (source[end] === "{") depth++;
+        else if (source[end] === "}" && --depth === 0) break;
+    }
+    const expression = source.slice(fnStart, end + 1);
+    const previous = () => "previous";
+    const replacement = () => "replacement";
+    const sandbox = { outputHook: previous };
+    const setter = vm.runInNewContext("(" + expression + ")", sandbox);
+
+    assert.strictEqual(setter(replacement), previous,
+        "setOutputHook returns the previous callback to the caller");
+    assert.strictEqual(sandbox.outputHook, replacement,
+        "setOutputHook replaces the single callback slot");
+    assert.strictEqual(previous(), "previous",
+        "the old callback remains callable only if the caller retained it");
 }
 
 function testOutputMarksAndClearBuffer() {
@@ -162,6 +197,7 @@ function testOutputMarksAndClearBuffer() {
 
 (async function main() {
     await testBridgeObserverFeedsPromptWait();
+    testBrowserBridgeSetterIsAReplaceableSlot();
     testOutputMarksAndClearBuffer();
     console.log("step-engine-console-contract: all tests passed");
 })().catch((error) => {
