@@ -348,3 +348,70 @@ The first runtime scheduler should own only the execution lifecycle and injected
 It must not own DOM lamp updates, `window` diagnostics, sessionStorage, or presentation timers. `updateLights()` is currently called unconditionally at the end of each CPU pass, and the CPU module still owns panel initialization and DOM state. Those calls must be removed from the runtime path through the existing Panel projection/presentation seam, not hidden behind a Worker check.
 
 Do not introduce a general-purpose scheduler framework. A small driver around the existing loop is sufficient if it preserves ordering and can be driven by browser Worker, compatibility main-thread and Node hosts.
+
+
+## 11. Model 33, VT and LP11 host-coupling pass (2026-12-29)
+
+**Status:** source inspection only; no extraction or behavior change. This pass extends §§9–10 beyond the DL11/StepEngine seam. It is not yet a complete Console/Terminal contract.
+
+### 11.1 Browser console routing
+
+In `src/browser-machine.js`, `consoleOutput(unit, cfg, ch)` is the current fan-out point:
+
+- Unit 0 routes bytes to `vt52Write(0, ch)` for VT52, IE15 and VT100 configurations, or to `g60ConsoleWrite(ch)` for the Model 33 path.
+- The same unit-0 byte is then passed to the optional `outputHook`; this is the current prompt-observation/automation tap.
+- Nonzero units route to `vt52Write(unit, ch)` and pulse `NavActivity`.
+- `makeConsole()` constructs the runtime `ConsoleDL11`, but its callbacks still close over browser presentation and automation globals: `consoleOutput`, `window.onConsoleInputDrained`, and `flushG60Console`.
+- `window.__yapdpBridge` exposes receive, BREAK, output-hook and serial-baud operations. The legacy `window.dlReceiveQueue`, `window.dlConsoleBreak` and `window.__consoleOutputHook` aliases remain gated by `?bridge=1`.
+
+**Finding:** the byte fan-out is a concrete host adapter seam, but it is not yet a transport-neutral Console API. In particular, output observation and visual rendering currently share one synchronous callback path. Preserve the observed ordering and per-unit identity while separating consumers; do not make renderer work part of DL11 transmitter timing.
+
+### 11.2 VT52 / VT100 / IE15
+
+- `src/terminal-core.js` combines the dialect-independent terminal model/parser with three presentation paths (LA36-style hardcopy, textarea and canvas). It also owns key-event attachment and focus handling.
+- Its constructor accepts host elements (`textArea`, `screenCanvas`) and a `receiveRoutine`; `handleKey()` translates browser key events through the dialect keymap and sends bytes via that routine.
+- The terminal has a meaningful state snapshot/restore API. The snapshot contains screen cells, modes, graphics/character-set state and hardcopy content/scroll position; the escape parser is intentionally not serialized.
+- `src/vt52.js` supplies VT52/VT100 dialect behavior and keyboard maps. `src/dialect/ie15.js` supplies the IE15 KOI-7 mapping/layout behavior and registers through the shared terminal core dialect seam.
+- The terminal registry is keyed by logical DL11 unit, which is a useful identity boundary independent of the selected visual dialect.
+
+**Finding:** the terminal core is not a pure renderer-independent model today. Parser, terminal state, DOM-backed hardcopy, canvas/textarea rendering and keyboard DOM adapters coexist. A future split should preserve the existing dialect seam and snapshot behavior, but first identify the smallest model/output/input interfaces. Do not treat the terminal parser as machine hardware: it remains a host-side terminal implementation consuming the ordered console byte stream.
+
+### 11.3 Model 33 ASR / G60 printer
+
+- `src/g60printer.js` is a substantial presentation implementation: DOM paper rows, animated print-head movement, character/line pacing timers, queueing, overstrike/backspace, CR/LF/FF behavior and audio calls through the shared Audio Engine.
+- Its options deliberately support both Model 33 console teletype and LP11 printer behavior. Relevant distinctions include carriage-return travel, whether LF preserves the carriage column, print pacing, glyph folding, character punch callbacks and line-feed/paper behavior.
+- The `onChar` callback records the raw byte before any Model 33 uppercase glyph folding. This matters for paper-tape punch fidelity and must not be lost by a renderer refactor.
+- Public methods include character and line printing, backspace, line feed, form feed, clear/reset, flush, busy state, paper snapshot/restore and destruction. `flush()` discards pending paced output without erasing already printed paper; `clear()` removes the paper. These are different operations.
+
+**Finding:** Model 33 presentation is not a passive text sink. It contains timing/queue behavior that is currently host-side visual pacing, plus semantic paper/punch callbacks. A new Console output contract should deliver raw ordered bytes; Model 33's paper model/punch side effects and its visual animation must be separated deliberately. Do not move G60 timers or Web Audio into the machine runtime.
+
+### 11.4 LP11 device and paper model
+
+- `src/devices/lp11.js` owns the emulated LP11 registers, interrupt/DONE/ERROR behavior, online state and operator controls. It delegates the paper text state machine to `src/lp11paper.js`.
+- The LP11 device lazily creates a browser `G60Printer` from `ensureUI()`; its register/device behavior and presentation object are therefore still coupled at the device boundary.
+- `src/lp11paper.js` is shared by the device and headless tests and owns a structured text/paper model: completed lines, current line/column, style runs, form-feed page breaks and composed glyphs. It also builds printable output. This is a useful candidate for a pure paper model, but its print/export presentation path must remain host-side.
+- LP11 snapshots include device registers and paper-model data; restore may call `ensureUI()` to restore the animated paper surface.
+
+**Finding:** the paper model already has a reusable seam, but the device's lazy UI creation and snapshot/restore path cross it. Separate runtime LP11 state from the host paper renderer without changing saved-state shape or print semantics. The Model 33 and LP11 may share the G60 rendering engine, but their mechanical semantics are not interchangeable.
+
+### 11.5 Existing characterization coverage and remaining gaps
+
+Relevant existing coverage includes:
+
+- DL11 behavior: `tests/dl11-recv.test.js`, `tests/dl11-feed-stall.test.js`, `tests/dl11-tx-timing.test.js`, `tests/dl11-baud.test.js`, `tests/dl11-break.test.js`.
+- Console/terminal integration: `tests/e2e-teletype.js`, `tests/e2e-teletype-tape.js`, `tests/e2e-vt100.js`, `tests/vt52.test.js`, `tests/vt100-dialect.test.js`, `tests/terminal-fonts.test.js`.
+- Model 33 and paper behavior: `tests/model33-keyboard.test.js`, `tests/g60printer-flush.test.js`, `tests/g60printer-paper-restore.test.js`, `tests/g60printer-seam.test.js`, and teletype paper/layout tests.
+- LP11 and paper model: `tests/lp11*.test.js` (enumerate exact files before defining the new contract), `tests/paper-geometry.test.js`.
+
+These suites establish substantial behavior, but they do not yet prove that terminal parsing/model state can run without DOM, that all output consumers observe a single ordered stream, or that LP11 device snapshots can be restored without constructing a renderer.
+
+### 11.6 Next audit questions — before any extraction
+
+1. Trace the full construction and lifecycle of Model 33 and LP11 G60Printer instances, including reset, flush, clear, destroy and snapshot restore.
+2. Enumerate exact LP11 tests and determine which assertions cover device registers versus paper/rendering behavior.
+3. Trace terminal input routing from keyboard/paste/mobile input to the selected DL11 unit, including IE15 layout switching and VT52/VT100 application key modes.
+4. Trace all public bridge consumers and output-hook subscribers, including QuickBoot, snapshots, tape AUTO and external `?bridge=1` clients. Preserve public JS behavior.
+5. Define the byte-stream observation point and its ordering relative to DL11 `onOutput`, output hooks, transmit completion and drain notifications.
+6. Only after these traces, propose the smallest split among (a) runtime device semantics, (b) host console byte adapter, (c) terminal/paper models, and (d) visual/audio presentation.
+
+No implementation is authorized by this audit alone. New entities still require focused unit tests in the same change, and the full CI remains the acceptance gate.
