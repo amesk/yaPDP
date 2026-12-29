@@ -198,6 +198,83 @@ const PanelController = require("../src/panel/panel-controller.js");
     assert.strictEqual(unavailable.loadAddressFromSwitches(), false);
 })();
 
+(function resetControlsResetsOperatorStateAndMachineOwnedSwitchRegister() {
+    const calls = [];
+    const state = PanelState.createPanelState({
+        powerSwitch: 1,
+        rotary0: 7,
+        rotary1: 3,
+        lampTest: 1,
+        halt: 1,
+        step: 1,
+        autoIncr: 3
+    });
+    let switchRegister = 0xffff;
+    const controller = PanelController.createPanelController({
+        state,
+        machine: {
+            setSwitchRegister: value => {
+                calls.push(value);
+                switchRegister = value;
+            }
+        }
+    });
+
+    assert.strictEqual(controller.resetControls(), true);
+    assert.deepStrictEqual(calls, [0]);
+    assert.strictEqual(switchRegister, 0);
+    assert.deepStrictEqual(state.getState(), {
+        powerSwitch: 0,
+        rotary0: 0,
+        rotary1: 0,
+        lampTest: 0,
+        halt: 0,
+        step: 0,
+        autoIncr: 0
+    });
+    assert.deepStrictEqual(state.getPersistentState(), {
+        powerSwitch: 0,
+        rotary0: 0,
+        rotary1: 0,
+        lampTest: 0,
+        halt: 0,
+        step: 0
+    });
+})();
+
+(function resetControlsDoesNotPartiallyResetWithoutMachineAdapter() {
+    const state = PanelState.createPanelState({
+        powerSwitch: 1,
+        rotary0: 5,
+        halt: 1,
+        autoIncr: 2
+    });
+    const before = state.getState();
+    const controller = PanelController.createPanelController({ state });
+
+    assert.strictEqual(controller.resetControls(), false);
+    assert.deepStrictEqual(state.getState(), before);
+})();
+
+(function resetControlsDoesNotMutatePanelStateWhenMachineAdapterFails() {
+    const state = PanelState.createPanelState({
+        powerSwitch: 1,
+        rotary0: 5,
+        halt: 1,
+        autoIncr: 2
+    });
+    const before = state.getState();
+    const controller = PanelController.createPanelController({
+        state,
+        machine: {
+            setSwitchRegister: () => { throw new Error("machine unavailable"); }
+        }
+    });
+
+    assert.throws(() => controller.resetControls(), /machine unavailable/);
+    assert.deepStrictEqual(state.getState(), before);
+})();
+
 (function memoryCommandsAreUnavailableWithoutMachineAccess() {
     const state = PanelState.createPanelState({ powerSwitch: 0 });
     const controller = PanelController.createPanelController({ state });
