@@ -1,6 +1,6 @@
 # Panel API — Design Contract
 
-**Status:** the operator state model, telemetry projection and incremental semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS, EXAM/DEP interlocks, CONT and START. Machine-side LOAD ADRS address transfer and START's device reset, PC load and optional RUN remain in the machine adapter; EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. START passed full CI #1060; LOAD ADRS extraction is the current acceptance gate.
+**Status:** the operator state model, telemetry projection and incremental semantic controller are implemented. The controller owns rotary/toggle transitions, LOAD ADRS, EXAM/DEP interlocks, CONT and START. Machine-side LOAD ADRS address transfer and START's device reset, PC load and optional RUN remain in the machine adapter; EXAM/DEP memory access lives in `src/core/front-panel-memory.js`. START passed full CI #1060. LOAD ADRS is implemented, but its acceptance gate is currently red: CI #1061 fails in `tests/panel-command-handlers-characterization.test.js` on Node 20 and Node 22 because the test double does not reproduce the controller's `autoIncr` reset. E2E was skipped. The failure must be fixed and the complete CI rerun before the next implementation stage.
 **Scope:** separate the PDP-11/70 operator console semantics from its current DOM renderer so the same panel can be presented by DOM, Three.js, text/headless clients, automation and tests.
 
 ## 1. Design goals
@@ -93,6 +93,8 @@ Telemetry shape should be versionable and stable enough for both DOM and 3D rend
 - `setToggle("lampTest" | "halt" | "step", value)`: boolean/0/1 input normalised to 0/1.
 - `setSwitchRegister(value)`: unsigned 16-bit value.
 - `toggleDataBit(bit)`: bit index 0..15.
+
+The switch-register methods are **planned, not implemented**. Before extracting them, audit every writer/reader of `CPU.switchRegister`, including keyboard/mouse handling, memory operations, snapshot serialization and public automation. Preserve the existing 16-bit rocker-bank semantics and snapshot field location. Prefer one validated `setSwitchRegister(value)` operation plus a bit-toggle operation only if the existing physical interaction model demonstrates that distinct semantic action; do not make the DOM adapter mutate `CPU.switchRegister` directly. Add controller unit tests and production-handler characterization tests in the same change.
 
 Invalid values must be rejected explicitly (prefer `RangeError`/ `TypeError`) rather than silently clamped. The DOM adapter can map physical gestures (click/shift-click) to these semantic setters.
 
@@ -193,10 +195,12 @@ Do not introduce a class for every control, a generic event bus, or a new state-
 1. Add characterization tests for current panel semantics and snapshot fields.
 2. Extract the pure telemetry projection and compare it against existing `updateLights()` behaviour. (Implemented.)
 3. Extract panel operator state with tests; keep the existing global `panel` as a compatibility facade. (Implemented.)
-4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions and LOAD ADRS are implemented. EXAM/DEP are characterized and extracted: the controller enforces POWER/HALT interlocks and the machine-side module performs the existing memory/MMU operation. CONT and START are extracted; the DOM adapter retains presentation feedback.
-5. Rewire the DOM adapter to the controller without changing markup or selectors.
-6. Keep JS API and headless adapters on the same controller.
-7. Only then make the controller transport-neutral for a Worker-backed runtime.
+4. Introduce the controller for one low-risk action at a time. Rotary-selector detents, operator-toggle transitions, LOAD ADRS, EXAM/DEP, CONT and START are implemented behind the controller. LOAD ADRS is awaiting a green full-CI acceptance run; see the current gate above.
+5. Complete switch-register ownership: characterize all writers/readers, route operator changes through validated controller methods, and preserve `CPU.switchRegister` snapshot/public-API compatibility.
+6. Define POWER LOCK and `resetControls()` ownership precisely. The panel records operator intent and physical detents; Machine Control owns power/configuration/auto-boot and reboot orchestration. Keep HALT/CONT/START guest-state effects distinct from host pause and presentation feedback.
+7. Add read-only `getState()` / `getTelemetry()` and bounded `subscribe(listener)` only after identifying real consumers and coherent publication points. Do not introduce a generic event bus or per-instruction notifications.
+8. Expose a single application-facing `machine.panel` facade shared by browser and headless composition. It must use the existing runtime/scheduler, not create a second scheduler or a second machine implementation. Cover it with module and integration tests.
+9. Reconcile the public JS compatibility adapter and headless API with the actual facade. Only then make the controller transport-neutral for a Worker-backed runtime.
 
 ## 10. Open questions to resolve before implementation
 

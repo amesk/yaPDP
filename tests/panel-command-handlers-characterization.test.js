@@ -98,6 +98,7 @@ function createContext(overrides) {
                 start(address) { calls.push(["start", address]); },
                 loadAddressFromSwitches() {
                     CPU.displayAddress = CPU.switchRegister;
+                    panel.autoIncr = 0;
                     calls.push(["loadAddressFromSwitches"]);
                 }
             },

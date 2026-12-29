@@ -102,21 +102,23 @@ The following milestones are complete on the current architecture branch. Their 
 
 ## 5. Current stage
 
-**Panel API — incremental command extraction.**
+**Panel API — LOAD ADRS acceptance gate (blocked by a characterization-test harness defect).**
 
-The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback. START passed full CI #1060; LOAD ADRS extraction is the current acceptance gate.
+The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback.
 
-The controller owns operator-state transitions and command interlocks. The machine modules/adapters own the existing address/MMU/memory/PSW sequence and START's I/O reset, PC load and optional RUN. The DOM adapter continues to own switch animation, sound, ambient hum, console flush and the legacy lamp-cache side effect. In particular, the controller must not absorb those host effects.
+START passed full CI #1060 for commit `3eef6c28057855e829cf77cab6bd816c3d522c60`. LOAD ADRS implementation is commit `6668151dee932fa5c0f729ce1f16a27a3f32e499`; CI #1061 (`52482833153`) failed on both Node 20 and Node 22. In both jobs, 198/199 test files passed. The sole failure is `tests/panel-command-handlers-characterization.test.js`, assertion at line 127: expected `panel.autoIncr === 0`, received `3`. The test's mock `window.yapdpMachinePanel.loadAddressFromSwitches()` copies the address but omits the controller-owned transient auto-increment reset. Production `panel-controller.js` does reset `state.autoIncr` after the machine adapter call. E2E was skipped because unit tests failed.
 
-Acceptance criteria for the remaining command extraction:
+The immediate correction is to make the characterization test double model the complete delegated controller contract (including the transient reset), not to add a second reset in the DOM adapter or weaken the assertion. Then rerun full CI, including E2E. Do not begin the next implementation stage until that run is green.
 
-- LOAD ADRS, EXAM/DEP and CONT are extracted and tested. START is extracted with focused controller, DOM-adapter and machine-adapter tests; full CI #1060 passed.
-- Preserve the distinctions between guest HALT/STEP/RUN, host pause, POWER LOCK and panel interlocks.
-- Preserve focused characterization tests as the implementation moves behind the controller.
-- Do not extract multiple commands merely because they share a DOM handler shape.
-- CONT and START have been extracted individually after reviewing their device and runtime side effects. Do not begin the next architecture stage until the full CI gate for START is green.
+### Remaining Panel API work (accepted direction)
 
-CONT extraction was accepted by full CI #1056 for commit `ae7624bd27f7e3ad9bc0bce0849c7953ac633708`. START extraction is committed as `340abe12c148c8ac0fb173ba4aa4a948afc572e0`; the START characterization harness fix is `3eef6c28057855e829cf77cab6bd816c3d522c60`, accepted by full CI #1060 (Node 20, Node 22 and E2E). LOAD ADRS extraction is now in progress.
+1. **Switch register ownership.** Audit every `CPU.switchRegister` read/write and the actual rocker-bank gesture semantics. Extract validated `setSwitchRegister(value)`; add a bit-toggle operation only if it represents a real existing interaction. Keep snapshot serialization and public JS compatibility intact.
+2. **POWER LOCK and reset boundary.** Panel state records the physical detent and operator intent. Machine Control owns power transitions, config synchronization, auto-boot and reboot orchestration. `resetControls()` represents the existing physical-control reset as part of that workflow; it must not absorb storage, disk flush or boot orchestration.
+3. **Read-only state and telemetry.** Define defensive `getState()` and `getTelemetry()` snapshots. Add `subscribe(listener)` only with identified consumers and explicit coherent publish points. No generic event bus and no per-instruction notification stream.
+4. **Application-facing/headless facade.** Expose one `machine.panel` contract to browser and Node/headless callers. It must drive the same runtime and host scheduler; it must not create another machine or scheduler. Add focused module and integration tests.
+5. **Compatibility and docs.** Keep legacy browser globals/automation as adapters until parity is proven. Keep proposed API names explicitly marked as proposals until exported and tested.
+
+The controller owns operator-state transitions and command interlocks. Machine modules/adapters own address/MMU/memory/PSW operations and START's I/O reset, PC load and optional RUN. The DOM adapter owns switch animation, sound, ambient hum, console flush and legacy lamp-cache effects. POWER/reboot orchestration belongs to Machine Control/host integration.
 
 ## 6. Next stages — provisional sequence
 
@@ -124,11 +126,12 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 
 ### A. Complete the Panel API
 
-1. Complete the remaining panel command: START. (Implementation is in place; full CI acceptance is pending.) LOAD ADRS, EXAM/DEP and CONT are extracted.
-2. Preserve their current interlocks and side effects, including address selection, auto-increment, MMU mode, PSW handling, device reset and guest run-state behavior.
-3. Keep POWER LOCK and reboot orchestration with Machine Control/host integration; do not make the panel controller a storage/config/audio coordinator.
-4. Expose a stable headless/application-facing panel facade only after its contract is covered by module and integration tests.
-5. Reconcile `docs/PANEL-API.md` with the actual exported API; proposed methods must not be presented as implemented prematurely.
+1. Clear the LOAD ADRS characterization harness failure and obtain a green full CI run (Node 20, Node 22 and E2E).
+2. Extract switch-register setters after auditing all production callers and snapshot compatibility.
+3. Define POWER LOCK / `resetControls()` ownership without moving reboot orchestration into the controller.
+4. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
+5. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing scheduler/runtime.
+6. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
 
 ### B. Separate logical console I/O from terminal presentation
 
@@ -206,5 +209,6 @@ This roadmap is a recovery aid, not an authority over the code. If it disagrees 
 - Worker separation follows tested responsibility boundaries; it is not a big-bang rewrite.
 - The initial Machine Control API is deliberately limited to guest `run/step/halt`.
 - Panel presentation effects stay in adapters; the controller owns operator state transitions and semantic actions.
+- Switch-register API, POWER LOCK/reset ownership, read-only telemetry/subscription and the shared headless facade are accepted next design stages, not claims about currently exported methods.
 - Machine deadlines use guest time; host wake-up timers do not.
 - Existing headless execution is a first-class capability and a reference implementation for future Worker parity.
