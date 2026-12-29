@@ -207,6 +207,13 @@ function browserConsoleOutputRouting() {
     ], "user terminal output uses its own VT writer and terminal activity");
   }
   {
+    const h = loadConsoleOutput();
+    h.fn(2, { consoleType: "vt100" }, 0x45);
+    assert.deepStrictEqual(h.events, [
+      "vt:2:69", "terminal:2",
+    ], "the second user terminal has an independent VT output route");
+  }
+  {
     const h = loadConsoleOutput({
       vt52Write: () => { h.events.push("render"); throw new Error("render failed"); },
     });
