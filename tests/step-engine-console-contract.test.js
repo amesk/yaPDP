@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * StepEngine console-observation characterization.
+ *
+ * Pins the existing bridge-installed output observer and prompt-wait behavior
+ * before changing the browser Console Adapter. No runtime behavior is changed.
+ *
+ * Run with: node tests/step-engine-console-contract.test.js
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+const SOURCE = fs.readFileSync(
+    path.join(__dirname, "..", "src", "step-engine.js"), "utf8");
+
+function makeClock() {
+    let now = 0;
+    let sequence = 0;
+    const timers = [];
+    return {
+        now: () => now,
+        setTimeout(fn, delay) {
+            const timer = {
+                id: ++sequence,
+                at: now + Math.max(0, Number(delay) || 0),
+                fn,
+                cancelled: false
+            };
+            timers.push(timer);
+            return timer.id;
+        },
+        clearTimeout(id) {
+            const timer = timers.find((item) => item.id === id);
+            if (timer) timer.cancelled = true;
+        },
+        advanceTo(target) {
+            let count = 0;
+            for (;;) {
+                timers.sort((a, b) => a.at - b.at || a.id - b.id);
+                const index = timers.findIndex(
+                    (item) => !item.cancelled && item.at <= target);
+                if (index === -1) break;
+                const timer = timers.splice(index, 1)[0];
+                now = timer.at;
+                timer.fn();
+                count++;
+                assert.ok(count < 10000, "runaway timer loop");
+            }
+            now = target;
+        }
+    };
+}
+
+function loadEngine(clock) {
+    let outputHook = null;
+    const hookRegistrations = [];
+    const bridge = {
+        setOutputHook(fn) {
+            const previous = outputHook;
+            outputHook = fn;
+            hookRegistrations.push({ installed: fn, previous });
+            return previous;
+        },
+        dlReceiveQueue() {}
+    };
+    const sandbox = {
+        console,
+        Date: { now: () => clock.now() },
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+        EmulationControl: {
+            isPaused: () => false,
+            register() {}
+        },
+        OSBoot: {
+            stringToBytes(value) {
+                return Array.from(value, (ch) => ch.charCodeAt(0));
+            }
+        },
+        __yapdpBridge: bridge
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE, sandbox, { filename: "src/step-engine.js" });
+    return {
+        engine: sandbox.StepEngine,
+        emitOutput(bytes) {
+            assert.strictEqual(typeof outputHook, "function",
+                "StepEngine installs an output observer through the bridge");
+            for (const byte of bytes) outputHook(byte);
+        },
+        hookRegistrations
+    };
+}
+
+async function testBridgeObserverFeedsPromptWait() {
+    const clock = makeClock();
+    const loaded = loadEngine(clock);
+    const sent = [];
+    let completed = 0;
+
+    assert.strictEqual(loaded.hookRegistrations.length, 1,
+        "StepEngine registers one bridge output hook at module initialization");
+    assert.strictEqual(loaded.engine.outputContains("login:"), false);
+
+    const sequence = loaded.engine.runSteps([
+        { send: "root", waitFor: "login:" }
+    ], {
+        sendBytes: (bytes) => sent.push(bytes),
+        outputContains: () => false,
+        stepDelayMs: 5,
+        waitTimeoutMs: 1000,
+        waitPollMs: 10,
+        onDone: () => { completed++; }
+    });
+
+    // The prompt arrives through the exact callback installed by StepEngine,
+    // not through a renderer or a test-only outputContains callback.
+    loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
+    clock.advanceTo(10);
+    assert.deepStrictEqual(sent, [[114, 111, 111, 116, 13]],
+        "the prompt observer releases the waiting input step");
+    assert.strictEqual(completed, 0,
+        "completion still follows the configured post-send step delay");
+
+    clock.advanceTo(15);
+    await sequence;
+    assert.strictEqual(completed, 1,
+        "the sequence completes after its post-send delay");
+}
+
+function testOutputMarksAndClearBuffer() {
+    const clock = makeClock();
+    const loaded = loadEngine(clock);
+    const engine = loaded.engine;
+
+    const firstMark = engine.outputMark();
+    loaded.emitOutput(Array.from("BOOT> login:", (ch) => ch.charCodeAt(0)));
+    assert.strictEqual(engine.outputContainsSince("login:", firstMark), true,
+        "output after a mark is visible to prompt matching");
+    assert.strictEqual(
+        engine.outputContainsAfterSince("login:", "BOOT>", firstMark), true,
+        "phase-aware matching finds the prompt after the latest phase marker");
+
+    const positionBeforeClear = engine.outputMark();
+    engine.clearOutput();
+    assert.strictEqual(engine.outputContains("login:"), false,
+        "clearOutput clears retained text");
+    assert.strictEqual(engine.outputMark(), positionBeforeClear,
+        "clearOutput does not rewind the absolute output position");
+
+    loaded.emitOutput(Array.from("ready:", (ch) => ch.charCodeAt(0)));
+    assert.strictEqual(engine.outputContainsSince("ready:", positionBeforeClear), true,
+        "new output remains correctly addressable after a buffer clear");
+    assert.strictEqual(engine.outputContainsSince("login:", positionBeforeClear), false,
+        "cleared output cannot satisfy a later prompt wait");
+}
+
+(async function main() {
+    await testBridgeObserverFeedsPromptWait();
+    testOutputMarksAndClearBuffer();
+    console.log("step-engine-console-contract: all tests passed");
+})().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});
