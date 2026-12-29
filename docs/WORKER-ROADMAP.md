@@ -183,7 +183,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Next task: design the output-observer ownership and fan-out contract for the minimal browser Console Adapter. Do not start runtime implementation yet.**
+**Next task: finish the output-observer ownership/fan-out design, specifically the delivery scheduling and legacy-callback compatibility decision. Do not start runtime implementation yet.**
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
@@ -194,12 +194,19 @@ Accepted findings:
 - PaperTape AUTO depends on `onDrained` firing when the final queued byte has entered RBUF, before guest RBUF read. It is not a guest-consumption acknowledgement.
 - `StepEngine.clearConsole()` clears presentation and punch-output surfaces, not the ASR input tape. QuickBoot separately stops the reader when entering its working state. LP11/printer output remains a separate subsystem and must not be routed through DL11.
 
+Source audit findings now clarify the ownership split:
+- `ConsoleDL11.installOutputHook()` is a DL11 device-level hook chain; it is not the same mechanism as the browser bridge output slot.
+- `browser-machine.js` owns a separate single `outputHook` variable. `__yapdpBridge.setOutputHook(fn)` replaces it and returns the previous callback; the `?bridge=1` `window.__consoleOutputHook` property aliases the same slot.
+- Current unit-0 order is renderer → legacy output hook → activity pulse. Units 1/2 render and pulse activity but do not reach the bridge output hook.
+- StepEngine is the in-page production caller of `setOutputHook()` found in the source audit. The `?bridge=1` property remains a supported external-tooling compatibility surface. Paste and PaperTape consume input/drain APIs, not output observers.
+
 Before coding, specify and test the ownership model:
-1. Define how renderer, prompt observer and activity observer are independently registered and disposed, with deterministic per-unit ordering and per-consumer exception isolation.
-2. Define how the legacy single-slot `setOutputHook()` API coexists with adapter-owned observers. Preserve its return/replacement contract for compatibility; do not silently turn it into an incompatible subscription API.
-3. Ensure prompt observation cannot be lost because rendering throws or repaint work is delayed, while keeping DL11 emission and transmitter timing unchanged.
-4. Decide whether legacy direct hook callers are included in adapter fan-out or remain an explicit compatibility lane; audit all production callers before deciding.
-5. Add dedicated unit tests for any new ownership/fan-out entity and production integration tests for StepEngine, renderer failure and disposal.
+1. Define an adapter-owned output observer registration and explicit disposal lifetime for StepEngine; it must not occupy the legacy single slot.
+2. Preserve `setOutputHook()` replacement/return semantics and the legacy property as a compatibility lane. Do not silently convert either into a subscription API.
+3. Define deterministic ordering and per-consumer exception isolation so renderer failure cannot suppress prompt observation or activity indication.
+4. Decide synchronous versus queued/batched delivery. Synchronous arbitrary callbacks can extend the guest output path; queued delivery changes timing. The contract must state what is guaranteed for adapter observers and legacy tooling callbacks.
+5. Preserve the current unit-0-only prompt-observation scope unless a concrete consumer requires otherwise.
+6. Add dedicated unit tests for the new ownership/fan-out entity and production integration tests for StepEngine, renderer failure, ordering, legacy compatibility and disposal.
 
 Only after this contract is reviewed and accepted should the minimal browser Console Adapter be implemented. Preserve public globals, `?bridge=1`, QuickBoot/snapshot, tape AUTO and LP11 behavior. Do not begin Worker protocol, Three.js terminal/paper rendering, generic event bus, or terminal/paper model extraction. Audio Engine listening acceptance remains a separate outstanding validation item.
 
