@@ -109,7 +109,7 @@ The following milestones are complete on the current architecture branch. Their 
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub currently reports `mergeable: true`. Do not merge without explicit user approval.  
 **Code head covered by CI #1084:** `4d72bc83b92305ac41cf042b067599f121ad8ede`  
-**Current branch head:** see the documentation commit recorded at the end of §5.3.
+**Current branch head:** verify the live branch head in GitHub before resuming; documentation-only updates may advance it without changing the code head covered by the recorded CI run.
 
 ### 5.1 Current stage
 
@@ -175,7 +175,7 @@ The following commits are the recent Panel API work on this branch, in chronolog
 | `79c369f` | Reconciled `docs/PANEL-API.md` with the read API, coherent publication point and intentionally deferred subscriptions. |
 | `efcf25b` | Corrected characterization harnesses for the new controller getters; this change also exposed a saved-state rotary restoration regression. |
 | `4d72bc8` | Fixed `restorePanelState()` to restore rotary detents from serialized panel state; reset-panel reads remain controller-backed. |
-| `bc9a256` | Reconciled this roadmap: live status table, current CI evidence, exact next task and handoff maintenance rules (documentation-only). |
+| `bc9a256` | Initial roadmap reconciliation: live status table, current CI evidence, exact next task and handoff maintenance rules (documentation-only; follow-up wording corrections are also documentation-only). |
 
 Earlier accepted Panel API milestones and their CI references remain documented in the historical sections above and in `docs/PANEL-API.md`.
 
