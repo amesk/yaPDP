@@ -5,6 +5,57 @@ const assert = require("assert");
 const PanelState = require("../src/panel/panel-state.js");
 const PanelController = require("../src/panel/panel-controller.js");
 
+(function readMethodsReturnDefensiveSnapshots() {
+    const state = PanelState.createPanelState({ rotary0: 3, autoIncr: 2 });
+    const telemetry = {
+        addressLights: 0x123456,
+        displayLights: 0xabcd,
+        statusLights: 0x654321
+    };
+    const controller = PanelController.createPanelController({
+        state,
+        getTelemetry: () => telemetry
+    });
+
+    const stateSnapshot = controller.getState();
+    const telemetrySnapshot = controller.getTelemetry();
+    stateSnapshot.rotary0 = 7;
+    stateSnapshot.autoIncr = 0;
+    telemetrySnapshot.addressLights = 0;
+    telemetrySnapshot.displayLights = 0;
+
+    assert.strictEqual(state.rotary0, 3);
+    assert.strictEqual(state.autoIncr, 2);
+    assert.strictEqual(telemetry.addressLights, 0x123456);
+    assert.strictEqual(telemetry.displayLights, 0xabcd);
+    assert.deepStrictEqual(controller.getState(), {
+        powerSwitch: 0,
+        rotary0: 3,
+        rotary1: 0,
+        lampTest: 0,
+        halt: 0,
+        step: 0,
+        autoIncr: 2
+    });
+    assert.deepStrictEqual(controller.getTelemetry(), {
+        addressLights: 0x123456,
+        displayLights: 0xabcd,
+        statusLights: 0x654321
+    });
+})();
+
+(function telemetryReadRequiresAnObjectSnapshotWhenProviderExists() {
+    const state = PanelState.createPanelState();
+    const controller = PanelController.createPanelController({
+        state,
+        getTelemetry: () => null
+    });
+    assert.throws(() => controller.getTelemetry(), /must return an object/);
+
+    const withoutProvider = PanelController.createPanelController({ state });
+    assert.strictEqual(withoutProvider.getTelemetry(), null);
+})();
+
 (function rotarySelectorsWrapAndClearAutoIncrement() {
     const state = PanelState.createPanelState({
         rotary0: 7,
