@@ -98,25 +98,27 @@ The following milestones are complete on the current architecture branch. Their 
 - LAMP TEST, ENABLE/HALT and S INST/S BUS behavior has been characterized, including the distinction between state changes and adapter-side effects.
 - Their state transitions have been moved into `PanelController.toggle()`; presentation feedback and machine-side effects remain in the DOM adapter. Implementation: `4ef54a87900407af8ade7cee2d2e2d59f4351bb1`.
 
-**Verified baseline before toggle extraction:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully. The toggle extraction and its test-harness follow-up are the current CI gate.
+**Verified baseline before toggle extraction:** commit `b968d0a15322d18b8696b7d3cfc26a3fd0c70eb7`; CI run `52348113997` completed successfully.
 
 ## 5. Current stage
 
-**Panel API — switch-register extraction in progress; full CI #1062 is green for the preceding LOAD ADRS/test-harness correction.**
+**Panel API — switch-register extraction implemented and covered by full CI; POWER LOCK/reset ownership is next.**
 
 The rotary and toggle state transitions, LOAD ADRS, EXAM/DEP, CONT and START now live behind the Panel Controller. EXAM/DEP memory semantics are implemented by the DOM-independent machine module `src/core/front-panel-memory.js`. LOAD ADRS delegates the switch-register-to-display-address transfer to the machine adapter; START delegates device reset, PC loading and optional RUN to the same adapter. The DOM adapter retains switch animation and ambient-hum feedback.
 
 START passed full CI #1060. LOAD ADRS and its characterization harness correction are accepted by CI #1062 (`52496096727`) for commit `1ead35739f25cf3ee577f63ff364b332d0bcc42a`: Node 20, Node 22 and the complete E2E suite all succeeded. The earlier CI #1061 failure was confined to the test double omitting the controller-owned `autoIncr` reset; the assertion remained intact and the mock was corrected to reproduce the delegated contract.
 
-The next coherent stage is switch-register ownership. The production audit found the operator rocker click was the only direct UI mutation (`CPU.switchRegister ^= mask`); LOAD ADRS reads the value in the machine adapter, DEP reads it as input, core initialization clears it, and `StateFormat.captureCPU()` serializes CPU fields generically. The switch register remains a CPU-owned, snapshot-compatible field. The panel controller now mediates operator set/toggle operations while the machine adapter retains storage ownership. This extraction is awaiting its own full CI run.
+Switch-register ownership was audited before extraction. The operator rocker click was the only direct UI mutation (`CPU.switchRegister ^= mask`); LOAD ADRS reads the value in the machine adapter, DEP reads it as input, core initialization clears it, and `StateFormat.captureCPU()` serializes CPU fields generically. The switch register remains a CPU-owned, snapshot-compatible field. Commit `d914229a8aa8afcc11fdc38d5a29bf317de8460e` routes rocker changes and panel reset through validated controller methods; full CI #1063 (`52503668294`) passed on Node 20, Node 22 and all E2E suites.
+
+A follow-up characterization gap remains to close before POWER LOCK/reset work: the controller unit tests exercise the bit operations, but the production rocker helper and the production machine adapter have not yet been tested together. The next small test-only step should exercise both production paths without changing runtime behavior.
 
 ### Remaining Panel API work (accepted direction)
 
-1. **Switch register ownership.** Audit every `CPU.switchRegister` read/write and the actual rocker-bank gesture semantics. Extract validated `setSwitchRegister(value)`; add a bit-toggle operation only if it represents a real existing interaction. Keep snapshot serialization and public JS compatibility intact.
+1. **Switch-register ownership.** Audit every `CPU.switchRegister` read/write and the actual rocker-bank gesture semantics. Extract validated `setSwitchRegister(value)`; add a bit-toggle operation only if it represents a real existing interaction. Keep snapshot serialization and public JS compatibility intact.
 2. **POWER LOCK and reset boundary.** Panel state records the physical detent and operator intent. Machine Control owns power transitions, config synchronization, auto-boot and reboot orchestration. `resetControls()` represents the existing physical-control reset as part of that workflow; it must not absorb storage, disk flush or boot orchestration.
 3. **Read-only state and telemetry.** Define defensive `getState()` and `getTelemetry()` snapshots. Add `subscribe(listener)` only with identified consumers and explicit coherent publish points. No generic event bus and no per-instruction notification stream.
 4. **Application-facing/headless facade.** Expose one `machine.panel` contract to browser and Node/headless callers. It must drive the same runtime and host scheduler; it must not create another machine or scheduler. Add focused module and integration tests.
-5. **Compatibility and docs.** Keep legacy browser globals/automation as adapters until parity is proven. Keep proposed API names explicitly marked as proposals until exported and tested.
+5. **Compatibility and docs.** Keep legacy browser globals/automation as adapters until parity is proven. Keep proposed methods explicitly marked as proposals until exported and tested.
 
 The controller owns operator-state transitions and command interlocks. Machine modules/adapters own address/MMU/memory/PSW operations and START's I/O reset, PC load and optional RUN. The DOM adapter owns switch animation, sound, ambient hum, console flush and legacy lamp-cache effects. POWER/reboot orchestration belongs to Machine Control/host integration.
 
@@ -129,7 +131,7 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 1. Obtain a green full CI run for the switch-register extraction (Node 20, Node 22 and E2E).
 2. Define POWER LOCK / `resetControls()` ownership without moving reboot orchestration into the controller.
 3. Add defensive state/telemetry reads and bounded subscriptions only where consumers and publication points are established.
-4. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing scheduler/runtime.
+4. Expose the same tested `machine.panel` facade in browser and headless hosts, reusing the existing runtime/scheduler.
 5. Keep `docs/PANEL-API.md` reconciled with implementation; proposed methods must not be presented as implemented prematurely.
 
 ### B. Separate logical console I/O from terminal presentation
@@ -178,36 +180,3 @@ These are ordered by dependency, but the exact scope of each stage must be reval
 3. Treat Three.js as a later renderer using the same contracts, not as a reason to duplicate panel, terminal or machine semantics.
 4. Keep rendering cadence and animation on the host; publish coherent runtime telemetry at bounded points.
 
-## 7. Explicit non-goals and guardrails
-
-- Do not rewrite the PDP-11 instruction engine as part of Worker extraction.
-- Do not compete with SIMH or expand the emulator's guest feature set as a side effect of architecture work.
-- Do not add a generic event bus or framework without a demonstrated consumer and testable need.
-- Do not move DOM, CSS, audio playback, browser storage or Three.js objects into the machine runtime.
-- Do not equate host pause with guest HALT.
-- Do not move every `setTimeout` into guest deadlines: classify each use by semantics first.
-- Do not make a future 3D interface dictate premature runtime abstractions.
-- Do not merge PR #252 without explicit approval.
-
-## 8. Recovery procedure after context compaction
-
-When resuming this work:
-
-1. Read this file from the active branch.
-2. Read `docs/ARCHITECTURE.md`, `docs/machine-layer.md` and `docs/PANEL-API.md` for current implementation details.
-3. Inspect PR #252 and the branch head; never assume this document's recorded SHA is still the latest.
-4. Check CI for the latest branch commit and inspect failed job logs before changing code.
-5. Compare the current implementation and tests with the **Current stage** above. If the stage has already landed, update this document from Git history and CI before proceeding.
-6. Resume with the smallest uncompleted acceptance criterion. Do not repeat completed work or infer success from this document alone.
-
-This roadmap is a recovery aid, not an authority over the code. If it disagrees with the implementation, tests, or explicit user decisions, stop and reconcile the discrepancy before proceeding.
-
-## 9. Decision log
-
-- The existing working emulator is the source of truth for established observable behavior, but behavior is classified before it becomes a permanent contract.
-- Worker separation follows tested responsibility boundaries; it is not a big-bang rewrite.
-- The initial Machine Control API is deliberately limited to guest `run/step/halt`.
-- Panel presentation effects stay in adapters; the controller owns operator state transitions and semantic actions.
-- Switch-register API, POWER LOCK/reset ownership, read-only telemetry/subscription and the shared headless facade are accepted next design stages, not claims about currently exported methods.
-- Machine deadlines use guest time; host wake-up timers do not.
-- Existing headless execution is a first-class capability and a reference implementation for future Worker parity.
