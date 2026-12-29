@@ -163,9 +163,9 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Console/Terminal design proposal | `1751161` | Define host adapter boundary, semantic distinctions, compatibility and characterization matrix; no runtime changes. |
 | Latest roadmap handoff | `68ea111` | Reconcile source audit, design status, CI baseline and exact next characterization task. |
 | DL11/browser routing characterization | `a968a1d`, `ecd8cbc`, `02a4f88`, `8714adbf`, `1621950` | Pin exact DL11 host callback behavior and production browser routing; latest CI #1101 passed. |
-| Console/Terminal characterization documentation | `df24e08`, `96144b6` | Update design proposal and handoff with DL11/browser routing and StepEngine/bridge characterization findings. |
+| Console/Terminal characterization documentation | `df24e08`, `96144b6`, `8cc7a76` | Update design proposal and handoff with DL11/browser routing, StepEngine/bridge characterization, and output-hook ownership findings. |
 | StepEngine console characterization | `145f549`, `d832da6` | Add tests for observer installation, prompt-driven waits, output marks/clear semantics, and legacy bridge replacement behavior. Full CI #1105 passed. |
-| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6` | Status/handoff and CI tracking documentation; no runtime behavior change. |
+| Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6`, `0b8dad8`, `6e55904` | Status/handoff and CI tracking documentation; no runtime behavior change. |
 
 ### 5.4 Latest CI record
 
