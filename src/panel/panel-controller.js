@@ -32,7 +32,7 @@
 
         function getTelemetry() {
             if (!telemetryProvider) {
-                return null;
+                throw new Error("panel telemetry provider is unavailable");
             }
             var telemetry = telemetryProvider();
             if (!telemetry || typeof telemetry !== "object" || Array.isArray(telemetry)) {
