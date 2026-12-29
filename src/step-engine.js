@@ -344,13 +344,16 @@ var StepEngine = (function () {
     }
 
     // ------------------------------------------------------------------
-    // Install the console output hook
+    // Install the console output observer
     // ------------------------------------------------------------------
-    // Capture console output for prompt-waiting steps (called by the machine).
-    // In-page feature: install through the internal bridge; falls back to
-    // the legacy window.__consoleOutputHook surface when no bridge exists.
+    // Prefer the adapter-owned observer API: it has an independent lifetime
+    // and queued delivery, so StepEngine cannot displace legacy tooling hooks.
+    // Keep the old bridge/property path for older hosts that lack subscribeOutput.
     var bridge = (typeof window !== "undefined") ? window.__yapdpBridge : null;
-    if (bridge && bridge.setOutputHook) {
+    var outputObserverDisposer = null;
+    if (bridge && typeof bridge.subscribeOutput === "function") {
+        outputObserverDisposer = bridge.subscribeOutput(pushOutput, 0);
+    } else if (bridge && bridge.setOutputHook) {
         bridge.setOutputHook(pushOutput);
     } else if (typeof window !== "undefined") {
         window.__consoleOutputHook = pushOutput;
