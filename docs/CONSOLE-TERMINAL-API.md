@@ -185,6 +185,33 @@ These are characterization gaps, not evidence of defects. Do not change underlyi
 
 This test is characterization only; no runtime behavior was changed. The adapter design must make observer ownership and fan-out explicit rather than relying on the legacy setter's replacement semantics.
 
+### Bridge ownership audit and design constraints
+
+The production source confirms that two similarly named mechanisms are separate:
+
+- `ConsoleDL11.installOutputHook()` belongs to the device's `_outputHook` chain. DL11 `_emit()` calls the configured `onOutput` callback first, then this device-level chain.
+- `browser-machine.js` owns a separate closure variable, `outputHook`. `__yapdpBridge.setOutputHook(fn)` replaces that one slot and returns its previous value. The `?bridge=1`-gated `window.__consoleOutputHook` getter/setter aliases the same slot. It does not register with the DL11 hook chain.
+
+The browser routing order is currently:
+1. For unit 0, render to the selected VT/IE-15 or Model 33 path.
+2. Invoke the single bridge `outputHook`, if present.
+3. Pulse console navigation activity.
+4. For units 1 and 2, render to the corresponding VT writer and pulse terminal activity; the bridge output hook is not called for these units.
+
+The source audit found StepEngine as the in-page production caller of `setOutputHook()`. The `?bridge=1` property remains an explicitly supported external-tooling compatibility surface. Paste and PaperTape use the input/drain side of the bridge; they do not register output observers.
+
+**Implications for the adapter design:**
+
+- Do not conflate the DL11 device hook chain with the browser bridge's legacy single slot.
+- Keep `setOutputHook(fn)` and `window.__consoleOutputHook` replacement/return semantics intact for compatibility. Do not silently convert either into a subscription registry.
+- StepEngine needs an adapter-owned observer registration with an explicit lifetime/disposer; its prompt observer must not occupy or overwrite the legacy single slot.
+- Adapter-owned observers need deterministic registration order and independent exception isolation. A renderer exception must not suppress prompt observation or activity indication.
+- The current prompt hook is unit-0-only. Preserve that scope unless a concrete consumer requires a broader stream.
+- Delivery scheduling remains an open design decision. Synchronous observer delivery preserves immediate visibility but allows slow callbacks to extend the guest output path; queued/batched delivery protects guest execution but changes callback timing. The contract must explicitly choose and test this boundary, including the legacy tooling callback. Do not claim non-blocking fan-out while invoking arbitrary consumers synchronously.
+
+A narrow output-observer registry may be justified here; it is not a generic event bus. Its only purpose is independent observation of the existing console output stream, with explicit registration/disposal and no ownership of DL11 state or timing.
+
+
 ## 9. Recommended implementation sequence
 
 1. **DL11 and browser-routing characterization — complete for the currently identified host boundary.** `tests/dl11-host-contract.test.js` now pins queue-drain timing, BREAK flush/interrupt, output-hook ordering/error behavior, immediate output versus transmitter completion, and production `consoleOutput()` routing for console VT, Model 33, tty1 and tty2. Existing `tests/dl11-break.test.js` supplies BREAK lifetime/retrigger/pause/resume/reset coverage.
