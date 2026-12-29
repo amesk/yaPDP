@@ -43,7 +43,7 @@ A new name such as `onInputQueueDrained(unit)` makes the boundary explicit. Duri
 
 A write to XBUF emits a printable byte immediately through the current output path. XCSR DONE and the transmit interrupt occur later, after the character-time interval. If the shift register is busy, the existing one-byte holding register retains only the most recent subsequent write.
 
-Current `_emit()` calls `onOutput` and the installed output hook synchronously, swallowing callback exceptions. Browser `consoleOutput()` renders the byte before prompt observation and activity indication. These callbacks are observations, not acknowledgements of guest transmission completion.
+Current `_emit()` calls `onOutput` first and then the installed output-hook chain synchronously; exceptions from each are isolated. Newly installed hooks wrap the previous hook, which runs first; `clearOutputHook()` clears the complete chain. Browser `consoleOutput()` routes unit 0 to the configured VT-family or Model 33 renderer, then prompt observation, then activity indication; units 1 and 2 route to their VT writers and activity indication. Prompt observation is unit-0-only. This is the current characterized order, not a guarantee that a renderer failure is isolated: if the renderer throws inside the browser composite callback, subsequent prompt/activity calls are skipped. Do not silently change that legacy behavior as part of adapter extraction. These callbacks are observations, not acknowledgements of guest transmission completion.
 
 Preserve four distinct moments:
 
@@ -59,7 +59,7 @@ The adapter must preserve per-unit byte order. A renderer or prompt observer mus
 - Operator BREAK is `breakSignal()`: sets emulated BREAK status, may request receive interrupt, invokes the current flush callback, and clears BREAK after approximately 150 ms.
 - ETX is ordinary input; its unit-0 flush is a host presentation-backlog operation.
 - The current browser flush callback targets `flushG60Console()` even when a video terminal is selected. This is a legacy host side effect, not a DL11 hardware rule.
-- BREAK-clear timer lifecycle, including reset/pause interaction, is not fully characterized. Do not alter it during adapter extraction.
+- The existing `tests/dl11-break.test.js` characterizes the 150 ms BREAK lifetime, repeated-BREAK restart, host-pause/resume remainder and RESET cancellation. `tests/dl11-host-contract.test.js` additionally pins the flush callback and receive-interrupt request when receive IE is enabled. Do not alter this lifecycle during adapter extraction.
 
 Keep `sendBreak(unit)`, `sendInput(unit, bytes)` and host-side `flushPresentation(unit, reason)` distinct. Compatibility mapping may preserve legacy behavior, but the runtime contract must not encode “ETX means BREAK” or “BREAK means clear terminal”.
 
@@ -159,27 +159,28 @@ Existing device tests establish substantial guest-side behavior:
 
 | Behavior | Existing coverage | Additional characterization before extraction |
 |---|---|---|
-| Receive FIFO, RBUF/DONE/IE, interrupts, ETX as data | `tests/dl11-recv.test.js` | Pin adapter unit routing and byte order end-to-end. |
-| Feed stall recovery and reset cleanup | `tests/dl11-feed-stall.test.js` | Verify disposal leaves no stale input callbacks. |
-| Transmit pacing and holding register | `tests/dl11-tx-timing.test.js` | Pin immediate output versus later XCSR DONE/interrupt. |
-| Baud rates, per-unit timing, pause/resume, snapshot/restore | `tests/dl11-baud.test.js` | Ensure consumer delay cannot affect guest timing. |
-| Input drain callback | No exact assertion identified in audit | Assert it fires after final byte moves to RBUF, before guest read; preserve unit-0 scope. |
-| BREAK lifetime and reset/pause | No focused assertion identified | Characterize BREAK bit, interrupt, flush and clear timing before lifecycle changes. |
-| Output-hook chaining/order/errors | No focused contract assertion identified | Test callback order and prove a throwing consumer cannot suppress later consumers or guest progress. |
-| Browser routing to VT / Model 33 | Existing integration behavior, not pinned end-to-end | Test unit-0 configuration routing and units 1/2 VT routing, prompt/activity fan-out. |
-| StepEngine prompt observation | Existing tests cover waits, output marks and phase-aware prompts | Prove observation is independent of terminal repaint cadence. |
-| Paper-tape AUTO and LP11 bridges | Existing subsystem tests/flows | Pin AUTO drain boundary and keep LP11 output separate. |
-| Reset/clear distinctions | Existing paths distributed | Characterize each UI action before consolidating or renaming. |
+| Receive FIFO, RBUF/DONE/IE, interrupts, ETX as data | `tests/dl11-recv.test.js` | Existing device coverage; adapter routing remains a separate concern. |
+| Feed stall recovery and reset cleanup | `tests/dl11-feed-stall.test.js` | Existing device coverage; adapter disposal still needs its own contract if introduced. |
+| Transmit pacing and holding register | `tests/dl11-tx-timing.test.js` | Existing coverage; `tests/dl11-host-contract.test.js` pins immediate emission versus later XCSR DONE. |
+| Baud rates, per-unit timing, pause/resume, snapshot/restore | `tests/dl11-baud.test.js` | Existing timing coverage; ensure consumer delay cannot affect guest timing. |
+| Input drain callback | `tests/dl11-host-contract.test.js` | Pins exact boundary: final byte moves from typeAhead into RBUF before guest RBUF read; unit-0-only. |
+| BREAK lifetime and reset/pause | `tests/dl11-break.test.js`, `tests/dl11-host-contract.test.js` | Pins 150 ms lifetime, retrigger, pause/resume, reset cancellation, flush callback and receive interrupt under IE. |
+| Output-hook chaining/order/errors | `tests/dl11-host-contract.test.js` | Pins `onOutput` before hook chain, installation order, exception isolation and full-chain clearing. |
+| Browser routing to VT / Model 33 | `tests/dl11-host-contract.test.js` | Pins unit-0 VT and Model 33 selection, tty1/tty2 routing, and current renderer-exception behavior. Browser composite callback exceptions currently suppress later prompt/activity calls. |
+| StepEngine prompt observation | Existing tests cover waits, output marks and phase-aware prompts | Still review whether prompt observation is independent of terminal repaint cadence before adapter implementation. |
+| Paper-tape AUTO and LP11 bridges | Existing subsystem tests/flows | Still review AUTO's dependency on the exact drain boundary; keep LP11 output separate. |
+| Reset/clear distinctions | Existing paths distributed | Still review current UI action ownership before consolidating or renaming. |
 
 These are characterization gaps, not evidence of defects. Do not change underlying semantics while adding tests.
 
 ## 9. Recommended implementation sequence
 
-1. **Characterize first.** Add focused DL11 tests for drain timing, BREAK lifetime/reset/pause, output-hook ordering/exception isolation, and immediate emission versus transmitter completion. Add browser/headless routing tests where harnesses can observe production composition.
-2. **Implement only the browser Console Adapter.** Wrap existing callbacks/hooks; route input by unit; fan output to renderer, prompt and activity consumers without synchronous renderer work in DL11 call path. Preserve legacy globals and callbacks.
-3. **Migrate one consumer at a time.** Start with prompt or activity observer, then input adapters, only after characterization. Do not rewrite VT or Model 33.
-4. **Exercise headless composition.** Reuse the same contract with headless consumers where useful; do not create a second DL11 or scheduler.
-5. **Revisit terminal/paper model extraction only when a real non-DOM consumer (Three.js or text/headless) requires it.**
+1. **DL11 and browser-routing characterization — complete for the currently identified host boundary.** `tests/dl11-host-contract.test.js` now pins queue-drain timing, BREAK flush/interrupt, output-hook ordering/error behavior, immediate output versus transmitter completion, and production `consoleOutput()` routing for console VT, Model 33, tty1 and tty2. Existing `tests/dl11-break.test.js` supplies BREAK lifetime/retrigger/pause/resume/reset coverage.
+2. **Review remaining integration dependencies before adapter implementation.** Inspect StepEngine prompt observation, PaperTape AUTO's use of `onDrained`, LP11 separation, and current reset/clear ownership. Add focused characterization only where the existing tests/source audit leave a material ambiguity.
+3. **Implement only the minimal browser Console Adapter** after that review. Wrap existing callbacks/hooks; route input by unit; fan output to renderer, prompt and activity consumers while preserving characterized behavior, public globals and callbacks. Do not silently change the current browser composite-callback exception behavior.
+4. **Migrate one consumer at a time.** Start with prompt or activity observer, then input adapters, only after characterization. Do not rewrite VT or Model 33.
+5. **Exercise headless composition.** Reuse the same contract with headless consumers where useful; do not create a second DL11 or scheduler.
+6. **Revisit terminal/paper model extraction only when a real non-DOM consumer (Three.js or text/headless) requires it.**
 
 Every new standalone module or distinct contract gets dedicated unit tests in the same change. Full CI (Node 20, Node 22, all E2E suites) is required before accepting each coherent implementation stage.
 
