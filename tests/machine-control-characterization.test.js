@@ -42,6 +42,9 @@ function createPanelHarness(options) {
         displayAddress: 0x1234
     }, options.cpu);
 
+    const iopage = {
+        reset: function () { events.push("iopage.reset"); }
+    };
     const machineControl = {
         run: function () { events.push("machine.run"); CPU.runState = 0; },
         step: function () { events.push("machine.step"); CPU.runState = 4; },
@@ -58,7 +61,7 @@ function createPanelHarness(options) {
         moveSwitch: function () { events.push("moveSwitch"); },
         toggleSwitch: function () { events.push("toggleSwitch"); },
         flushG60Console: function () { events.push("flushConsole"); },
-        iopage: { reset: function () { events.push("iopage.reset"); } },
+        iopage,
         window: { yapdpMachineControl: machineControl,
             yapdpMachinePanel: {
                 toggle: function (name) {
