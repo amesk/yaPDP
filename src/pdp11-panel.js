@@ -500,9 +500,9 @@ function toggleSwitch(id) {
     });
 
     var rotary0 = document.querySelector('.rotaryTopPanel .rotarySwitch');
-    if (rotary0) rotary0.style.transform = 'rotate(' + (panel.rotary0 * 45 - 45) + 'deg)';
+    if (rotary0) rotary0.style.transform = 'rotate(' + (operatorState.rotary0 * 45 - 45) + 'deg)';
     var rotary1 = document.querySelector('.rotaryBottomPanel .rotarySwitch');
-    if (rotary1) rotary1.style.transform = 'rotate(' + (panel.rotary1 * 45 - 45) + 'deg)';
+    if (rotary1) rotary1.style.transform = 'rotate(' + (operatorState.rotary1 * 45 - 45) + 'deg)';
 
     // Processor state is reset by boot() itself, which performs a full
     // virtual power cycle (registers, PSW, MMU) while preserving main memory.
