@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-29 (rechecked against PR head `ee681701`; full CI #1094 passed)  
+**Last reconciled:** 2026-12-29 (PR head `880b1ca`; full CI #1095 passed)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
 **Current branch head at reconciliation:** `ee68170167dac6e5efb3f712a997521980760ec7`  
-**Latest completed full CI:** [run #1094](https://github.com/amesk/yaPDP/actions/runs/52570706028), head `ee68170167dac6e5efb3f712a997521980760ec7`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). This run validates the current PR head, including the latest documentation reconciliation.
+**Latest completed full CI:** [run #1095](https://github.com/amesk/yaPDP/actions/runs/52574454856), head `880b1ca2eb829324d8a418c0cdd20de0cc21017c`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite). This run validates the current PR head, including the latest documentation reconciliation.
 
 ### 5.1 Current stage and acceptance
 
@@ -168,15 +168,15 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1094 |
-| Run ID | `52570706028` |
-| Head SHA | `ee68170167dac6e5efb3f712a997521980760ec7` |
+| Workflow | CI #1095 |
+| Run ID | `52574454856` |
+| Head SHA | `880b1ca2eb829324d8a418c0cdd20de0cc21017c` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub job status was independently checked for the current PR head: all three required jobs completed successfully. CI #1094 validates `ee68170`, including the Console/Terminal proposal and latest roadmap reconciliation. Node 20, Node 22 and the complete sequential E2E suite are green.
+GitHub job status was independently checked for the current PR head: all three required jobs completed successfully. CI #1095 validates `880b1ca`, including the Console/Terminal proposal and latest roadmap reconciliation. Node 20, Node 22 and the complete sequential E2E suite are green.
 
 ### 5.5 Exact next task
 
