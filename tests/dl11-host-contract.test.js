@@ -125,6 +125,7 @@ function outputObserverOrderAndIsolation() {
   assert.strictEqual(dev.access(XCSR, -1, false) & DL_XCSR_DONE, 0,
     "the observer exceptions do not abort the transmitter");
 
+  clock.advance(DL_CHAR_TIME_MS + 0.01);
   dev.clearOutputHook();
   events.length = 0;
   dev.access(XBUF, 0x42, false);
