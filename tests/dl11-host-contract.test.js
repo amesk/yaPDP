@@ -163,7 +163,7 @@ function browserConsoleOutputRouting() {
   const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
   const start = source.indexOf("    function consoleOutput(unit, cfg, ch) {");
-  const end = source.indexOf("\\n    var cfg =", start);
+  const end = source.indexOf("\n    var cfg =", start);
   assert.ok(start >= 0 && end > start,
     "the production browser consoleOutput function must remain discoverable");
 
