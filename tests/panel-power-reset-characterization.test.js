@@ -28,7 +28,9 @@ function extract(source, start, end, name) {
         },
         window:{
             applyMachinePower:(on,skip)=>calls.push(["power",on,skip]),
-            yapdpMachinePanel:{resetControls:()=>{
+            yapdpMachinePanel:{
+                getState:()=>Object.assign({}, panel),
+                resetControls:()=>{
                 calls.push(["resetControls"]);
                 panel.halt=0; panel.step=0; panel.lampTest=0;
                 panel.rotary0=0; panel.rotary1=0; panel.autoIncr=0;
