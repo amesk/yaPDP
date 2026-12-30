@@ -557,3 +557,21 @@ current operation token, and never enqueue on resume. The drain observer remains
 aggregate queue-empty/RBUF acceptance, not a producer-specific acknowledgement
 or guest-consumption signal. PaperTape AUTO and StepEngine raw-byte producers
 remain unowned and unchanged.
+
+
+### 11.16 DOM-free Paste coordinator implementation and CI acceptance (2026-12-30)
+
+The DOM-free coordinator is implemented in `src/paste-coordinator.js` with dedicated tests in `tests/paste-coordinator.test.js`.
+
+- One active operation is allowed per DL11 unit; operations on different units can proceed independently.
+- DL11 routes use bounded batches and wait for the matching unit's queue-drained observer before continuing. The drain event remains an aggregate queue-empty/RBUF-acceptance boundary, not guest consumption or a producer-specific acknowledgement.
+- Each operation has an opaque owner token. Abort cancels its unsent remainder and calls the scoped bridge cancellation for bytes still pending in DL11; already accepted RBUF bytes remain device-owned. Other producers' bytes are preserved.
+- Model 33 LOCAL is a separate local-paper route and does not use DL11 drain. OFF is rejected by the pure policy; LINE uses unit 0.
+- Partial enqueue failure is handled transactionally: if an enqueue throws after partially accepting a batch, the coordinator cancels the operation's still-pending owned bytes, then propagates the original error. A dedicated regression test covers this case and subscription cleanup.
+- The coordinator remains DOM-free and injected with host dependencies. It has **not yet been connected to PasteUtil or the browser paste entry points**.
+
+The first coordinator integration attempt exposed a regression in the pre-existing queue-drained observer snapshot contract; this was corrected by preserving the observer snapshot at event publication time and ensuring a pre-existing queued event cannot release a batch that has not yet been enqueued. Cross-realm test assertions were made realm-safe.
+
+**Full CI acceptance:** run #1142, ID `52761642896`, exact HEAD `71307e4dd2c5c87113f8424d93a400abcadc1ddd`: Node 20 unit, Node 22 unit and every E2E suite all passed. [GitHub Actions run](https://github.com/amesk/yaPDP/actions/runs/52761642896).
+
+**Next:** review coordinator failure/abort edge cases, then integrate it into PasteUtil and terminal handlers with captured policy snapshots. Preserve StepEngine raw-byte input and PaperTape AUTO unchanged. See roadmap current handoff.
