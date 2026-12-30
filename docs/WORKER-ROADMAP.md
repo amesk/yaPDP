@@ -411,3 +411,16 @@ PR #252 remains open and must not be merged without explicit user approval.
 
 **Recent implementation commits:** `8c88ae5` (producer-owned cancellation), `b6f5074` (Paste coordinator), `194cfb5` (drain observer semantics), `71307e4` (partial enqueue cleanup). **Documentation reconciliation commits:** `3f46f4d`, `c717ee8`, `50689a7`.
 
+
+
+## Handoff update — Paste coordinator review, 2026-12-30
+
+**Latest implementation HEAD:** `06106e8a68c7ed960d173950a598e9cf844b813e` (`test: cover Paste coordinator failure and concurrency edges`). The preceding fix `cfef8d6` scopes owner cancellation to operations that have actually attempted enqueue and prevents retrying a cancellation that itself throws.
+
+**Latest full CI:** [#1146](https://github.com/amesk/yaPDP/actions/runs/52773891566), run ID `52773891566`, exact HEAD `06106e8a68c7ed960d173950a598e9cf844b813e`: Node 20 unit **passed**, Node 22 unit **passed**, full E2E **passed**, overall **success**.
+
+Coordinator review additions: synchronous observer-registration failure does not trigger cancellation before any enqueue; cancellation failure is not retried during cleanup; cancellation is not attempted for a pre-enqueue disposal; and independent operations on units 1 and 2 can progress and clean up independently. Dedicated tests cover these cases.
+
+**Exact next task:** finish the coordinator contract review for the browser integration boundary, specifically the asynchronous clipboard race: capture terminal/unit/profile and all mutable encoding/routing policy before `navigator.clipboard.readText()` can yield; ensure a host pause between the paste gesture and clipboard resolution aborts rather than starting delivery after resume. Also verify enqueue synchronous throw and cancellation error reporting semantics against the injected host contract. Then implement the smallest production adapter step in `PasteUtil`, retaining legacy behavior until each path is migrated and tested. Do not change StepEngine raw-byte input or PaperTape AUTO.
+
+Current implementation remains a DOM-free coordinator and is **not yet wired into production PasteUtil or browser paste handlers**. PR #252 remains open; do not merge without explicit user approval.
