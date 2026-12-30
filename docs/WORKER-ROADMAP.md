@@ -130,7 +130,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
-| Console / Terminal contract | **Characterization complete; adapter ownership decision remains** | `tests/dl11-host-contract.test.js` and `tests/step-engine-console-contract.test.js` pin DL11/browser routing, StepEngine prompt/wait/output marks/clear behavior, and bridge single-slot replacement. PaperTape AUTO's queue-to-RBUF drain boundary and LP11 separation are understood. Before implementation, define independent output fan-out and compatibility semantics for the legacy setter. |
+| Console / Terminal contract | **Observer implementation complete; full CI acceptance pending** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI for latest head is pending. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -164,7 +164,7 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Latest roadmap handoff | `68ea111` | Reconcile source audit, design status, CI baseline and exact next characterization task. |
 | DL11/browser routing characterization | `a968a1d`, `ecd8cbc`, `02a4f88`, `8714adbf`, `1621950` | Pin exact DL11 host callback behavior and production browser routing; latest CI #1101 passed. |
 | Console/Terminal characterization documentation | `df24e08`, `96144b6`, `8cc7a76`, `01358cd` | Update design proposal and handoff with DL11/browser routing, StepEngine/bridge characterization, hook ownership, and a candidate queued-delivery model. |
-| StepEngine console characterization | `145f549`, `d832da6` | Add tests for observer installation, prompt-driven waits, output marks/clear semantics, and legacy bridge replacement behavior. Full CI #1105 passed. |
+| Console output observer implementation | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1` | Add independent FIFO observer delivery for all serial units, migrate StepEngine, preserve the synchronous legacy slot, isolate renderer/observer failures, and expose/test observer teardown. |
 | Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6`, `0b8dad8`, `6e55904` | Status/handoff and CI tracking documentation; no runtime behavior change. |
 
 ### 5.4 Latest CI record
@@ -183,7 +183,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Next task: close the output-observer design decision by validating the candidate queued-delivery model against legacy tooling compatibility. Do not start runtime implementation yet.**
+**Next task: obtain and inspect full CI for code head `9cd22e1`; if green, perform an integration audit of observer teardown and legacy bridge behavior, then reconcile this roadmap with the accepted implementation and exact next Console/Terminal task. Do not merge PR #252 without explicit user approval.**
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
