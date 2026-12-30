@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+const ROOT = path.join(__dirname, "..");
+
+function extractFunction(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start >= 0, "source contains " + name);
+    const open = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < source.length; i++) {
+        if (source[i] === "{") depth++;
+        else if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+    }
+    throw new Error("unterminated function " + name);
+}
+
+function makeSandbox() {
+    const handlers = Object.create(null);
+    const terminals = {
+        0: { kbdCyrillic: false, n2: false },
+        1: { kbdCyrillic: true, n2: true },
+        2: { kbdCyrillic: false, n2: false }
+    };
+    const calls = { encodings: [], coordinator: [], bridge: [], registrations: [] };
+    let coordinatorCreates = 0;
+    let coordinatorDisposals = 0;
+    let paused = false;
+
+    const window = {
+        yapdpCore: { terminals: { get: unit => terminals[unit] || null } },
+        yapdpDialects: {
+            IE15: {
+                encodeText(text, layout, n2) {
+                    calls.encodings.push({ text, layout, n2 });
+                    return [layout === "rus" ? 0x41 : 0x42, n2 ? 0x60 : 0x40];
+                }
+            }
+        },
+        PasteUtil: {
+            textToBytes(text, normalize) {
+                assert.strictEqual(normalize, true);
+                return Array.from(String(text).replace(/\r\n/g, "\r").replace(/\n/g, "\r"),
+                    ch => ch.charCodeAt(0) & 0x7F);
+            }
+        },
+        EmulationControl: {
+            isPaused: () => paused,
+            register(name, handler) {
+                calls.registrations.push(name);
+                handlers[name] = handler;
+                return () => { if (handlers[name] === handler) delete handlers[name]; };
+            }
+        },
+        __yapdpBridge: {
+            dlReceiveQueue(unit, bytes, owner) {
+                calls.bridge.push({ unit, bytes: Array.from(bytes), owner });
+            },
+            cancelInput(unit, owner) {
+                calls.bridge.push({ cancel: true, unit, owner });
+            },
+            subscribeInputQueueDrained(fn, unit) {
+                calls.bridge.push({ subscribe: true, unit });
+                return () => {};
+            }
+        },
+        PasteCoordinator: {
+            create(options) {
+                coordinatorCreates++;
+                calls.coordinatorOptions = options;
+                return {
+                    paste(request) {
+                        calls.coordinator.push(request);
+                        return Promise.resolve({ status: "completed", count: request.bytes.length });
+                    },
+                    dispose() { coordinatorDisposals++; }
+                };
+            }
+        }
+    };
+    const sandbox = { window, console, Promise, Number, Object, TypeError, RangeError };
+    vm.createContext(sandbox);
+    const adapterSource = fs.readFileSync(path.join(ROOT, "src", "paste-clipboard-adapter.js"), "utf8");
+    vm.runInContext(adapterSource, sandbox, { filename: "src/paste-clipboard-adapter.js" });
+
+    const appSource = fs.readFileSync(path.join(ROOT, "src", "pdp11-app.js"), "utf8");
+    const functions = [
+        "var pasteTextInputServices = null;",
+        extractFunction(appSource, "capturePasteTextInputContext"),
+        extractFunction(appSource, "encodePasteTextInput"),
+        extractFunction(appSource, "getPasteTextInputServices")
+    ];
+    vm.runInContext(functions.join("\n"), sandbox, { filename: "paste-text-input-app-functions.js" });
+
+    return {
+        sandbox, window, terminals, calls, handlers,
+        get coordinatorCreates() { return coordinatorCreates; },
+        get coordinatorDisposals() { return coordinatorDisposals; },
+        pause() { paused = true; Object.keys(handlers).forEach(name => handlers[name].pause()); },
+        resume() { paused = false; Object.keys(handlers).forEach(name => handlers[name].resume && handlers[name].resume()); }
+    };
+}
+
+async function testCapturesImmutableIE15Policy() {
+    const h = makeSandbox();
+    const context = h.sandbox.capturePasteTextInputContext({ unit: 1, dialect: "ie15" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(context)), {
+        unit: 1, dialect: "ie15", layout: "rus", n2: true
+    });
+    h.terminals[1].kbdCyrillic = false;
+    h.terminals[1].n2 = false;
+    assert.strictEqual(context.layout, "rus", "layout is frozen at operation start");
+    assert.strictEqual(context.n2, true, "N2 mode is frozen at operation start");
+    assert.strictEqual(Object.isFrozen(context), true);
+}
+
+function testDialectTextEncoders() {
+    const h = makeSandbox();
+    const context = h.sandbox.capturePasteTextInputContext({ unit: 1, dialect: "ie15" });
+    assert.deepStrictEqual(
+        Array.from(h.sandbox.encodePasteTextInput("letters", context)),
+        [0x41, 0x60]
+    );
+    assert.deepStrictEqual(h.calls.encodings, [{ text: "letters", layout: "rus", n2: true }]);
+
+    const vt = h.sandbox.capturePasteTextInputContext({ unit: 2, dialect: "vt100" });
+    assert.deepStrictEqual(
+        Array.from(h.sandbox.encodePasteTextInput("A\r\nB", vt)),
+        [65, 13, 66]
+    );
+}
+
+async function testSharedPageLifetimeServicesAndPerOperationRequests() {
+    const h = makeSandbox();
+    const first = h.sandbox.getPasteTextInputServices();
+    const second = h.sandbox.getPasteTextInputServices();
+    assert.strictEqual(first, second, "one shared service bundle is retained for the page lifetime");
+    assert.strictEqual(h.coordinatorCreates, 1, "one coordinator is constructed");
+    assert.deepStrictEqual(h.calls.registrations.sort(), [
+        "paste-clipboard-adapter", "paste-coordinator"
+    ].sort(), "each page-lifetime pause handler is registered once");
+
+    const result1 = await first.pasteText("A", { unit: 1, dialect: "ie15" });
+    const result2 = await first.pasteText("B", { unit: 2, dialect: "vt100" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(result1)), { status: "completed", count: 2 });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(result2)), { status: "completed", count: 1 });
+    assert.deepStrictEqual(h.calls.coordinator.map(x => ({
+        unit: x.unit, bytes: Array.from(x.bytes)
+    })), [
+        { unit: 1, bytes: [0x41, 0x60] },
+        { unit: 2, bytes: [66] }
+    ], "operation-specific requests select their own terminal policy");
+
+    const options = h.calls.coordinatorOptions;
+    assert.strictEqual(typeof options.enqueue, "function");
+    assert.strictEqual(typeof options.cancelInput, "function");
+    assert.strictEqual(typeof options.subscribeQueueDrained, "function");
+    first.dispose();
+    assert.strictEqual(h.coordinatorDisposals, 1);
+}
+
+function testInvalidRequestsFailClosed() {
+    const h = makeSandbox();
+    assert.throws(() => h.sandbox.capturePasteTextInputContext({ unit: 3, dialect: "vt100" }),
+        error => error && error.name === "RangeError");
+    assert.throws(() => h.sandbox.capturePasteTextInputContext({ unit: 1, dialect: "unknown" }),
+        error => error && error.name === "RangeError");
+    h.terminals[1] = null;
+    assert.throws(() => h.sandbox.capturePasteTextInputContext({ unit: 1, dialect: "ie15" }),
+        /not initialized/);
+}
+
+(async function main() {
+    await testCapturesImmutableIE15Policy();
+    testDialectTextEncoders();
+    await testSharedPageLifetimeServicesAndPerOperationRequests();
+    testInvalidRequestsFailClosed();
+    console.log("paste-browser-adapter: all tests passed");
+})().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
