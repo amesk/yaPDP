@@ -916,7 +916,7 @@ var g60Keyboard = (function () {
 // Routes physical keyboard input to a given VT52 unit while its page is
 // active. The global handler pattern keeps input consistent across the
 // console VT52 and every user terminal page.
-function installVT52Keyboard(unit, pageId) {
+function installVT52Keyboard(unit, pageId, dialect) {
   document.addEventListener('keydown', function (e) {
     if (/^(input|textarea)$/i.test(e.target.tagName)) return;
 
@@ -959,10 +959,15 @@ function installVT52Keyboard(unit, pageId) {
       e.preventDefault();
       if (typeof navigator !== 'undefined' && navigator.clipboard &&
           typeof navigator.clipboard.readText === 'function') {
-        navigator.clipboard.readText().then(function (text) {
-          // PasteUtil normalizes CR/LF to CR and routes the bytes to the unit.
-          PasteUtil.pasteIntoUnit(unit, text);
-        }).catch(function () { /* clipboard permission denied: ignore */ });
+        try {
+          getPasteTextInputServices().readText(function () {
+            return navigator.clipboard.readText();
+          }, { unit: unit, dialect: dialect }).catch(function () {
+            // Preserve the canvas shortcut's existing quiet permission-denied behavior.
+          });
+        } catch (error) {
+          reportPasteTextInputError(error);
+        }
       }
       return;
     }
@@ -1024,7 +1029,14 @@ function installVT52Keyboard(unit, pageId) {
     crt.addEventListener('paste', function (e) {
       e.preventDefault();
       var text = (e.clipboardData || window.clipboardData).getData('text');
-      if (text) PasteUtil.pasteIntoUnit(unit, text);
+      if (text) {
+        try {
+          getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })
+            .catch(reportPasteTextInputError);
+        } catch (error) {
+          reportPasteTextInputError(error);
+        }
+      }
     });
   }
 }
@@ -1216,6 +1228,9 @@ function getPasteTextInputServices() {
   pasteTextInputServices = {
     pasteText: function (text, request) {
       return adapter.pasteText(text, request);
+    },
+    readText: function (readText, request) {
+      return adapter.read(readText, request);
     },
     dispose: function () {
       adapter.dispose();
@@ -1452,7 +1467,7 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
   textarea.addEventListener('click', onScreenClick);
 
   // Install keyboard handler for this page.
-  installVT52Keyboard(unit, pageId);
+  installVT52Keyboard(unit, pageId, kind);
 
   // Force terminal into screen mode with the right element visible immediately.
   // Without this, the terminal starts in hardcopy mode (output to the textarea)
