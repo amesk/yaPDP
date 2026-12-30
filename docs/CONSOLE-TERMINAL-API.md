@@ -295,3 +295,12 @@ The DOM-free coordinator in `src/paste-coordinator.js` is implemented and unit-t
 The coordinator is a preparation seam, **not yet production Paste integration**. Existing PasteUtil/browser handlers still need to be migrated. Before wiring them, review all injected-dependency failure paths and ensure the operation context is captured before asynchronous clipboard reads. The full CI gate for the current coordinator implementation is green in run #1142 (Node 20, Node 22 and complete E2E).
 
 StepEngine scenario bytes and PaperTape AUTO remain separate raw-byte/reader contracts and must not be routed through this Text Input coordinator.
+
+
+## 4.6 Coordinator failure semantics and integration boundary review
+
+The coordinator now gates producer-owned cancellation on an actual enqueue attempt. It marks cancellation attempted before calling the injected host cancellation function, preventing cleanup from retrying a host operation that threw. This preserves the key distinction between no submitted input and partially/fully submitted owner-tagged input.
+
+Dedicated tests cover synchronous observer registration failure, disposal before the first enqueue, cancellation failure without retry, and concurrent independent operations on separate DL11 units. Full CI #1146 is green on HEAD `06106e8a68c7ed960d173950a598e9cf844b813e` (Node 20, Node 22, complete E2E).
+
+Before production wiring, the browser adapter must capture the selected terminal, unit, terminal profile and mutable policy (including IE15 RUS/LAT and N2, and Model 33 CCU/uppercase settings) before asynchronous clipboard access. A pause while clipboard text is pending must abort the operation; it must not enqueue after resume. Synchronous enqueue and cancellation error propagation must be explicit and tested. StepEngine raw bytes and PaperTape AUTO are out of scope and remain on their existing paths.
