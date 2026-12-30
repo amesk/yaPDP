@@ -591,3 +591,19 @@ Implementation correction: producer cancellation is now gated by an actual enque
 **Full CI:** run #1146, ID `52773891566`, HEAD `06106e8a68c7ed960d173950a598e9cf844b813e`: Node 20 unit, Node 22 unit and full E2E all passed. [GitHub Actions run](https://github.com/amesk/yaPDP/actions/runs/52773891566).
 
 **Remaining review before production integration:** capture immutable terminal/input policy context before asynchronous clipboard reads; verify pause during clipboard-read latency aborts without replay on resume; settle/report synchronous enqueue and cancellation failures consistently. Then integrate incrementally through PasteUtil and terminal adapters. StepEngine and PaperTape remain separate raw-byte producers.
+
+
+### 11.18 Clipboard operation adapter and pause race acceptance (2026-12-30)
+
+The DOM-free clipboard lifecycle adapter is implemented in `src/paste-clipboard-adapter.js`, with dedicated tests in `tests/paste-clipboard-adapter.test.js`.
+
+- The adapter checks pause state and captures terminal/input context synchronously before invoking the injected clipboard reader. Native paste text uses the same capture-before-encoding path.
+- Pause invalidates active operations and resolves their lifecycle as aborted immediately; the adapter does not wait for a pending Clipboard API promise. Resume cannot revive an invalidated operation, and a late clipboard result is neither encoded nor delivered.
+- Read rejection and synchronous reader exceptions clean up the operation. Independent concurrent reads have independent cancellation state.
+- Pause/invalidated state is checked before encoding and again before delivery. Encoding and delivery are injected; terminal policy selection and production routing remain outside this adapter.
+
+**Full CI acceptance:** run #1155, ID `52800870569`, implementation HEAD `0bc864a79e29e203fc508ba12feffcfbbefd1ab7`: Node 20 unit, Node 22 unit and every E2E suite all passed. [GitHub Actions run](https://github.com/amesk/yaPDP/actions/runs/52800870569).
+
+The adapter is not yet loaded by `pdp11.html` and is not connected to PasteCoordinator, PasteUtil or any production paste entry point. This stage therefore does not change current browser behavior. StepEngine raw-byte input and PaperTape AUTO remain unchanged.
+
+**Next:** review adapter disposal/lifecycle ownership, then wire only the native VT textarea paste path through the adapter and existing coordinator, with focused integration tests. Continue separately with canvas Ctrl+V (capturing before asynchronous clipboard read), Model 33 and MobileInput `insertFromPaste`. Do not claim production integration until each path is migrated and tested.
