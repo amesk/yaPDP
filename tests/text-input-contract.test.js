@@ -79,7 +79,7 @@ function run() {
   terminal.kbdCyrillic = false;
   encode("А", "rus", false);
   assert.strictEqual(terminal.kbdCyrillic, false);
-  assert.throws(() => encode("text", "auto", false), RangeError);
+  assert.throws(() => encode("text", "auto", false), error => error && error.name === "RangeError");
 
   const policy = loadModel33Policy();
   assert.deepStrictEqual(JSON.parse(JSON.stringify(policy("ab\r\nc", "line", false))),
@@ -90,7 +90,7 @@ function run() {
     { accepted: false, route: "off", text: "" });
   assert.deepStrictEqual(JSON.parse(JSON.stringify(policy("", "line", false))),
     { accepted: true, route: "line", text: "" });
-  assert.throws(() => policy("x", "unknown", false), RangeError);
+  assert.throws(() => policy("x", "unknown", false), error => error && error.name === "RangeError");
 
   console.log("All Text Input contract tests passed.");
 }
