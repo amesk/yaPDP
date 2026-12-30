@@ -36,10 +36,18 @@ var PasteClipboardAdapter = (function () {
             op.finished = true;
         }
 
+        function invalidate(op) {
+            if (op.invalidated) return;
+            op.invalidated = true;
+            if (op.resolveAbort) {
+                var resolve = op.resolveAbort;
+                op.resolveAbort = null;
+                resolve();
+            }
+        }
+
         function invalidateAll() {
-            operations.slice().forEach(function (op) {
-                op.invalidated = true;
-            });
+            operations.slice().forEach(invalidate);
         }
 
         var unregisterPause = registerPauseHandler("paste-clipboard-adapter", {
@@ -59,7 +67,17 @@ var PasteClipboardAdapter = (function () {
             var context = captureContext();
             if (isPaused()) return null;
 
-            var op = { context: context, invalidated: false, finished: false };
+            var resolveAbort;
+            var abortPromise = new Promise(function (resolve) {
+                resolveAbort = resolve;
+            });
+            var op = {
+                context: context,
+                invalidated: false,
+                finished: false,
+                abortPromise: abortPromise,
+                resolveAbort: resolveAbort
+            };
             operations.push(op);
             return op;
         }
@@ -108,8 +126,15 @@ var PasteClipboardAdapter = (function () {
                 return Promise.reject(error);
             }
 
-            return settle(op, Promise.resolve(pending).then(function (text) {
-                return processText(op, text);
+            var readResult = Promise.resolve(pending).then(function (text) {
+                return { kind: "text", text: text };
+            });
+            var abortedResult = op.abortPromise.then(function () {
+                return { kind: "aborted" };
+            });
+            return settle(op, Promise.race([readResult, abortedResult]).then(function (result) {
+                if (result.kind === "aborted") return aborted();
+                return processText(op, result.text);
             }));
         }
 
