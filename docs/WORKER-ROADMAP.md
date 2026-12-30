@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `2b87c636d7b5b57bb31e5241f2f187795088b9fb`; full CI #1131 green)  
+**Last reconciled:** 2026-12-30 (branch head `7705486cf3f8787debdbd9406e95060e06e22829`; CI #1134 failure corrected, full CI rerun pending)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head:** `2b87c636d7b5b57bb31e5241f2f187795088b9fb` (`2b87c63`; ASCII-clean Text Input policy tests).  
-**Latest CI:** [run #1131](https://github.com/amesk/yaPDP/actions/runs/52702104918), head `2b87c636d7b5b57bb31e5241f2f187795088b9fb`: Node 20 unit, Node 22 unit and the complete E2E suite all completed successfully.
+**Current branch/code/documentation head:** `7705486cf3f8787debdbd9406e95060e06e22829` (`7705486`; cross-realm-safe DL11 observer assertion).  
+**Latest completed CI:** [run #1134](https://github.com/amesk/yaPDP/actions/runs/52710257056), head `92aa587bcc9811b9ea03b8515beec1cc51d4fc27`: both unit jobs failed on a cross-realm `TypeError` assertion in `tests/dl11-host-contract.test.js`; E2E was skipped. The assertion is corrected in `7705486`; a new full CI run is required and is not yet confirmed.
 
 ### 5.1 Current stage and acceptance
 
@@ -129,7 +129,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Output/input audits complete; Paste backpressure seam implemented** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are tested; the browser bridge now exposes disposable per-unit queue-drained observers. PasteUtil delivery remains unchanged. |
+| Console / Terminal source audit | **Output/input audits complete; Paste backpressure seam implemented; CI rerun pending** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are tested; the browser bridge now exposes disposable per-unit queue-drained observers. PasteUtil delivery remains unchanged. |
 | Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
@@ -189,7 +189,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 **Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
 
-**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 are green on that code head. **Per-unit DL11 queue-drained observer:** implementation and focused tests are included in this change; CI is pending. It preserves the legacy unit-0 PaperTape AUTO callback and exposes disposable, FIFO-delivered observers for configured units 0/1/2. Runtime PasteUtil behavior is still unchanged. **Exact next task after this change passes full CI:** integrate the accepted text policies into pause-aware, bounded Paste delivery. Re-check host pause before each continuation and abort the remaining paste on pause; serialize or reject concurrent Paste operations per unit. Do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.13 and CONSOLE-TERMINAL-API.md §4.3. Do not merge PR #252 without explicit user approval.
+**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 are green on that code head. **Per-unit DL11 queue-drained observer:** implemented in `86804a6` through `92aa587`; CI #1134 exposed a cross-realm `TypeError` assertion mismatch in its test, corrected in `7705486` by checking `error.name`. No production behavior was changed by the correction. **Current gate:** rerun full CI (Node 20, Node 22 and E2E) on `7705486`; PasteUtil integration remains blocked until that run is green. Re-check host pause before each continuation and abort the remaining paste on pause; serialize or reject concurrent Paste operations per unit. Do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.13 and CONSOLE-TERMINAL-API.md §4.3. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
@@ -332,3 +332,11 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 - The next new seam should be an adapter-owned per-unit queue-drained observer, separate from `onConsoleInputDrained`, with FIFO-safe registration/disposal and tests proving its event boundary for every configured unit. It should report queue-drained/RBUF acceptance only; it must not claim guest consumption.
 - After that seam is accepted, PasteUtil can send a bounded batch, await the matching unit's queue-drained event, check host pause before every continuation, and abort rather than replay after resume. Concurrent paste operations on one unit need explicit serialization or rejection; do not allow ambiguous drain ownership.
 - Model 33 LOCAL remains a separate synchronous local-paper route; OFF rejects and LINE uses unit 0. No punch or physical-key effects. The terminal profile and IE15 layout/N2 state must be captured before the first asynchronous delivery boundary.
+
+
+### 5.9 CI failure triage — per-unit queue-drained observer (2026-12-30)
+
+- CI #1134 (run ID `52710257056`) on `92aa587bcc9811b9ea03b8515beec1cc51d4fc27` failed in both Node 20 and Node 22 at `tests/dl11-host-contract.test.js:226`; 205/206 test files passed and E2E was skipped.
+- Root cause: `createInputQueueDrainedObserverRegistry()` is evaluated in a VM realm, so its native `TypeError` is not an instance of the host realm's `TypeError`. The test's behavior expectation was correct; its constructor-identity assertion was not realm-safe.
+- Commit `7705486cf3f8787debdbd9406e95060e06e22829` changes the assertion to check `error.name === "TypeError"`, matching the established cross-realm assertion style used by Text Input tests. No production code or behavior changed.
+- **Current acceptance gate:** full CI on `7705486` (Node 20, Node 22 and complete E2E). Do not begin PasteUtil integration until it is green.
