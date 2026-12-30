@@ -607,3 +607,19 @@ The DOM-free clipboard lifecycle adapter is implemented in `src/paste-clipboard-
 The adapter is not yet loaded by `pdp11.html` and is not connected to PasteCoordinator, PasteUtil or any production paste entry point. This stage therefore does not change current browser behavior. StepEngine raw-byte input and PaperTape AUTO remain unchanged.
 
 **Next:** review adapter disposal/lifecycle ownership, then wire only the native VT textarea paste path through the adapter and existing coordinator, with focused integration tests. Continue separately with canvas Ctrl+V (capturing before asynchronous clipboard read), Model 33 and MobileInput `insertFromPaste`. Do not claim production integration until each path is migrated and tested.
+
+### 11.19 Request-aware shared clipboard adapter and CI #1161 (2026-12-30)
+
+The clipboard adapter now accepts a per-operation request:
+
+- `beginOperation(request)` passes the request to `captureContext(request)` synchronously, before any asynchronous clipboard read.
+- `read(readText, request)` and `pasteText(text, request)` preserve that request.
+- A dedicated test starts concurrent operations for different units and terminal profiles and verifies that each captured context remains associated with its own encode/deliver path.
+
+**Lifecycle ownership decision:** production should create one page-lifetime clipboard adapter. `EmulationControl.register(name, handler)` is keyed by handler name and a later registration with the same name replaces the earlier handler. Per-terminal adapter instances using a common fixed pause-handler name would therefore interfere with one another. A shared adapter avoids that collision; each operation supplies its own `{unit, dialect/profile}` request, and the capture callback resolves and snapshots the corresponding terminal state.
+
+**Full CI acceptance:** [run #1161](https://github.com/amesk/yaPDP/actions/runs/52816528666), run ID `52816528666`, exact HEAD `d2bc51e971af7d8ffab294b1672def8da949bee1`: Node 20 unit tests **passed**, Node 22 unit tests **passed**, complete E2E **passed**, overall **success**. PR #252 head was checked and matches this exact commit.
+
+**Production integration status:** unchanged. The adapter and coordinator are not loaded by `pdp11.html`; PasteUtil and browser paste handlers still use the legacy path.
+
+**Exact next task:** wire only the native VT textarea paste event through a single shared page-lifetime adapter and PasteCoordinator. Supply the logical unit and terminal profile as the request; capture the terminal instance and immutable encoding context synchronously (IE15 RUS/LAT and N2 included), encode through the pure Text Input policy, and deliver through bounded coordinator batches and owner-aware DL11 cancellation. Add dedicated tests for production context capture/routing and E2E coverage for clipboard paste. Do not yet change canvas Ctrl+V, Model 33 or MobileInput `insertFromPaste`. Keep StepEngine raw-byte input and PaperTape AUTO untouched.
