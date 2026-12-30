@@ -130,6 +130,17 @@ var PasteCoordinator = (function () {
                 }
 
                 return { status: "completed", count: bytes.length };
+            } catch (error) {
+                // enqueue() may fail after accepting only part of a batch.
+                // Roll back this operation's still-pending bytes without
+                // disturbing any other producer or an RBUF-accepted byte.
+                if (op.route === "dl11") {
+                    try { cancelInput(op.unit, op.owner); }
+                    catch (cancelError) {
+                        error.cancelError = cancelError;
+                    }
+                }
+                throw error;
             } finally {
                 cleanup(op);
             }

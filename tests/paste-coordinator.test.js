@@ -55,13 +55,14 @@ function makeHarness(options) {
             });
         },
         enqueue(unit, bytes, owner) {
-            if (options.enqueueError) throw options.enqueueError;
             const batch = Array.from(bytes);
             enqueues.push({ unit, bytes: batch, owner });
             if (batch.length) {
                 accepted.push({ unit, byte: batch[0], owner });
                 for (let i = 1; i < batch.length; i++) pending.push({ unit, byte: batch[i], owner });
             }
+            if (options.enqueueAfterPartialError) throw options.enqueueAfterPartialError;
+            if (options.enqueueError) throw options.enqueueError;
             return true;
         },
         cancelInput(unit, owner) {
@@ -253,6 +254,25 @@ async function testEnqueueFailureCleansUp() {
     coordinator.dispose();
 }
 
+async function testPartialEnqueueFailureCancelsOwnedRemainder() {
+    const failure = new Error("enqueue failed after partial acceptance");
+    const h = makeHarness({ enqueueAfterPartialError: failure });
+    const coordinator = create(h, 4);
+
+    await assert.rejects(
+        coordinator.paste({ unit: 0, bytes: [20, 21, 22, 23] }),
+        error => error === failure
+    );
+    assert.deepStrictEqual(h.accepted.map(x => x.byte), [20],
+        "a byte already accepted into RBUF is not rolled back");
+    assert.deepStrictEqual(h.pending, [],
+        "partially enqueued but not RBUF-accepted bytes are cancelled");
+    assert.strictEqual(h.cancellations.length, 1);
+    assert.strictEqual(h.cancellations[0].owner, h.enqueues[0].owner);
+    assert.strictEqual(h.activeSubscriptions, 0);
+    coordinator.dispose();
+}
+
 async function testPreexistingDrainCannotReleaseUnsentBatch() {
     const h = makeHarness({ staleDrainOnSubscribe: true });
     const coordinator = create(h, 1);
@@ -277,6 +297,7 @@ async function run() {
     await testLocalRouteStopsIfWriterTriggersPause();
     await testPauseBeforeStartAndDisposeDuringWait();
     await testEnqueueFailureCleansUp();
+    await testPartialEnqueueFailureCancelsOwnedRemainder();
     await testPreexistingDrainCannotReleaseUnsentBatch();
     console.log("All Paste coordinator tests passed.");
 }
