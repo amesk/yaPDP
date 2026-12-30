@@ -302,14 +302,23 @@ async function main() {
                 });
                 const keyDispatched = canvas.dispatchEvent(keyEvent);
 
+                // Clipboard reads are asynchronous. Wait for the Ctrl+V
+                // operation to reach the DL11 queue-drained boundary before
+                // starting another Paste on the same unit: the coordinator
+                // intentionally enforces per-unit single-flight.
+                const keyDeadline = Date.now() + 5000;
+                while ((calls.length < 1 || drainEvents < 1) && Date.now() < keyDeadline) {
+                    await new Promise(resolve => setTimeout(resolve, 10));
+                }
+
                 const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
                 Object.defineProperty(pasteEvent, "clipboardData", {
                     value: { getData: () => "C" }
                 });
                 const pasteDispatched = canvas.dispatchEvent(pasteEvent);
 
-                const deadline = Date.now() + 5000;
-                while ((calls.length < 2 || drainEvents < 2) && Date.now() < deadline) {
+                const pasteDeadline = Date.now() + 5000;
+                while ((calls.length < 2 || drainEvents < 2) && Date.now() < pasteDeadline) {
                     await new Promise(resolve => setTimeout(resolve, 10));
                 }
                 return {
