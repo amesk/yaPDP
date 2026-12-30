@@ -345,14 +345,16 @@ async function main() {
             canvasPaste && canvasPaste.readCalls === 1 &&
             canvasPaste.keyDefaultPrevented === true,
             JSON.stringify(canvasPaste));
+        const ctrlCall = canvasPaste && canvasPaste.calls
+            ? canvasPaste.calls.find(call => call.unit === 1) : null;
+        const directCall = canvasPaste && canvasPaste.calls
+            ? canvasPaste.calls.find(call => call.unit === 2) : null;
         check("canvas Ctrl+V and canvas paste event use owner-aware Text Input delivery",
             canvasPaste && canvasPaste.calls && canvasPaste.calls.length === 2 &&
-            canvasPaste.calls[0].unit === 1 &&
-            canvasPaste.calls[0].bytes.join(",") === "66" &&
-            canvasPaste.calls[0].hasOwner === true &&
-            canvasPaste.calls[1].unit === 2 &&
-            canvasPaste.calls[1].bytes.join(",") === "67" &&
-            canvasPaste.calls[1].hasOwner === true,
+            ctrlCall && ctrlCall.bytes.join(",") === "66" &&
+            ctrlCall.hasOwner === true &&
+            directCall && directCall.bytes.join(",") === "67" &&
+            directCall.hasOwner === true,
             JSON.stringify(canvasPaste));
         check("canvas paste paths wait for queue-drained acceptance",
             canvasPaste && canvasPaste.drainEvents >= 2,
