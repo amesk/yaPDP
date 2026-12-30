@@ -370,6 +370,14 @@ var StepEngine = (function () {
         outputContainsAfterSince: outputContainsAfterSince,
         sendBytes: sendBytes,
         runSteps: runSteps,
+        // Release the adapter-owned observer when the host tears down the
+        // StepEngine instance. Safe to call more than once.
+        disposeOutputObserver: function () {
+            if (outputObserverDisposer) {
+                outputObserverDisposer();
+                outputObserverDisposer = null;
+            }
+        },
         WAIT_TIMEOUT_MS: WAIT_TIMEOUT_MS,
         WAIT_POLL_MS: WAIT_POLL_MS,
     };
