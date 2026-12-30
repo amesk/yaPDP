@@ -828,9 +828,16 @@ var g60Keyboard = (function () {
       pane.addEventListener('paste', function (e) {
         e.preventDefault();
         var text = (e.clipboardData || window.clipboardData).getData('text');
-        // Route through the shared PasteUtil helper (CR/LF -> CR, 7-bit bytes);
-        // unit 0 is the operator console teletype.
-        if (text) PasteUtil.pasteIntoUnit(0, text);
+        // Model 33 Paste is Text Input, not a burst of physical key events:
+        // it obeys the captured CCU route and never punches or rings the bell.
+        if (text) {
+          try {
+            getPasteTextInputServices().pasteText(text, { profile: 'model33' })
+              .catch(reportPasteTextInputError);
+          } catch (error) {
+            reportPasteTextInputError(error);
+          }
+        }
       });
     }
   }
@@ -1136,6 +1143,20 @@ var pasteTextInputServices = null;
 
 function capturePasteTextInputContext(request) {
   request = request || {};
+
+  // The Model 33 is the operator console, not a VT-family terminal. Capture
+  // its CCU and configured text policy at the paste gesture, before encoding.
+  if (request.profile === 'model33') {
+    var config = (typeof Config !== 'undefined' && Config &&
+      typeof Config.get === 'function') ? Config.get() : null;
+    return Object.freeze({
+      unit: 0,
+      profile: 'model33',
+      mode: window.ttyMode,
+      upperCaseOnly: !!(config && config.upperCaseOnly)
+    });
+  }
+
   var unit = request.unit;
   var dialect = request.dialect;
   if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
@@ -1159,6 +1180,14 @@ function capturePasteTextInputContext(request) {
 
 function encodePasteTextInput(text, context) {
   if (!context) throw new TypeError("Paste encoding context is required");
+  if (context.profile === 'model33') {
+    var decision = model33TextInputPolicy(text, context.mode, context.upperCaseOnly);
+    return {
+      accepted: decision.accepted,
+      route: decision.route,
+      bytes: window.PasteUtil.textToBytes(decision.text, true)
+    };
+  }
   if (context.dialect === 'ie15') {
     var dialects = window.yapdpDialects;
     var ie15 = dialects && dialects.IE15;
@@ -1216,8 +1245,26 @@ function getPasteTextInputServices() {
       registerPauseHandler: registerPauseHandler,
       captureContext: capturePasteTextInputContext,
       encodeText: encodePasteTextInput,
-      deliver: function (context, bytes) {
-        return coordinator.paste({ unit: context.unit, bytes: bytes });
+      deliver: function (context, encoded) {
+        if (context.profile === 'model33') {
+          if (!encoded.accepted) {
+            return Promise.resolve({ status: "rejected", reason: "off", count: 0 });
+          }
+          if (encoded.route === 'local') {
+            if (typeof g60Console === 'undefined' || !g60Console ||
+                typeof g60Console.writeChar !== 'function') {
+              throw new Error("Model 33 local paper output is unavailable");
+            }
+            return coordinator.paste({
+              unit: 0,
+              route: "local",
+              bytes: encoded.bytes,
+              localWriter: function (code) { g60Console.writeChar(code); }
+            });
+          }
+          return coordinator.paste({ unit: 0, bytes: encoded.bytes });
+        }
+        return coordinator.paste({ unit: context.unit, bytes: encoded });
       }
     });
   } catch (error) {
@@ -1243,7 +1290,7 @@ function getPasteTextInputServices() {
 
 function reportPasteTextInputError(error) {
   if (window.console && typeof window.console.error === 'function') {
-    window.console.error("VT Text Input paste failed:", error);
+    window.console.error("Text Input paste failed:", error);
   }
 }
 
