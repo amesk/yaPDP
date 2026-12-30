@@ -37,16 +37,22 @@ var PasteCoordinator = (function () {
             resolve();
         }
 
+        function cancelOwnedInput(op) {
+            if (op.route !== "dl11" || !op.enqueueAttempted || op.cancelAttempted) return;
+            // Mark before calling the host: cancellation may throw after doing
+            // some work, so retrying could obscure the original failure.
+            op.cancelAttempted = true;
+            cancelInput(op.unit, op.owner);
+        }
+
         function abort(op, reason) {
             if (!op || op.cancelled || op.finished) return;
             op.cancelled = true;
             op.reason = reason;
-            if (op.route === "dl11") {
-                try {
-                    cancelInput(op.unit, op.owner);
-                } catch (error) {
-                    op.cancelError = error;
-                }
+            try {
+                cancelOwnedInput(op);
+            } catch (error) {
+                op.cancelError = error;
             }
             finishWait(op);
         }
@@ -118,6 +124,7 @@ var PasteCoordinator = (function () {
                         op.resolveDrain = resolve;
                     });
 
+                    op.enqueueAttempted = true;
                     var accepted = enqueue(op.unit, batch, op.owner);
                     if (accepted === false) {
                         op.resolveDrain = null;
@@ -134,11 +141,9 @@ var PasteCoordinator = (function () {
                 // enqueue() may fail after accepting only part of a batch.
                 // Roll back this operation's still-pending bytes without
                 // disturbing any other producer or an RBUF-accepted byte.
-                if (op.route === "dl11") {
-                    try { cancelInput(op.unit, op.owner); }
-                    catch (cancelError) {
-                        error.cancelError = cancelError;
-                    }
+                try { cancelOwnedInput(op); }
+                catch (cancelError) {
+                    error.cancelError = cancelError;
                 }
                 throw error;
             } finally {
@@ -196,7 +201,9 @@ var PasteCoordinator = (function () {
                 reason: null,
                 resolveDrain: null,
                 unsubscribe: null,
-                cancelError: null
+                cancelError: null,
+                enqueueAttempted: false,
+                cancelAttempted: false
             };
             active[unit] = op;
             return deliver(op, bytes, request.localWriter);
