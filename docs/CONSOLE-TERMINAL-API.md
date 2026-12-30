@@ -334,3 +334,21 @@ The request is an identifier/input to context capture, not the captured mutable 
 **Implementation and validation:** request-aware behavior is covered by the shared-adapter unit test for concurrent operations targeting distinct units/profiles. Full CI #1161 passed on exact HEAD `d2bc51e971af7d8ffab294b1672def8da949bee1` (Node 20, Node 22 and complete E2E).
 
 This is still a DOM-free adapter contract, not production wiring. The next integration increment is only the native VT textarea paste event, using one page-lifetime adapter and coordinator. Canvas Ctrl+V, Model 33 and MobileInput remain separate later migrations. StepEngine raw-byte input and PaperTape AUTO remain unchanged.
+
+
+## 4.9 Native VT textarea Text Input integration
+
+The native paste event on the VT-family terminal textareas is now connected to the shared page-lifetime clipboard adapter and PasteCoordinator.
+
+- `initVT52Page(unit, ..., dialect)` supplies the logical unit and dialect as a per-operation request. No active-focus lookup is used.
+- `capturePasteTextInputContext(request)` validates the request, resolves the terminal through `window.yapdpCore.terminals.get(unit)`, and freezes the operation context before encoding. For IE15 it snapshots `kbdCyrillic` as fixed `rus`/`lat` and snapshots `n2`.
+- `encodePasteTextInput()` uses the pure IE15 text encoder for 15IE. VT52/VT100 retain the existing 7-bit conversion behavior.
+- `getPasteTextInputServices()` lazily creates one page-lifetime coordinator and one page-lifetime clipboard adapter. The operation request remains per-call; pause lifecycle registration is not duplicated per terminal.
+- Delivery uses the existing owner-aware DL11 bridge, bounded batches and the per-unit queue-drained observer. On pause, unsent text is abandoned and only that operation's pending owner-tagged DL11 bytes are cancelled; bytes already accepted into RBUF remain device-owned.
+- The native paste event prevents default textarea insertion. Asynchronous failures are reported through the application console error path.
+
+**Acceptance:** full CI #1166, run ID `52822474649`, exact HEAD `af279557235e5c877bc1ac9a16c64f5241242c52`: Node 20 unit, Node 22 unit and complete E2E all passed. Dedicated `tests/paste-browser-adapter.test.js` coverage checks captured policy, dialect encoding, shared lifetime, pause/no-replay and request validation. `tests/e2e-vt100.js` checks the native textarea event, owner-aware enqueue and queue-drained delivery boundary.
+
+**Not included:** canvas Ctrl+V, Model 33 paste and MobileInput `insertFromPaste` remain separate migrations. StepEngine raw-byte input and PaperTape AUTO are unchanged.
+
+Next: migrate canvas Ctrl+V through the same adapter's asynchronous `read(readText, request)` entry point, ensuring context capture occurs before invoking `navigator.clipboard.readText()` and a pause during the read cannot result in delivery after Resume.
