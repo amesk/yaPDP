@@ -225,6 +225,15 @@ function browserConsoleOutputRouting() {
       "render", "hook:68", "queued:0:68", "console:vt52",
     ], "renderer failure is isolated from legacy hook, queued observers and activity");
   }
+  {
+    const h = loadConsoleOutput({
+      outputHook: () => { throw new Error("legacy hook failed"); },
+    });
+    assert.doesNotThrow(() => h.fn(0, { consoleType: "vt52" }, 0x46));
+    assert.deepStrictEqual(h.events, [
+      "vt:0:70", "queued:0:70", "console:vt52",
+    ], "legacy-hook failure is isolated from queued observers and activity");
+  }
 }
 
 drainedMeansMovedIntoRbuf();

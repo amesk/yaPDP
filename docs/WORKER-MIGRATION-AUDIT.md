@@ -352,19 +352,20 @@ Do not introduce a general-purpose scheduler framework. A small driver around th
 
 ## 11. Model 33, VT and LP11 host-coupling pass (2026-12-29)
 
-**Status:** source inspection only; no extraction or behavior change. This pass extends §§9–10 beyond the DL11/StepEngine seam. It is not yet a complete Console/Terminal contract.
+**Status:** source pass plus output-observer implementation follow-up (2026-12-30); the broader transport-neutral Console/Terminal adapter is not extracted. This section records the original seam and the accepted implementation that now sits on it.
 
 ### 11.1 Browser console routing
 
-In `src/browser-machine.js`, `consoleOutput(unit, cfg, ch)` is the current fan-out point:
+In `src/browser-machine.js`, `consoleOutput(unit, cfg, ch)` is the browser fan-out point:
 
-- Unit 0 routes bytes to `vt52Write(0, ch)` for VT52, IE15 and VT100 configurations, or to `g60ConsoleWrite(ch)` for the Model 33 path.
-- The same unit-0 byte is then passed to the optional `outputHook`; this is the current prompt-observation/automation tap.
-- Nonzero units route to `vt52Write(unit, ch)` and pulse `NavActivity`.
-- `makeConsole()` constructs the runtime `ConsoleDL11`, but its callbacks still close over browser presentation and automation globals: `consoleOutput`, `window.onConsoleInputDrained`, and `flushG60Console`.
-- `window.__yapdpBridge` exposes receive, BREAK, output-hook and serial-baud operations. The legacy `window.dlReceiveQueue`, `window.dlConsoleBreak` and `window.__consoleOutputHook` aliases remain gated by `?bridge=1`.
+- Unit 0 routes to the selected VT/IE-15/VT100 writer or Model 33 paper writer. Rendering remains synchronous for compatibility, but renderer exceptions are isolated.
+- The synchronous legacy `outputHook` runs after rendering and before console activity. It remains a replaceable unit-0-only callback; `setOutputHook(fn)` returns the previous callback.
+- Adapter-owned observers are separate: `subscribeOutput(fn, unit)` receives unit-tagged records through FIFO microtask delivery. Observer exceptions are isolated and cannot delay DL11 transmitter completion.
+- Units 1 and 2 route to their own VT writers, publish to matching observers, and pulse terminal activity; they do not invoke the legacy unit-0 hook.
+- `makeConsole()` still closes over browser presentation and host callbacks (`consoleOutput`, `window.onConsoleInputDrained`, and `flushG60Console`). The observer work has not made this a transport-neutral runtime adapter.
+- `window.__yapdpBridge` exposes receive, BREAK, legacy output-hook, observer subscription and serial-baud operations. The legacy `window.dlReceiveQueue`, `window.dlConsoleBreak` and `window.__consoleOutputHook` aliases remain gated by `?bridge=1`; the property aliases the same single legacy callback slot.
 
-**Finding:** the byte fan-out is a concrete host adapter seam, but it is not yet a transport-neutral Console API. In particular, output observation and visual rendering currently share one synchronous callback path. Preserve the observed ordering and per-unit identity while separating consumers; do not make renderer work part of DL11 transmitter timing.
+**Current finding:** output rendering and adapter observation now have separate timing/ownership lanes, but the renderer itself remains on the synchronous DL11 callback path. The legacy callback is also synchronous by compatibility contract and may extend that path. Only the adapter-owned observer lane is queued; do not describe the whole browser output path as non-blocking.
 
 ### 11.2 VT52 / VT100 / IE15
 
@@ -431,7 +432,7 @@ The host input paths converge on the DL11 receive queue, but they are not one im
 
 ### 11.8 Automation and public compatibility consumers
 
-- `src/step-engine.js` installs its output observer through `__yapdpBridge.setOutputHook(pushOutput)` (legacy `window.__consoleOutputHook` fallback), sends scenario bytes through `dlReceiveQueue(0, bytes)`, and separately clears G60 paper, paper tape, LP11 paper and VT screens. Scenario timing is pause-aware host time.
+- `src/step-engine.js` prefers `__yapdpBridge.subscribeOutput(pushOutput, 0)`; only older hosts fall back to the synchronous replaceable `setOutputHook()` or `window.__consoleOutputHook` slot. It exposes idempotent `disposeOutputObserver()`. The production StepEngine is a page-lifetime singleton shared by QuickBoot and SnapshotStore; individual scenarios do not own or dispose the observer. It sends scenario bytes through `dlReceiveQueue(0, bytes)`, and separately clears G60 paper, paper tape, LP11 paper and VT screens. Scenario timing is pause-aware host time.
 - QuickBoot and snapshot guided sequences consume StepEngine rather than implementing a separate console transport. The StepEngine API and scenario definitions are compatibility surfaces.
 - `src/reader.js` consumes `onConsoleInputDrained` and the bridge receive path; `src/pasteutil.js` consumes the bridge for arbitrary terminal units.
 - `?bridge=1` exposes legacy `window.dlReceiveQueue`, `window.dlConsoleBreak`, `window.__consoleOutputHook` and numbered terminal receive functions. These are explicitly supported tooling hooks and must be inventoried before any removal.
@@ -439,7 +440,19 @@ The host input paths converge on the DL11 receive queue, but they are not one im
 
 The exact LP11-focused test inventory is: `tests/lp11-cabinet-css.test.js`, `tests/lp11-compose.test.js`, `tests/lp11-online.test.js`, `tests/lp11-print-symmetry.test.js`, `tests/lp11-print.test.js`, `tests/lp11-scaling.test.js`, `tests/lp11-sheet-aspect.test.js`, and `tests/lp11-text.test.js`. Together with the G60 and E2E suites listed in §11.5, this is a substantial characterization base, but the tests should be classified by runtime/paper/rendering ownership before introducing a new contract.
 
-### 11.9 Audit conclusion and contract-design entry criteria
+### 11.9 Output-observer implementation follow-up (2026-12-30)
+
+The implementation and integration audit supersede the pre-implementation observations above where they describe the former synchronous composite callback:
+
+- Unit-0 order is renderer (exception-isolated) → synchronous legacy output hook (exception-isolated) → queued observer publication → activity pulse (exception-isolated).
+- Units 1 and 2 render → queued observer publication → terminal activity; the legacy output hook remains unit-0-only.
+- The `?bridge=1` property is a getter/setter alias of the same closure-owned legacy slot as `__yapdpBridge.setOutputHook()`; it is not a second registry.
+- StepEngine uses the observer subscription in the production browser host. Its explicit disposer is not called after each scenario because the singleton is shared across scenarios and snapshot flows. There is no separate in-page teardown owner today.
+- Focused coverage lives in `tests/console-output-observers.test.js`, `tests/dl11-host-contract.test.js`, and `tests/step-engine-console-contract.test.js`. The latter now also pins the old-host fallback and `?bridge=1` alias semantics.
+
+No runtime defect was found in the observer teardown or bridge ownership paths. The original source-audit findings remain useful historical context for why the adapter-owned observer lane was introduced.
+
+### 11.10 Audit conclusion and contract-design entry criteria
 
 The source pass now covers DL11 byte semantics, browser fan-out, VT52/VT100/IE15, Model 33/G60, LP11/paper, StepEngine, keyboard/paste/mobile input, paper-tape reader AUTO, and public bridge consumers.
 

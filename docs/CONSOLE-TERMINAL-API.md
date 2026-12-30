@@ -166,50 +166,25 @@ Existing device tests establish substantial guest-side behavior:
 | Input drain callback | `tests/dl11-host-contract.test.js` | Pins exact boundary: final byte moves from typeAhead into RBUF before guest RBUF read; unit-0-only. |
 | BREAK lifetime and reset/pause | `tests/dl11-break.test.js`, `tests/dl11-host-contract.test.js` | Pins 150 ms lifetime, retrigger, pause/resume, reset cancellation, flush callback and receive interrupt under IE. |
 | Output-hook chaining/order/errors | `tests/dl11-host-contract.test.js` | Pins `onOutput` before hook chain, installation order, exception isolation and full-chain clearing. |
-| Browser routing to VT / Model 33 | `tests/dl11-host-contract.test.js` | Pins unit-0 VT and Model 33 selection, tty1/tty2 routing, and current renderer-exception behavior. Browser composite callback exceptions currently suppress later prompt/activity calls. |
-| StepEngine prompt observation | `tests/step-engine-console-contract.test.js` | Pins bridge observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, `clearOutput()` absolute-position behavior, and the production bridge's single-slot replacement semantics. The observer updates its own buffer synchronously; however, production browser routing invokes it after the renderer in the same composite callback, so a renderer exception suppresses prompt observation. |
+| Browser routing to VT / Model 33 | `tests/dl11-host-contract.test.js` | Pins unit-0 VT and Model 33 selection, tty1/tty2 routing, renderer and legacy-hook exception isolation, queued observer publication, and activity indication. |
+| StepEngine prompt observation | `tests/step-engine-console-contract.test.js` | Pins adapter-owned observer registration, queued prompt-driven `waitFor`, output marks, phase-aware matching, `clearOutput()` absolute-position behavior, idempotent disposal, legacy bridge fallback, and the replaceable bridge slot/`?bridge=1` alias. |
 | Paper-tape AUTO and LP11 bridges | Existing subsystem tests/flows | Still review AUTO's dependency on the exact drain boundary; keep LP11 output separate. |
 | Reset/clear distinctions | Existing paths distributed | Still review current UI action ownership before consolidating or renaming. |
 
 These are characterization gaps, not evidence of defects. Do not change underlying semantics while adding tests.
 
-### StepEngine / bridge characterization
+### StepEngine / bridge integration audit (2026-12-30)
 
-`tests/step-engine-console-contract.test.js` additionally establishes:
+The output-observer implementation has been audited against the production browser bridge and all in-page StepEngine callers.
 
-- StepEngine installs its observer through `window.__yapdpBridge.setOutputHook(pushOutput)` when the bridge is available, with a legacy `window.__consoleOutputHook` fallback.
-- Prompt bytes delivered to the observer update StepEngine's private output buffer and release `waitFor`; output marks and phase-aware matching use that buffer.
-- `clearOutput()` clears retained text without rewinding the absolute output position, preventing stale output from satisfying later prompt phases.
-- The production bridge setter replaces its single callback slot and returns the previous callback. It does not chain callbacks itself; StepEngine does not retain or restore the returned callback, so an observer installed earlier can be displaced.
-- The StepEngine buffer is independent of terminal screen storage, but production delivery is not currently failure-isolated from rendering: the browser composite callback invokes the renderer before the prompt observer. A renderer exception prevents the observer from receiving that byte. This is a synchronous callback-order dependency, not evidence that StepEngine waits for a repaint.
+- The browser host always exposes `__yapdpBridge.subscribeOutput`; StepEngine prefers it and therefore does not occupy or replace the legacy output slot.
+- The legacy `setOutputHook(fn)` setter remains a synchronous, replaceable single slot and returns the previous callback. The `?bridge=1`-gated `window.__consoleOutputHook` property reads and writes that exact same slot. It is not a subscription API and is not part of the DL11 device hook chain.
+- StepEngine is a page-lifetime singleton shared by QuickBoot and SnapshotStore guided sequences. Individual `runSteps()` calls do not create or own observer registrations. There is currently no in-page host teardown path for the singleton; do not dispose it when one scenario completes. `disposeOutputObserver()` is the explicit idempotent lifetime boundary for a future host teardown or isolated embedding.
+- On hosts predating `subscribeOutput`, StepEngine retains its compatibility fallback to `setOutputHook` or `window.__consoleOutputHook`. That fallback necessarily inherits the legacy slot's replacement semantics and has no independent disposer. The production browser host does not take this fallback.
+- Production unit routing is explicit: unit 0 renders, invokes the synchronous legacy hook, publishes to queued observers, then pulses console activity; units 1 and 2 render, publish to queued observers, and pulse their own activity. The legacy hook remains unit-0-only.
+- Renderer and legacy-hook exceptions are isolated from later consumers. Observer callbacks are independently isolated during the registry drain. FIFO order, unit filtering, pending-record disposal, and StepEngine disposal are covered by focused tests.
 
-This test is characterization only; no runtime behavior was changed. The adapter design must make observer ownership and fan-out explicit rather than relying on the legacy setter's replacement semantics.
-
-### Bridge ownership audit and design constraints
-
-The production source confirms that two similarly named mechanisms are separate:
-
-- `ConsoleDL11.installOutputHook()` belongs to the device's `_outputHook` chain. DL11 `_emit()` calls the configured `onOutput` callback first, then this device-level chain.
-- `browser-machine.js` owns a separate closure variable, `outputHook`. `__yapdpBridge.setOutputHook(fn)` replaces that one slot and returns its previous value. The `?bridge=1`-gated `window.__consoleOutputHook` getter/setter aliases the same slot. It does not register with the DL11 hook chain.
-
-The browser routing order is currently:
-1. For unit 0, render to the selected VT/IE-15 or Model 33 path.
-2. Invoke the single bridge `outputHook`, if present.
-3. Pulse console navigation activity.
-4. For units 1 and 2, render to the corresponding VT writer and pulse terminal activity; the bridge output hook is not called for these units.
-
-The source audit found StepEngine as the in-page production caller of `setOutputHook()`. The `?bridge=1` property remains an explicitly supported external-tooling compatibility surface. Paste and PaperTape use the input/drain side of the bridge; they do not register output observers.
-
-**Implications for the adapter design:**
-
-- Do not conflate the DL11 device hook chain with the browser bridge's legacy single slot.
-- Keep `setOutputHook(fn)` and `window.__consoleOutputHook` replacement/return semantics intact for compatibility. Do not silently convert either into a subscription registry.
-- StepEngine needs an adapter-owned observer registration with an explicit lifetime/disposer; its prompt observer must not occupy or overwrite the legacy single slot.
-- Adapter-owned observers need deterministic registration order and independent exception isolation. A renderer exception must not suppress prompt observation or activity indication.
-- The current prompt hook is unit-0-only. Preserve that scope unless a concrete consumer requires a broader stream.
-- Delivery scheduling remains an open design decision. Synchronous observer delivery preserves immediate visibility but allows slow callbacks to extend the guest output path; queued/batched delivery protects guest execution but changes callback timing. The contract must explicitly choose and test this boundary, including the legacy tooling callback. Do not claim non-blocking fan-out while invoking arbitrary consumers synchronously.
-
-A narrow output-observer registry may be justified here; it is not a generic event bus. Its only purpose is independent observation of the existing console output stream, with explicit registration/disposal and no ownership of DL11 state or timing.
+The integration audit found no production lifecycle defect and no reason to add pagehide/unload disposal: the StepEngine singleton lives with the page, and pagehide is not a safe destruction signal for pages restored from the back-forward cache. The audit adds focused assertions for the previously uncovered `?bridge=1` alias, old-host fallback, and legacy-hook exception path; it does not change runtime behavior.
 
 ### Accepted output-observer delivery contract (implemented)
 
@@ -222,16 +197,16 @@ The source audit did not establish a safe basis for changing the timing of the p
 5. Registration returns an idempotent disposer. Disposing an observer prevents it from receiving future records, including records already queued but not yet dispatched. Disposing the registry cancels its logical delivery and clears pending records.
 6. StepEngine uses the adapter-owned `subscribeOutput(pushOutput, 0)` registration. Its prompt buffer, marks, phase matching and wait policy remain unchanged. `StepEngine.disposeOutputObserver()` exposes the idempotent disposer; after disposal no further output is delivered to that StepEngine observer.
 
-The split is deliberate: the legacy callback keeps same-stack timing; adapter-owned observers are queued. The adapter does not promise that legacy tooling is non-blocking. Microtask delivery is appropriate for StepEngine because it polls prompt state on a host timer; the new tests must prove that queued output is visible before the next prompt poll and that FIFO ordering/disposal/exception isolation hold.
+The split is deliberate: the legacy callback keeps same-stack timing; adapter-owned observers are queued. The adapter does not promise that legacy tooling is non-blocking. Microtask delivery is appropriate for StepEngine because it polls prompt state on a host timer; the tests prove queued output is visible before the next prompt poll and that FIFO ordering, disposal and exception isolation hold.
 
 
 
 ## 9. Implementation sequence and current status
 
-1. **DL11 and browser-routing characterization — complete for the currently identified host boundary.** `tests/dl11-host-contract.test.js` now pins queue-drain timing, BREAK flush/interrupt, output-hook ordering/error behavior, immediate output versus transmitter completion, and production `consoleOutput()` routing for console VT, Model 33, tty1 and tty2. Existing `tests/dl11-break.test.js` supplies BREAK lifetime/retrigger/pause/resume/reset coverage.
+1. **DL11 and browser-routing characterization — complete for the currently identified host boundary.** `tests/dl11-host-contract.test.js` pins queue-drain timing, BREAK flush/interrupt, output-hook ordering/error behavior, immediate output versus transmitter completion, and production `consoleOutput()` routing for console VT, Model 33, tty1 and tty2, including renderer and legacy-hook failure isolation. Existing `tests/dl11-break.test.js` supplies BREAK lifetime/retrigger/pause/resume/reset coverage.
 2. **StepEngine / PaperTape AUTO / clear ownership characterization — complete.** `tests/step-engine-console-contract.test.js` pins prompt observation, `waitFor`, output marks, phase-aware matching, clear semantics and the legacy bridge setter. `onDrained` remains the queue-to-RBUF acceptance boundary, not guest consumption; PaperTape AUTO relies on that boundary. LP11 output remains separate. `StepEngine.clearConsole()` clears presentation/punch output surfaces but does not clear the ASR input tape; QuickBoot separately stops the reader when entering its working state.
 3. **Output-observer ownership and delivery — implemented and accepted.** The bridge keeps the synchronous, replaceable legacy `setOutputHook()` slot and exposes a separate `subscribeOutput(fn, unit)` observer lane. Observers receive FIFO microtask delivery, are unit-filtered and exception-isolated, and return idempotent disposers. StepEngine uses the observer lane and exposes `disposeOutputObserver()`. Focused registry, StepEngine and browser-routing tests cover the contract. Full CI #1123 passed on branch head `0e802f0` (code head `9cd22e1`).
-4. **Integration audit — next.** Verify teardown through the real StepEngine lifecycle, legacy bridge replacement/return semantics (including `?bridge=1`), unit routing, observer behavior under queued delivery and renderer/consumer exceptions. Add targeted tests for uncovered cases; do not broaden the API or alter legacy timing without evidence and a separate rationale.
+4. **Integration audit — complete (2026-12-30).** Production bridge ownership, page-lifetime StepEngine usage, explicit observer disposal, legacy setter/alias semantics, compatibility fallback, per-unit routing, queued delivery and renderer/legacy/observer exception isolation have been checked. Added focused assertions for the alias, fallback and legacy-hook exception paths. No production behavior change was required.
 5. **Continue the minimal browser Console Adapter incrementally.** After the audit, identify the next missing contract from actual callers; preserve public globals, input/drain semantics, DL11 timing and VT/Model 33 behavior. Do not extract terminal or paper models absent a real non-DOM consumer.
 5. **Exercise headless composition.** Reuse the same contract with headless consumers where useful; do not create a second DL11 or scheduler.
 6. **Revisit terminal/paper model extraction only when a real non-DOM consumer (Three.js or text/headless) requires it.**

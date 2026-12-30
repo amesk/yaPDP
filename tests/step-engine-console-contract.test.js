@@ -55,7 +55,7 @@ function makeClock() {
     };
 }
 
-function loadEngine(clock, initialOutputHook) {
+function loadEngine(clock, initialOutputHook, supportsObservers = true) {
     let outputHook = initialOutputHook || null;
     const hookRegistrations = [];
     const observers = [];
@@ -67,13 +67,15 @@ function loadEngine(clock, initialOutputHook) {
             hookRegistrations.push({ installed: fn, previous });
             return previous;
         },
-        subscribeOutput(fn, unit) {
+        dlReceiveQueue() {}
+    };
+    if (supportsObservers) {
+        bridge.subscribeOutput = function (fn, unit) {
             const entry = { fn, unit: unit === undefined ? 0 : unit, active: true };
             observers.push(entry);
             return () => { entry.active = false; };
-        },
-        dlReceiveQueue() {}
-    };
+        };
+    }
     const sandbox = {
         console,
         Date: { now: () => clock.now() },
@@ -202,6 +204,65 @@ function testBrowserBridgeSetterIsAReplaceableSlot() {
         "the old callback remains callable only if the caller retained it");
 }
 
+function testBridgeEnabledLegacyPropertyAliasesOutputHook() {
+    const source = fs.readFileSync(
+        path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
+    const aliasMarker = 'Object.defineProperty(window, "__consoleOutputHook", {';
+    const aliasStart = source.indexOf(aliasMarker);
+    assert.ok(aliasStart >= 0, "the ?bridge=1 compatibility property is installed");
+    const aliasEnd = source.indexOf("});", aliasStart);
+    assert.ok(aliasEnd > aliasStart, "the compatibility property descriptor is complete");
+
+    const sandbox = { outputHook: () => "initial", window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(source.slice(aliasStart, aliasEnd + 3), sandbox);
+    const descriptor = Object.getOwnPropertyDescriptor(
+        sandbox.window, "__consoleOutputHook");
+    const aliasCallback = () => "alias";
+    const bridgeCallback = () => "bridge";
+
+    assert.strictEqual(descriptor.get(), sandbox.outputHook,
+        "the legacy property getter reads the bridge's single callback slot");
+    descriptor.set(aliasCallback);
+    assert.strictEqual(sandbox.outputHook, aliasCallback,
+        "the legacy property setter replaces that same slot");
+
+    const bridgeMarker = "setOutputHook: function (fn) {";
+    const bridgeStart = source.indexOf(bridgeMarker);
+    const fnStart = source.indexOf("function (fn)", bridgeStart);
+    const open = source.indexOf("{", fnStart);
+    let depth = 0;
+    let end = open;
+    for (; end < source.length; end++) {
+        if (source[end] === "{") depth++;
+        else if (source[end] === "}" && --depth === 0) break;
+    }
+    const setter = vm.runInContext(
+        "(" + source.slice(fnStart, end + 1) + ")", sandbox);
+
+    assert.strictEqual(setter(bridgeCallback), aliasCallback,
+        "setOutputHook returns the callback most recently installed through the alias");
+    assert.strictEqual(descriptor.get(), bridgeCallback,
+        "the alias getter sees callbacks installed through setOutputHook");
+}
+
+function testStepEngineLegacyBridgeFallback() {
+    const clock = makeClock();
+    let displacedCalls = 0;
+    const displaced = () => { displacedCalls++; };
+    const loaded = loadEngine(clock, displaced, false);
+
+    assert.strictEqual(loaded.hookRegistrations.length, 1,
+        "older hosts without subscribeOutput retain the legacy setter fallback");
+    assert.strictEqual(loaded.hookRegistrations[0].previous, displaced,
+        "the fallback setter reports the callback it replaces");
+    loaded.emitOutput(Array.from("login:", (ch) => ch.charCodeAt(0)));
+    assert.strictEqual(loaded.engine.outputContains("login:"), true,
+        "the legacy fallback still feeds StepEngine prompt matching");
+    assert.strictEqual(displacedCalls, 0,
+        "the fallback preserves the historical single-slot replacement behavior");
+}
+
 function testOutputMarksAndClearBuffer() {
     const clock = makeClock();
     const loaded = loadEngine(clock);
@@ -234,6 +295,8 @@ function testOutputMarksAndClearBuffer() {
 (async function main() {
     await testBridgeObserverFeedsPromptWait();
     testBrowserBridgeSetterIsAReplaceableSlot();
+    testBridgeEnabledLegacyPropertyAliasesOutputHook();
+    testStepEngineLegacyBridgeFallback();
     testOutputMarksAndClearBuffer();
     console.log("step-engine-console-contract: all tests passed");
 })().catch((error) => {

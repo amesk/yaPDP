@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (code head `9cd22e1`; documentation head `0e802f0`; full CI #1123 passed on the documentation head, including all current code)  
+**Last reconciled:** 2026-12-30 (code head `9cd22e1`; documentation head `1ae04ed`; full CI #1124 passed on the documentation head, including all current code)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current code head:** `9cd22e1c39c5d6c79f02339956822a2c3692d914` (`9cd22e1`; StepEngine observer teardown). **Current branch/documentation head:** `0e802f018a2f258950d45e3de4fb408e7647277e` (`0e802f0`).  
-**Latest completed full CI:** [run #1123](https://github.com/amesk/yaPDP/actions/runs/52667225173), head `0e802f018a2f258950d45e3de4fb408e7647277e`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite). Run #1122 for code head `9cd22e1` was cancelled when the docs commit triggered #1123; #1123 validates the same code plus documentation.
+**Current code head:** `9cd22e1c39c5d6c79f02339956822a2c3692d914` (`9cd22e1`; StepEngine observer teardown). **Current branch/documentation head:** `1ae04ede13bca44585918abcea71acee1db29780` (`1ae04ed`; Console API status reconciliation).  
+**Latest completed full CI:** [run #1124](https://github.com/amesk/yaPDP/actions/runs/52671928668), head `1ae04ede13bca44585918abcea71acee1db29780`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite). Run #1123 also passed on the prior documentation head; #1124 validates the current branch head.
 
 ### 5.1 Current stage and acceptance
 
@@ -130,7 +130,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
-| Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1123 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
+| Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -183,22 +183,21 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Next task: perform the integration audit of observer teardown and legacy bridge behavior against the accepted implementation; inspect the actual browser bridge and StepEngine lifecycle paths, identify any remaining ownership/ordering edge cases, and add focused tests only where the current coverage does not establish the contract. Then reconcile `docs/CONSOLE-TERMINAL-API.md` and this roadmap with the audit findings and choose the next Console/Terminal task from the remaining gaps. Full CI #1123 is green on the current branch head. Do not merge PR #252 without explicit user approval.**
+**Output-observer integration audit: complete (2026-12-30).** The production bridge, StepEngine singleton lifetime, explicit observer disposer, legacy setter/`?bridge=1` alias, old-host fallback, unit routing, queued delivery and renderer/legacy/observer exception isolation were checked. No production lifecycle defect was found and no runtime behavior change was required. Focused tests now cover the alias, fallback and legacy-hook exception paths. The Console API, migration audit and this roadmap have been reconciled; full CI #1124 is green on the current branch head.
+
+**Next task: trace the host-side console input path end-to-end** across physical keyboard/terminal input, paste, mobile input and paper-tape reader AUTO. Map each caller to the bridge/device boundary, distinguish byte enqueue from queue-drained/RBUF acceptance and guest consumption, and identify the smallest missing host-neutral input contract. This is a source audit and characterization step first; do not change input timing or public APIs until a concrete gap is demonstrated. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
 Accepted findings:
-- `tests/step-engine-console-contract.test.js` pins bridge observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, and `clearOutput()` retaining absolute position while clearing retained text.
-- Production `__yapdpBridge.setOutputHook()` replaces one mutable callback and returns the previous callback; it does not itself chain. StepEngine ignores the returned callback and does not restore the displaced observer.
-- StepEngine maintains its own output buffer, but production browser routing calls the renderer before the prompt observer in one composite callback. A renderer exception suppresses prompt observation and activity indication. The observer is not waiting for repaint completion, but its delivery is still coupled to the renderer callback's success.
+- `tests/step-engine-console-contract.test.js` pins adapter-owned observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, `clearOutput()` absolute-position behavior, idempotent disposal, the old-host fallback and the legacy property alias.
+- The production browser bridge's `setOutputHook(fn)` replaces one mutable callback and returns the previous callback. The `?bridge=1` property aliases that same slot. Neither is a subscription registry.
+- StepEngine is a page-lifetime singleton shared by QuickBoot and SnapshotStore. Individual scenarios do not dispose its observer; the explicit disposer is reserved for a future host teardown/embedding lifetime. No current in-page teardown owner exists.
+- Browser routing isolates renderer and legacy-hook failures before queued adapter observers and activity indication. Units 1/2 publish to their own unit-filtered observer stream; the legacy hook remains unit-0-only.
 - PaperTape AUTO depends on `onDrained` firing when the final queued byte has entered RBUF, before guest RBUF read. It is not a guest-consumption acknowledgement.
 - `StepEngine.clearConsole()` clears presentation and punch-output surfaces, not the ASR input tape. QuickBoot separately stops the reader when entering its working state. LP11/printer output remains a separate subsystem and must not be routed through DL11.
 
-Source audit findings now clarify the ownership split:
-- `ConsoleDL11.installOutputHook()` is a DL11 device-level hook chain; it is not the same mechanism as the browser bridge output slot.
-- `browser-machine.js` owns a separate single `outputHook` variable. `__yapdpBridge.setOutputHook(fn)` replaces it and returns the previous callback; the `?bridge=1` `window.__consoleOutputHook` property aliases the same slot.
-- Current unit-0 order is renderer → legacy output hook → activity pulse. Units 1/2 render and pulse activity but do not reach the bridge output hook.
-- StepEngine is the in-page production caller of `setOutputHook()` found in the source audit. The `?bridge=1` property remains a supported external-tooling compatibility surface. Paste and PaperTape consume input/drain APIs, not output observers.
+The original pre-implementation renderer/observer coupling finding is superseded by the accepted queued observer lane described in `docs/CONSOLE-TERMINAL-API.md` and the implementation follow-up in `§11.9` of this audit.
 
 Before coding, specify and test the ownership model:
 1. Define an adapter-owned output observer registration and explicit disposal lifetime for StepEngine; it must not occupy the legacy single slot.
