@@ -295,30 +295,28 @@ async function main() {
             });
 
             try {
-                const canvas = document.getElementById("vt52-console-screen");
-                if (!canvas) return { error: "console canvas missing" };
+                // Use separate serial units: the preceding native textarea
+                // paste leaves its byte in console RBUF until the guest reads
+                // it. Backpressure must not be bypassed merely to make this
+                // test's second operation drain.
+                const ctrlCanvas = document.querySelector("#page-vt52 canvas");
+                const directCanvas = document.querySelector("#page-vt52-2 canvas");
+                if (!ctrlCanvas || !directCanvas) {
+                    return { error: "one of the user-terminal canvases is missing" };
+                }
                 const keyEvent = new KeyboardEvent("keydown", {
                     bubbles: true, cancelable: true, key: "v", ctrlKey: true
                 });
-                const keyDispatched = canvas.dispatchEvent(keyEvent);
-
-                // Clipboard reads are asynchronous. Wait for the Ctrl+V
-                // operation to reach the DL11 queue-drained boundary before
-                // starting another Paste on the same unit: the coordinator
-                // intentionally enforces per-unit single-flight.
-                const keyDeadline = Date.now() + 5000;
-                while ((calls.length < 1 || drainEvents < 1) && Date.now() < keyDeadline) {
-                    await new Promise(resolve => setTimeout(resolve, 10));
-                }
+                const keyDispatched = ctrlCanvas.dispatchEvent(keyEvent);
 
                 const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
                 Object.defineProperty(pasteEvent, "clipboardData", {
                     value: { getData: () => "C" }
                 });
-                const pasteDispatched = canvas.dispatchEvent(pasteEvent);
+                const pasteDispatched = directCanvas.dispatchEvent(pasteEvent);
 
-                const pasteDeadline = Date.now() + 5000;
-                while ((calls.length < 2 || drainEvents < 2) && Date.now() < pasteDeadline) {
+                const deadline = Date.now() + 5000;
+                while ((calls.length < 2 || drainEvents < 2) && Date.now() < deadline) {
                     await new Promise(resolve => setTimeout(resolve, 10));
                 }
                 return {
@@ -344,10 +342,10 @@ async function main() {
             JSON.stringify(canvasPaste));
         check("canvas Ctrl+V and canvas paste event use owner-aware Text Input delivery",
             canvasPaste && canvasPaste.calls && canvasPaste.calls.length === 2 &&
-            canvasPaste.calls[0].unit === 0 &&
+            canvasPaste.calls[0].unit === 1 &&
             canvasPaste.calls[0].bytes.join(",") === "66" &&
             canvasPaste.calls[0].hasOwner === true &&
-            canvasPaste.calls[1].unit === 0 &&
+            canvasPaste.calls[1].unit === 2 &&
             canvasPaste.calls[1].bytes.join(",") === "67" &&
             canvasPaste.calls[1].hasOwner === true,
             JSON.stringify(canvasPaste));
