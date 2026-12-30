@@ -137,7 +137,9 @@ async function testReadRejectionCleansUp() {
     const h = makeHarness();
     const failure = new Error("clipboard denied");
     await assert.rejects(h.adapter.read(() => Promise.reject(failure)), error => error === failure);
-    assert.deepStrictEqual(await h.adapter.read(() => Promise.resolve("next")), {\n        status: "completed", count: 4\n    });
+    assert.deepStrictEqual(await h.adapter.read(() => Promise.resolve("next")), {
+        status: "completed", count: 4
+    });
     assert.strictEqual(h.delivered.length, 1, "a later operation can start after rejection");
     h.adapter.dispose();
 }
