@@ -498,3 +498,19 @@ The first implementation stage adds two pure production helpers without changing
 Dedicated tests load these production functions and cover fixed-layout mixed-script behavior, unsupported characters, normalization, order, no live-layout mutation, N2's unavailable hard-sign cell, and Model 33 OFF/LOCAL/LINE plus uppercase transformation.
 
 This is deliberately not PasteUtil integration. The current paste path still has its legacy 7-bit masking/direct-queue behavior until the separate host-delivery stage is designed and tested. PaperTape AUTO and StepEngine raw-byte input are untouched.
+
+
+### 11.13 Paste backpressure boundary and per-unit drain finding (2026-12-30)
+
+The post-policy integration audit traced the real DL11 acceptance signal:
+
+- `ConsoleDL11.receive(bytes)` appends bytes to `typeAhead`; the device feeds them one at a time.
+- `_pump()` shifts a byte only after `_acceptChar()` succeeds. When the queue becomes empty, `onDrained()` is called after that byte has been accepted into RBUF. The guest may not yet have read RBUF. This is queue-drained/RBUF-acceptance, not guest consumption.
+- `browser-machine.js` currently supplies `onDrained` only for unit 0 and forwards it to the legacy `window.onConsoleInputDrained` callback. PaperTape AUTO relies on this exact callback.
+- Therefore the legacy callback is not a reusable Paste subscription and does not cover units 1/2. Paste must not replace it or modify PaperTape AUTO semantics.
+
+**Required new seam:** an adapter-owned per-unit observer for the DL11 input queue-drained event, distinct from the legacy unit-0 callback. It must preserve per-unit identity, define registration/disposal and exception behavior, and be covered by focused tests for units 0/1/2. The event contract is strictly “typeAhead became empty after a byte was accepted into RBUF”; it must not be described as guest consumption.
+
+**Paste producer implications:** send a bounded batch to one unit, wait for that unit's queue-drained notification before sending the next batch, and re-check host pause before every continuation. A pause aborts the remaining operation; it must not leave a replay queue for resume. Multiple simultaneous paste operations targeting one unit must be serialized or explicitly rejected so a drain notification cannot be attributed to the wrong producer. Model 33 LOCAL is a separate local-paper path and does not use DL11 drain; Model 33 OFF rejects and LINE uses unit 0. Capture terminal profile, IE15 RUS/LAT and N2, Model 33 CCU mode and Upper-Case-Only setting before asynchronous delivery begins.
+
+No production code changed in this audit. The next implementation increment is the per-unit queue-drained observer and its unit tests; PasteUtil wiring follows only after that contract passes focused and full CI.

@@ -247,3 +247,10 @@ The first policy stage is implemented without changing PasteUtil delivery:
 - These are text-policy decisions, not raw-byte automation or data-loading interfaces.
 
 PasteUtil still uses the legacy path. Pause-aware delivery, batching/backpressure and integration/E2E coverage are the next stage; paper-tape AUTO and StepEngine raw-byte semantics remain separate.
+
+
+## 4.3 DL11 input queue-drained observer required for Paste
+
+The existing `onConsoleInputDrained` callback is a legacy unit-0 callback used by PaperTape AUTO. Its event occurs when the DL11 `typeAhead` queue becomes empty after the final byte has been accepted into RBUF; it is not guest consumption. Browser wiring does not expose this callback for units 1/2.
+
+Paste batching must not take ownership of or replace that legacy callback. The next adapter increment is a separate, adapter-owned, per-unit queue-drained observer with explicit registration/disposal and exception isolation. It reports only the queue-empty/RBUF-acceptance boundary and preserves the legacy unit-0 callback unchanged. A paste producer can then send one bounded batch and wait for the matching unit's event before continuing. Concurrent paste producers on the same unit require serialization or explicit rejection.

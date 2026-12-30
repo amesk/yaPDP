@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `0741595a6dba518ff2280469e9bc24f78a328271`; CI #1130 failed on the exact head due to 20 Cyrillic literals in source/test files; correction is being prepared)  
+**Last reconciled:** 2026-12-30 (branch head `2b87c636d7b5b57bb31e5241f2f187795088b9fb`; full CI #1131 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head before this reconciliation:** `0741595a6dba518ff2280469e9bc24f78a328271` (`0741595`; documentation ASCII-guard correction).  
-**Latest CI:** [run #1130](https://github.com/amesk/yaPDP/actions/runs/52700666189), head `0741595a6dba518ff2280469e9bc24f78a328271`: Node 20 and Node 22 unit jobs failed in `ascii-guard.test.js`; 205/206 test files passed; E2E was skipped. The previous documentation-only correction removed the 23 documentation hits but exposed 20 remaining Cyrillic literals in `src/dialect/ie15.js` and `tests/text-input-contract.test.js`. Earlier accepted full CI #1125 remains green on its own head.
+**Current branch/code/documentation head:** `2b87c636d7b5b57bb31e5241f2f187795088b9fb` (`2b87c63`; ASCII-clean Text Input policy tests).  
+**Latest CI:** [run #1131](https://github.com/amesk/yaPDP/actions/runs/52702104918), head `2b87c636d7b5b57bb31e5241f2f187795088b9fb`: Node 20 unit, Node 22 unit and the complete E2E suite all completed successfully.
 
 ### 5.1 Current stage and acceptance
 
@@ -129,7 +129,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Output audit complete; input source audit complete, Paste implementation pending** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.11 covers DL11/output observers and the end-to-end input paths. The Paste/Text Input contract is agreed; implementation and focused characterization remain pending. |
+| Console / Terminal source audit | **Output and input audits complete; Paste integration design in progress** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are implemented and tested; PasteUtil delivery is not yet wired. The per-unit DL11 queue-drained seam must be characterized before bounded batching. |
 | Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
@@ -189,7 +189,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 **Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
 
-**Pure Text Input policy stage:** implemented in `e41af54` and corrected in `e02c17c`; focused policy tests passed, but full CI remains blocked by ASCII guard violations. The latest run found 20 remaining Cyrillic literals in the production comment and focused tests after the documentation-only fix. These are being converted to ASCII `U+XXXX` escapes/references without weakening the guard. After a full green CI including E2E, design and characterize the PasteUtil integration boundary. Do not change raw-byte callers or paper-tape AUTO drain semantics. Do not merge PR #252 without explicit user approval.
+**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 are green on the exact current head. Runtime PasteUtil behavior is still unchanged. The source-level integration audit identified a required backpressure boundary: browser-machine currently exposes `onConsoleInputDrained` only for unit 0, and DL11 invokes it when the final typeAhead byte has entered RBUF—not when the guest consumes it. PaperTape AUTO owns that legacy callback. Do not reuse or replace it for Paste, and do not assume it serves units 1/2. **Exact next task:** design and unit-test an adapter-owned, per-unit DL11 input-queue-drained observer that preserves the legacy unit-0 callback unchanged; then use it as the bounded-batch continuation signal for Paste. Preserve pause-aborts-delivery semantics, and do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.13 and CONSOLE-TERMINAL-API.md §4.3. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
@@ -321,3 +321,14 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 - The first ASCII-only correction fixed the three documentation files but did not account for Cyrillic literals in `src/dialect/ie15.js` and `tests/text-input-contract.test.js` (20 hits). The production encoder already uses Unicode escapes in its mapping table; test inputs are now aligned with that source convention.
 - Keep the guard strict. Do not whitelist the new source/test files and do not weaken the test. The next commit replaces the remaining literals with ASCII `U+XXXX` notation / JavaScript Unicode escapes while preserving the exact test coverage.
 - **Exit condition:** rerun both unit matrices and the complete E2E suite on the corrected head before starting PasteUtil integration.
+
+
+### 5.8 Text Input integration boundary audit (2026-12-30)
+
+- CI #1131 (`52702104918`) passed on exact head `2b87c636d7b5b57bb31e5241f2f187795088b9fb`: Node 20 unit, Node 22 unit and all E2E suites.
+- `IE15.encodeText()` and `model33TextInputPolicy()` are pure, dedicated-tested policy helpers. They are not yet connected to PasteUtil; the existing paste handlers still use the legacy conversion and direct queue path.
+- The current `ConsoleDL11` `onDrained` callback is configured by `browser-machine.js` only for unit 0 and is forwarded to the legacy `window.onConsoleInputDrained` slot. In `src/devices/dl11.js`, it fires after the last `typeAhead` byte has been accepted into RBUF. It does not mean that the guest has read RBUF.
+- `PaperTape AUTO` depends on that exact legacy unit-0 callback. Paste must not overwrite, consume, or change its lifecycle. The callback also cannot provide backpressure for user terminals 1/2.
+- The next new seam should be an adapter-owned per-unit queue-drained observer, separate from `onConsoleInputDrained`, with FIFO-safe registration/disposal and tests proving its event boundary for every configured unit. It should report queue-drained/RBUF acceptance only; it must not claim guest consumption.
+- After that seam is accepted, PasteUtil can send a bounded batch, await the matching unit's queue-drained event, check host pause before every continuation, and abort rather than replay after resume. Concurrent paste operations on one unit need explicit serialization or rejection; do not allow ambiguous drain ownership.
+- Model 33 LOCAL remains a separate synchronous local-paper route; OFF rejects and LINE uses unit 0. No punch or physical-key effects. The terminal profile and IE15 layout/N2 state must be captured before the first asynchronous delivery boundary.
