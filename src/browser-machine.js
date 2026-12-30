@@ -273,8 +273,8 @@
             var batch = pending;
             pending = [];
             batch.forEach(function (record) {
-                observers.slice().forEach(function (entry) {
-                    if (!entry.active || entry.unit !== record.unit) return;
+                record.observers.forEach(function (entry) {
+                    if (!entry.active) return;
                     try { entry.callback(record.unit); }
                     catch (e) { /* isolate observers */ }
                 });
@@ -306,7 +306,9 @@
                 };
             },
             publish: function (unit) {
-                pending.push({ unit: unit });
+                // Freeze recipients at event time: a later subscription must
+                // not observe a drain that happened before it was registered.
+                pending.push({ unit: unit, observers: observers.slice() });
                 if (scheduled) return;
                 scheduled = true;
                 schedule(drain);
