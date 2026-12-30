@@ -153,6 +153,14 @@ async function testBridgeObserverFeedsPromptWait() {
     loaded.flushObservers();
     assert.strictEqual(loaded.engine.outputContains("login:"), true,
         "the queued observer feeds the StepEngine prompt buffer");
+    loaded.engine.disposeOutputObserver();
+    loaded.engine.disposeOutputObserver();
+    assert.strictEqual(loaded.observers[0].active, false,
+        "StepEngine exposes idempotent observer teardown");
+    loaded.emitOutput(Array.from("ignored", (ch) => ch.charCodeAt(0)));
+    loaded.flushObservers();
+    assert.strictEqual(loaded.engine.outputContains("ignored"), false,
+        "disposed StepEngine no longer receives queued output");
     clock.advanceTo(10);
     assert.deepStrictEqual(sent, [[114, 111, 111, 116, 13]],
         "the prompt observer releases the waiting input step");
