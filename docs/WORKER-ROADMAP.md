@@ -424,3 +424,14 @@ Coordinator review additions: synchronous observer-registration failure does not
 **Exact next task:** finish the coordinator contract review for the browser integration boundary, specifically the asynchronous clipboard race: capture terminal/unit/profile and all mutable encoding/routing policy before `navigator.clipboard.readText()` can yield; ensure a host pause between the paste gesture and clipboard resolution aborts rather than starting delivery after resume. Also verify enqueue synchronous throw and cancellation error reporting semantics against the injected host contract. Then implement the smallest production adapter step in `PasteUtil`, retaining legacy behavior until each path is migrated and tested. Do not change StepEngine raw-byte input or PaperTape AUTO.
 
 Current implementation remains a DOM-free coordinator and is **not yet wired into production PasteUtil or browser paste handlers**. PR #252 remains open; do not merge without explicit user approval.
+
+
+### Latest CI and next-step checkpoint — 2026-12-30
+
+- Implementation HEAD reviewed: `06106e8a68c7ed960d173950a598e9cf844b813e`.
+- Full CI #1146: [run 52773891566](https://github.com/amesk/yaPDP/actions/runs/52773891566) — Node 20 unit, Node 22 unit and full E2E all **success**.
+- Coordinator edge-case review has added tests for subscribe failure, pre-enqueue disposal, cancellation failure/no retry and independent cross-unit concurrency.
+- Documentation reconciliation commits: `dc86b71` (roadmap), `9bce199` (migration audit), `fa6726d` (console/terminal API).
+- Exact next task: integrate the existing DOM-free coordinator into the PasteUtil/browser paste path, beginning with an adapter design that captures terminal/unit/profile and all mutable policy before any asynchronous clipboard read. Explicitly test pause while clipboard read is pending (abort; never enqueue on resume), synchronous enqueue failure, cancellation failure, and terminal policy snapshots. Keep StepEngine raw-byte input and PaperTape AUTO unchanged.
+- Current production state remains legacy PasteUtil direct queue delivery; do not describe coordinator as wired until that migration and its tests land.
+
