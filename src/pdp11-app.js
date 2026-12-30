@@ -950,11 +950,10 @@ function installVT52Keyboard(unit, pageId, dialect) {
     if (code === 13) { sendToUnit([13]); e.preventDefault(); return; }
     if (code === 8) { sendToUnit([8]); e.preventDefault(); return; }
 
-    // Ctrl+V: paste from the native clipboard into the terminal. In canvas mode
-    // the browser has no native paste shortcut (focus sits on the canvas), so
-    // read the clipboard explicitly and feed the bytes through the receive
-    // queue with CR/LF normalization. In text mode this handler never runs
-    // (focus is on the textarea), where the native paste event is used instead.
+    // Ctrl+V: canvas mode has no editable target for the browser's native paste
+    // action, so read the clipboard explicitly. The shared Text Input adapter
+    // snapshots this terminal's policy before invoking the asynchronous read;
+    // text mode uses the native textarea paste event below.
     if (e.ctrlKey && !e.altKey && (e.key === 'v' || e.key === 'V' || code === 86)) {
       e.preventDefault();
       if (typeof navigator !== 'undefined' && navigator.clipboard &&
@@ -1023,7 +1022,8 @@ function installVT52Keyboard(unit, pageId, dialect) {
     }
   });
 
-  // Paste handler for this VT52 page's canvas
+  // Direct paste events on the canvas use the same Text Input policy and
+  // pause-aware coordinator as Ctrl+V and native textarea paste.
   var crt = document.querySelector('#' + pageId + ' canvas');
   if (crt) {
     crt.addEventListener('paste', function (e) {
