@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `e02c17c13e38e29fbfa2265248b5a017d8293556`; latest CI #1126 failed on the exact head; documentation-only ASCII-guard correction is being prepared)  
+**Last reconciled:** 2026-12-30 (branch head `0741595a6dba518ff2280469e9bc24f78a328271`; CI #1130 failed on the exact head due to 20 Cyrillic literals in source/test files; correction is being prepared)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head before this reconciliation:** `e02c17c13e38e29fbfa2265248b5a017d8293556` (`e02c17c`; cross-realm Text Input policy test correction).  
-**Latest CI:** [run #1126](https://github.com/amesk/yaPDP/actions/runs/52695455566), head `e02c17c13e38e29fbfa2265248b5a017d8293556`: Node 20 and Node 22 unit jobs failed in `ascii-guard.test.js`; 205/206 test files passed; E2E was skipped. The failure is 23 Cyrillic characters in three English architecture documents, not a runtime test failure. Earlier accepted full CI #1125 remains green on its own head.
+**Current branch/code/documentation head before this reconciliation:** `0741595a6dba518ff2280469e9bc24f78a328271` (`0741595`; documentation ASCII-guard correction).  
+**Latest CI:** [run #1130](https://github.com/amesk/yaPDP/actions/runs/52700666189), head `0741595a6dba518ff2280469e9bc24f78a328271`: Node 20 and Node 22 unit jobs failed in `ascii-guard.test.js`; 205/206 test files passed; E2E was skipped. The previous documentation-only correction removed the 23 documentation hits but exposed 20 remaining Cyrillic literals in `src/dialect/ie15.js` and `tests/text-input-contract.test.js`. Earlier accepted full CI #1125 remains green on its own head.
 
 ### 5.1 Current stage and acceptance
 
@@ -189,7 +189,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 **Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
 
-**Pure Text Input policy stage:** implemented in `e41af54` and corrected in `e02c17c`; focused tests pass on both Node versions. The current CI gate is blocked only by the documentation ASCII guard described in §5.6. Once that documentation-only correction is green across the full CI (including E2E), the next task is to design and characterize the PasteUtil integration boundary, including operation-start snapshots, pause semantics, Model 33 routing, and bounded/backpressure-aware batching. Do not change raw-byte callers or paper-tape AUTO drain semantics. Do not merge PR #252 without explicit user approval.
+**Pure Text Input policy stage:** implemented in `e41af54` and corrected in `e02c17c`; focused policy tests passed, but full CI remains blocked by ASCII guard violations. The latest run found 20 remaining Cyrillic literals in the production comment and focused tests after the documentation-only fix. These are being converted to ASCII `U+XXXX` escapes/references without weakening the guard. After a full green CI including E2E, design and characterize the PasteUtil integration boundary. Do not change raw-byte callers or paper-tape AUTO drain semantics. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
@@ -313,3 +313,11 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 - The guard reported 23 occurrences of U+042A across the three English architecture documents. The intended technical reference is now written as the ASCII code point `U+042A`, preserving the meaning without violating the repository's English-document rule.
 - All other 205/206 test files passed, including `text-input-contract.test.js`. No runtime code or behavior was changed to address this failure.
 - **Exit condition:** full CI, including E2E, must pass on the documentation correction before PasteUtil integration begins.
+
+
+### 5.7 CI failure triage — ASCII guard source/test literals (2026-12-30)
+
+- Run `52700666189` (#1130) on `0741595a6dba518ff2280469e9bc24f78a328271`: both Node unit jobs failed at `tests/ascii-guard.test.js`; E2E was skipped.
+- The first ASCII-only correction fixed the three documentation files but did not account for Cyrillic literals in `src/dialect/ie15.js` and `tests/text-input-contract.test.js` (20 hits). The production encoder already uses Unicode escapes in its mapping table; test inputs are now aligned with that source convention.
+- Keep the guard strict. Do not whitelist the new source/test files and do not weaken the test. The next commit replaces the remaining literals with ASCII `U+XXXX` notation / JavaScript Unicode escapes while preserving the exact test coverage.
+- **Exit condition:** rerun both unit matrices and the complete E2E suite on the corrected head before starting PasteUtil integration.

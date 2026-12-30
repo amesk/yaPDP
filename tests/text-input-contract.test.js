@@ -52,23 +52,23 @@ function loadModel33Policy() {
 function run() {
   const IE15 = loadIE15();
   const encode = IE15.encodeText;
-  const rusA = IE15.KOI7_KEY_BYTES["А".charCodeAt(0)];
-  const rusB = IE15.KOI7_KEY_BYTES["Б".charCodeAt(0)];
-  const rusV = IE15.KOI7_KEY_BYTES["В".charCodeAt(0)];
+  const rusA = IE15.KOI7_KEY_BYTES["\u0410".charCodeAt(0)];
+  const rusB = IE15.KOI7_KEY_BYTES["\u0411".charCodeAt(0)];
+  const rusV = IE15.KOI7_KEY_BYTES["\u0412".charCodeAt(0)];
 
   // Fixed RUS and LAT layouts never switch mid-paste.
-  assert.deepStrictEqual(Array.from(encode("АБВ", "rus", false)), [rusA, rusB, rusV]);
+  assert.deepStrictEqual(Array.from(encode("\u0410\u0411\u0412", "rus", false)), [rusA, rusB, rusV]);
   assert.deepStrictEqual(Array.from(encode("ABC", "lat", false)), [65, 66, 67]);
-  assert.deepStrictEqual(Array.from(encode("AБB", "rus", false)), [rusB]);
-  assert.deepStrictEqual(Array.from(encode("АBБ", "lat", false)), [66]);
+  assert.deepStrictEqual(Array.from(encode("A\u0411B", "rus", false)), [rusB]);
+  assert.deepStrictEqual(Array.from(encode("\u0410B\u0411", "lat", false)), [66]);
 
-  // Unsupported Cyrillic (Ё) and non-ASCII symbols are omitted, not masked.
-  assert.deepStrictEqual(Array.from(encode("АЁБ€В", "rus", false)), [rusA, rusB, rusV]);
+  // Unsupported Cyrillic (\u0401) and non-ASCII symbols are omitted, not masked.
+  assert.deepStrictEqual(Array.from(encode("\u0410\u0401\u0411€\u0412", "rus", false)), [rusA, rusB, rusV]);
   assert.deepStrictEqual(Array.from(encode("A€B", "lat", false)), [65, 66]);
 
   // N2 uses the upper 31 cells; hard sign would collide with DEL and is omitted.
-  assert.deepStrictEqual(Array.from(encode("АБ", "rus", true)), [rusA + 0x20, rusB + 0x20]);
-  assert.deepStrictEqual(Array.from(encode("ЪА", "rus", true)), [rusA + 0x20]);
+  assert.deepStrictEqual(Array.from(encode("\u0410\u0411", "rus", true)), [rusA + 0x20, rusB + 0x20]);
+  assert.deepStrictEqual(Array.from(encode("\u042a\u0410", "rus", true)), [rusA + 0x20]);
 
   // ASCII controls and CR/LF normalization remain ordered and 7-bit clean.
   assert.deepStrictEqual(Array.from(encode("A\r\nB\nC", "lat", false)), [65, 13, 66, 13, 67]);
@@ -77,7 +77,7 @@ function run() {
   // Encoding does not mutate the live operator switch.
   const terminal = new IE15();
   terminal.kbdCyrillic = false;
-  encode("А", "rus", false);
+  encode("\u0410", "rus", false);
   assert.strictEqual(terminal.kbdCyrillic, false);
   assert.throws(() => encode("text", "auto", false), error => error && error.name === "RangeError");
 

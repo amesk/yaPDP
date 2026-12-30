@@ -163,7 +163,7 @@
                 const keyByte = Terminal.KOI7_KEY_BYTES[code];
                 if (layout !== 'rus' || keyByte === undefined) continue;
                 if (n2Mode) {
-                    // N2 has only 31 Cyrillic cells; 0x7F is DEL, not Ъ.
+                    // N2 has only 31 Cyrillic cells; 0x7F is DEL, not U+042A.
                     if (keyByte >= 0x5F) continue;
                     bytes.push(keyByte + 0x20);
                 } else {
