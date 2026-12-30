@@ -319,3 +319,18 @@ Before production wiring, the browser adapter must capture the selected terminal
 The adapter is unit-tested and accepted by full CI #1155 (Node 20, Node 22 and complete E2E). It is **not yet connected to PasteCoordinator, PasteUtil or production paste handlers**, and is not loaded by `pdp11.html`. Existing production paste behavior is unchanged.
 
 Next integration should begin with the native VT textarea paste path, then migrate canvas Ctrl+V, Model 33 and MobileInput paste as separate tested stages. Preserve StepEngine raw-byte input and PaperTape AUTO unchanged.
+
+## 4.8 Shared page-lifetime clipboard adapter and operation context
+
+The clipboard lifecycle adapter supports a request argument specific to each operation:
+
+- `beginOperation(request)` calls `captureContext(request)` synchronously.
+- `read(readText, request)` and `pasteText(text, request)` pass the request through unchanged.
+- The intended browser integration uses one page-lifetime `PasteClipboardAdapter`, not one instance per terminal. Each paste event supplies its own logical unit and terminal profile in the request; concurrent operations therefore capture independent contexts without registering duplicate pause handlers.
+- This shared lifetime is required by the current `EmulationControl.register(name, handler)` semantics: registering another handler with the same name replaces the prior registration.
+
+The request is an identifier/input to context capture, not the captured mutable policy itself. The capture callback must resolve the terminal and snapshot its current encoding state immediately. For IE15 this includes the fixed RUS/LAT register and N2 mode. Later changes to the live terminal state must not affect an operation already in progress.
+
+**Implementation and validation:** request-aware behavior is covered by the shared-adapter unit test for concurrent operations targeting distinct units/profiles. Full CI #1161 passed on exact HEAD `d2bc51e971af7d8ffab294b1672def8da949bee1` (Node 20, Node 22 and complete E2E).
+
+This is still a DOM-free adapter contract, not production wiring. The next integration increment is only the native VT textarea paste event, using one page-lifetime adapter and coordinator. Canvas Ctrl+V, Model 33 and MobileInput remain separate later migrations. StepEngine raw-byte input and PaperTape AUTO remain unchanged.
