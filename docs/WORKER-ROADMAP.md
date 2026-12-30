@@ -374,3 +374,18 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
   handlers through the captured Text Input policy. Keep StepEngine and
   PaperTape AUTO on their existing raw-byte/reader paths.
 - PR #252 remains open; no merge has been performed.
+
+
+## Current handoff reconciliation — 2026-12-30 (CI #1142)
+
+**Branch head:** `71307e4dd2c5c87113f8424d93a400abcadc1ddd` (`fix: cancel partial Paste enqueue failures`).
+
+**Latest full CI:** [#1142](https://github.com/amesk/yaPDP/actions/runs/52761642896), run ID `52761642896`, exact head `71307e4dd2c5c87113f8424d93a400abcadc1ddd`: Node 20 unit tests **passed**, Node 22 unit tests **passed**, complete E2E **passed**, overall **success**.
+
+**Paste implementation status:** the Text Input policy helpers, per-unit queue-drained observer, producer-owned DL11 cancellation and DOM-free coordinator are implemented and have dedicated tests. The coordinator uses bounded batches, waits for per-unit queue drain, rejects concurrent operations on the same unit, supports Model 33 LOCAL as a separate route, aborts on host pause, and cancels only its own pending bytes. Partial enqueue failure now also cancels any owner-tagged remainder before propagating the original error. Bytes already accepted into RBUF remain non-retractable. The coordinator is still **not wired into PasteUtil or browser paste handlers**; existing production paste behavior is unchanged.
+
+**Current status correction:** previous handoff entries that describe producer cancellation or the coordinator as future work are historical. The accepted strict pause policy and coordinator implementation are now present at the branch head above. The next work is production integration, not another coordinator implementation.
+
+**Exact next task:** perform a focused API/edge-case review of `src/paste-coordinator.js` and its tests (including synchronous throws from injected subscribe/enqueue/cancel dependencies, pause before async clipboard text becomes available, captured operation context before clipboard read, observer event snapshot semantics, cleanup on every terminal path, and cross-unit concurrency). Resolve any defect with a dedicated test and full CI. Only then integrate the coordinator into `PasteUtil` and terminal handlers in small stages. Capture terminal/unit/profile, IE15 RUS/LAT and N2, and Model 33 CCU/uppercase policy before asynchronous clipboard access. Keep StepEngine raw-byte injection and PaperTape AUTO unchanged. Add dedicated adapter tests and clipboard E2E coverage before accepting the integration.
+
+PR #252 remains open and must not be merged without explicit user approval.
