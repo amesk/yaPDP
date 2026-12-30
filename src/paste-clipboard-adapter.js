@@ -59,12 +59,12 @@ var PasteClipboardAdapter = (function () {
             return { status: "aborted", reason: "paused" };
         }
 
-        function beginOperation() {
+        function beginOperation(request) {
             if (disposed) throw new Error("Paste clipboard adapter is disposed");
             if (isPaused()) return null;
 
             // This call must remain synchronous and precede readText().
-            var context = captureContext();
+            var context = captureContext(request);
             if (isPaused()) return null;
 
             var resolveAbort;
@@ -113,9 +113,9 @@ var PasteClipboardAdapter = (function () {
             });
         }
 
-        function read(readText) {
+        function read(readText, request) {
             if (typeof readText !== "function") throw new TypeError("readText must be a function");
-            var op = beginOperation();
+            var op = beginOperation(request);
             if (!op) return Promise.resolve(aborted());
 
             var pending;
@@ -138,8 +138,8 @@ var PasteClipboardAdapter = (function () {
             }));
         }
 
-        function pasteText(text) {
-            var op = beginOperation();
+        function pasteText(text, request) {
+            var op = beginOperation(request);
             if (!op) return Promise.resolve(aborted());
 
             var result;
