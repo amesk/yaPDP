@@ -1114,6 +1114,124 @@ var TERMINAL_DIALECTS = {
   }
 };
 
+//
+// Shared operator Text Input services. The adapter/coordinator are page-lifetime
+// objects because EmulationControl registrations are keyed by handler name;
+// each paste operation carries its own terminal/unit request and captures an
+// immutable encoding context synchronously.
+//
+var pasteTextInputServices = null;
+
+function capturePasteTextInputContext(request) {
+  request = request || {};
+  var unit = request.unit;
+  var dialect = request.dialect;
+  if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+    throw new RangeError("Paste terminal unit must be 0, 1 or 2");
+  }
+  if (dialect !== 'vt52' && dialect !== 'vt100' && dialect !== 'ie15') {
+    throw new RangeError("Unsupported Paste terminal dialect");
+  }
+
+  var registry = window.yapdpCore && window.yapdpCore.terminals;
+  var terminal = registry && registry.get(unit);
+  if (!terminal) throw new Error("Paste terminal is not initialized for unit " + unit);
+
+  var context = { unit: unit, dialect: dialect };
+  if (dialect === 'ie15') {
+    context.layout = terminal.kbdCyrillic ? 'rus' : 'lat';
+    context.n2 = !!terminal.n2;
+  }
+  return Object.freeze(context);
+}
+
+function encodePasteTextInput(text, context) {
+  if (!context) throw new TypeError("Paste encoding context is required");
+  if (context.dialect === 'ie15') {
+    var dialects = window.yapdpDialects;
+    var ie15 = dialects && dialects.IE15;
+    if (!ie15 || typeof ie15.encodeText !== 'function') {
+      throw new Error("15IE Text Input encoder is unavailable");
+    }
+    return ie15.encodeText(text, context.layout, context.n2);
+  }
+  if (context.dialect === 'vt52' || context.dialect === 'vt100') {
+    return window.PasteUtil.textToBytes(text, true);
+  }
+  throw new RangeError("Unsupported Paste terminal dialect");
+}
+
+function getPasteTextInputServices() {
+  if (pasteTextInputServices) return pasteTextInputServices;
+
+  var bridge = window.__yapdpBridge;
+  var control = window.EmulationControl;
+  if (!bridge || typeof bridge.dlReceiveQueue !== 'function' ||
+      typeof bridge.cancelInput !== 'function' ||
+      typeof bridge.subscribeInputQueueDrained !== 'function') {
+    throw new Error("The browser DL11 Text Input bridge is unavailable");
+  }
+  if (!control || typeof control.isPaused !== 'function' ||
+      typeof control.register !== 'function') {
+    throw new Error("EmulationControl is unavailable for Text Input");
+  }
+  if (!window.PasteCoordinator || !window.PasteClipboardAdapter) {
+    throw new Error("Paste Text Input modules are not loaded");
+  }
+
+  var isPaused = function () { return control.isPaused(); };
+  var registerPauseHandler = function (name, handler) {
+    return control.register(name, handler);
+  };
+  var coordinator = window.PasteCoordinator.create({
+    isPaused: isPaused,
+    registerPauseHandler: registerPauseHandler,
+    enqueue: function (unit, bytes, owner) {
+      return bridge.dlReceiveQueue(unit, bytes, owner);
+    },
+    cancelInput: function (unit, owner) {
+      return bridge.cancelInput(unit, owner);
+    },
+    subscribeQueueDrained: function (fn, unit) {
+      return bridge.subscribeInputQueueDrained(fn, unit);
+    }
+  });
+
+  var adapter;
+  try {
+    adapter = window.PasteClipboardAdapter.create({
+      isPaused: isPaused,
+      registerPauseHandler: registerPauseHandler,
+      captureContext: capturePasteTextInputContext,
+      encodeText: encodePasteTextInput,
+      deliver: function (context, bytes) {
+        return coordinator.paste({ unit: context.unit, bytes: bytes });
+      }
+    });
+  } catch (error) {
+    coordinator.dispose();
+    throw error;
+  }
+
+  pasteTextInputServices = {
+    pasteText: function (text, request) {
+      return adapter.pasteText(text, request);
+    },
+    dispose: function () {
+      adapter.dispose();
+      coordinator.dispose();
+      pasteTextInputServices = null;
+    }
+  };
+  return pasteTextInputServices;
+}
+
+function reportPasteTextInputError(error) {
+  if (window.console && typeof window.console.error === 'function') {
+    window.console.error("VT Text Input paste failed:", error);
+  }
+}
+
 /**
  * rigDialect(rig) — which terminal a rig shows, from the rig itself.
  *
@@ -1277,13 +1395,20 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     n2Mode: !!(cfg && (Array.isArray(cfg.ie15N2) ? cfg.ie15N2[unit] : cfg.ie15N2))
   });
 
-  // Intercept the native paste in the textarea (which would otherwise edit the
-  // textarea DOM) and feed the emulator the clipboard bytes through the shared
-  // PasteUtil helper (CR/LF normalization + DL11 receive-queue routing).
+  // Native textarea paste is operator Text Input: capture this terminal's
+  // profile/layout now, encode through its text policy, then deliver with
+  // pause-aware bounded DL11 backpressure. Canvas Ctrl+V remains a separate
+  // migration stage.
   textarea.addEventListener('paste', function (e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text');
-    if (text) PasteUtil.pasteIntoUnit(unit, text);
+    if (!text) return;
+    try {
+      getPasteTextInputServices().pasteText(text, { unit: unit, dialect: kind })
+        .catch(reportPasteTextInputError);
+    } catch (error) {
+      reportPasteTextInputError(error);
+    }
   });
 
   // Allow the native context menu on this textarea only, so right-click paste
