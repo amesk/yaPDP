@@ -280,3 +280,18 @@ that are still waiting in the DL11 `typeAhead` queue.
   remainder", not rollback of a character already delivered to the device.
 - Calls without an owner token retain the existing receive semantics.
 - The bridge rejects invalid or unconfigured serial units with `RangeError`.
+
+
+## 4.5 DOM-free Paste coordinator seam
+
+The DOM-free coordinator in `src/paste-coordinator.js` is implemented and unit-tested. It accepts injected host operations rather than depending on DOM/browser globals.
+
+- It enforces one active Paste operation per DL11 unit while allowing independent operations on different units.
+- DL11 delivery uses bounded batches, producer ownership, and the per-unit queue-drained observer to wait for queue-empty/RBUF acceptance before continuing.
+- Host pause aborts the operation, discards its unsent remainder, and cancels only its still-pending owner-tagged DL11 bytes. Bytes already accepted into RBUF cannot be recalled; unrelated producer input is preserved.
+- Model 33 LOCAL uses the injected local-paper route, independently of DL11; LINE uses unit 0; OFF is rejected by the text policy.
+- If an enqueue throws after partially queuing a batch, the coordinator cancels the remaining bytes belonging to that operation and rethrows the original error. Cleanup of the observer registration is covered by tests.
+
+The coordinator is a preparation seam, **not yet production Paste integration**. Existing PasteUtil/browser handlers still need to be migrated. Before wiring them, review all injected-dependency failure paths and ensure the operation context is captured before asynchronous clipboard reads. The full CI gate for the current coordinator implementation is green in run #1142 (Node 20, Node 22 and complete E2E).
+
+StepEngine scenario bytes and PaperTape AUTO remain separate raw-byte/reader contracts and must not be routed through this Text Input coordinator.
