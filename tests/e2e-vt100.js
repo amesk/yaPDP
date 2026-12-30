@@ -269,6 +269,11 @@ async function main() {
             nativePaste && nativePaste.drainEvents > 0,
             JSON.stringify(nativePaste));
 
+        // Ctrl+V is handled by the active terminal's document-level keyboard
+        // listener. Activate tty1 before dispatching the event on its canvas;
+        // otherwise the still-active console correctly receives it as unit 0.
+        await showPage(page, PAGES.tt1);
+
         // ---- Canvas Ctrl+V and a direct canvas paste event share Text Input --
         const canvasPaste = await page.evaluate(async () => {
             const bridge = window.__yapdpBridge;
