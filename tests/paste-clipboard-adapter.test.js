@@ -32,10 +32,10 @@ function makeHarness(options) {
             handlers[name] = handler;
             return () => { if (handlers[name] === handler) delete handlers[name]; };
         },
-        captureContext() {
-            if (options.onCapture) options.onCapture();
+        captureContext(request) {
+            if (options.onCapture) options.onCapture(request);
             captures++;
-            const context = { unit: captures, layout: "rus", n2: true };
+            const context = { unit: request && request.unit !== undefined ? request.unit : captures, layout: "rus", n2: true };
             captured.push({ type: "capture", context });
             return context;
         },
@@ -189,6 +189,25 @@ async function testPauseDuringEncodingPreventsDelivery() {
     adapter.dispose();
 }
 
+async function testSharedAdapterCapturesPerOperationRequest() {
+    const h = makeHarness();
+    const firstRead = deferred();
+    const secondRead = deferred();
+    const first = h.adapter.read(() => firstRead.promise, { unit: 1, profile: "ie15" });
+    const second = h.adapter.read(() => secondRead.promise, { unit: 2, profile: "vt100" });
+
+    assert.deepStrictEqual(h.captured.map(entry => entry.context.unit), [1, 2]);
+    firstRead.resolve("one");
+    secondRead.resolve("two");
+    assert.deepStrictEqual(await Promise.all([first, second]), [
+        { status: "completed", count: 3 },
+        { status: "completed", count: 3 }
+    ]);
+    assert.deepStrictEqual(h.encoded.map(entry => entry.context.unit), [1, 2]);
+    assert.deepStrictEqual(h.delivered.map(entry => entry.context.unit), [1, 2]);
+    h.adapter.dispose();
+}
+
 async function testConcurrentReadsAreIndependentlyInvalidated() {
     const h = makeHarness();
     const a = deferred();
@@ -215,6 +234,7 @@ async function testConcurrentReadsAreIndependentlyInvalidated() {
     await testSynchronousReadThrowCleansUp();
     await testNativePasteCapturesBeforeEncodingAndDelivery();
     await testPauseDuringEncodingPreventsDelivery();
+    await testSharedAdapterCapturesPerOperationRequest();
     await testConcurrentReadsAreIndependentlyInvalidated();
     console.log("paste-clipboard-adapter: all tests passed");
 })().catch(error => {
