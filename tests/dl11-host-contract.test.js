@@ -45,6 +45,7 @@ function makeMachine() {
 function drainedMeansMovedIntoRbuf() {
   const clock = makeMachine();
   const observations = [];
+  const adapterEvents = [];
   const dev = new ConsoleDL11(clock.machine, "console", {
     unit: 0,
     onDrained: () => observations.push({
@@ -52,25 +53,48 @@ function drainedMeansMovedIntoRbuf() {
       queued: dev.typeAhead.length,
       done: !!(dev.rcsr & 0x80),
     }),
+    onQueueDrained: (unit) => adapterEvents.push({
+      unit, rbuf: dev.rbuf, queued: dev.typeAhead.length,
+      done: !!(dev.rcsr & 0x80),
+    }),
   });
 
   dev.receive([0x41]);
   assert.deepStrictEqual(observations, [
     { rbuf: 0x41, queued: 0, done: true },
-  ], "onDrained fires synchronously after the last byte enters RBUF");
+  ], "legacy onDrained fires synchronously after the last byte enters RBUF");
+  assert.deepStrictEqual(adapterEvents, [
+    { unit: 0, rbuf: 0x41, queued: 0, done: true },
+  ], "adapter callback observes the same RBUF-acceptance boundary");
   assert.strictEqual(dev.access(RBUF, -1, false), 0x41,
     "the guest can read the byte only after the drain notification");
   assert.strictEqual(observations.length, 1,
-    "reading RBUF does not emit a second drain notification");
+    "reading RBUF does not emit a second legacy drain notification");
+  assert.strictEqual(adapterEvents.length, 1,
+    "reading RBUF does not emit a second adapter notification");
 
-  const other = [];
+  const legacy = [];
   const tty = new ConsoleDL11(clock.machine, "tty1", {
     unit: 1,
-    onDrained: () => other.push("drained"),
+    onDrained: () => legacy.push("legacy"),
+    onQueueDrained: (unit) => adapterEvents.push({ unit }),
   });
   tty.receive([0x42]);
-  assert.deepStrictEqual(other, [],
-    "the legacy drain callback is unit-0-only");
+  assert.deepStrictEqual(legacy, [],
+    "the legacy drain callback remains unit-0-only");
+  assert.deepStrictEqual(adapterEvents[1], { unit: 1 },
+    "adapter callback is available on unit 1");
+
+  const tty2 = new ConsoleDL11(clock.machine, "tty2", {
+    unit: 2,
+    onDrained: () => legacy.push("legacy-2"),
+    onQueueDrained: (unit) => adapterEvents.push({ unit }),
+  });
+  tty2.receive([0x43]);
+  assert.deepStrictEqual(legacy, [],
+    "the legacy callback is not widened to unit 2");
+  assert.deepStrictEqual(adapterEvents[2], { unit: 2 },
+    "adapter callback is available on unit 2");
 }
 
 function breakFlushAndReceiveInterrupt() {
@@ -159,6 +183,65 @@ function outputEmissionPrecedesTransmitCompletion() {
 }
 
 
+function inputQueueDrainedObserverFifoAndIsolation() {
+  const source = fs.readFileSync(
+    path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
+  const start = source.indexOf("    function createInputQueueDrainedObserverRegistry(schedule) {");
+  const end = source.indexOf("\n    var inputQueueDrainedObservers =", start);
+  assert.ok(start >= 0 && end > start,
+    "the production input queue-drained observer registry must remain discoverable");
+  const registryFactory = vm.runInNewContext(
+    "(" + source.slice(start, end).trim() + ")",
+    { queueMicrotask: undefined, Promise },
+    { filename: "src/browser-machine.js" });
+
+  const scheduled = [];
+  const registry = registryFactory((fn) => scheduled.push(fn));
+  const events = [];
+  const disposeFirst = registry.subscribe((unit) => {
+    events.push("first:" + unit);
+    throw new Error("observer failure must be isolated");
+  }, 0);
+  registry.subscribe((unit) => events.push("second:" + unit), 0);
+  registry.subscribe((unit) => events.push("tty1:" + unit), 1);
+  registry.subscribe((unit) => events.push("tty2:" + unit), 2);
+
+  registry.publish(0);
+  registry.publish(1);
+  registry.publish(2);
+  assert.strictEqual(scheduled.length, 1,
+    "multiple drain events share one scheduled delivery task");
+  scheduled.shift()();
+  assert.deepStrictEqual(events, [
+    "first:0", "second:0", "tty1:1", "tty2:2",
+  ], "records retain FIFO order, unit filtering and exception isolation");
+
+  events.length = 0;
+  registry.publish(0);
+  disposeFirst();
+  disposeFirst();
+  scheduled.shift()();
+  assert.deepStrictEqual(events, ["second:0"],
+    "disposing an observer prevents delivery of queued events and is idempotent");
+  assert.throws(() => registry.subscribe(null, 0), TypeError,
+    "non-function observers are rejected");
+}
+
+function browserQueueDrainedBridgeWiring() {
+  const source = fs.readFileSync(
+    path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
+  assert.ok(source.includes("onQueueDrained: function (drainedUnit) {"),
+    "each DL11 receives the adapter-owned queue-drained callback");
+  assert.ok(source.includes("inputQueueDrainedObservers.publish(drainedUnit);"),
+    "device drain events are published with their unit identity");
+  assert.ok(source.includes("subscribeInputQueueDrained: function (fn, unit) {"),
+    "the browser bridge exposes an independent subscription API");
+  assert.ok(source.includes("if (!dev) throw new RangeError(\"serial unit is not configured\");"),
+    "subscriptions reject serial units that are not configured");
+  assert.ok(source.includes("window.onConsoleInputDrained();"),
+    "the legacy PaperTape AUTO callback remains present");
+}
+
 function browserConsoleOutputRouting() {
   const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "browser-machine.js"), "utf8");
@@ -239,6 +322,8 @@ function browserConsoleOutputRouting() {
 drainedMeansMovedIntoRbuf();
 breakFlushAndReceiveInterrupt();
 outputObserverOrderAndIsolation();
+inputQueueDrainedObserverFifoAndIsolation();
+browserQueueDrainedBridgeWiring();
 outputEmissionPrecedesTransmitCompletion();
 browserConsoleOutputRouting();
 
