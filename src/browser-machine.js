@@ -253,6 +253,69 @@
 
     var outputObservers = createOutputObserverRegistry();
 
+    // Input queue-drained notifications form a separate observer lane. They
+    // identify the DL11 unit whose typeAhead queue emptied after the final
+    // byte entered RBUF; they do not imply guest consumption.
+    function createInputQueueDrainedObserverRegistry(schedule) {
+        var observers = [];
+        var pending = [];
+        var scheduled = false;
+
+        if (typeof schedule !== "function") {
+            schedule = function (callback) {
+                if (typeof queueMicrotask === "function") queueMicrotask(callback);
+                else Promise.resolve().then(callback);
+            };
+        }
+
+        function drain() {
+            scheduled = false;
+            var batch = pending;
+            pending = [];
+            batch.forEach(function (record) {
+                observers.slice().forEach(function (entry) {
+                    if (!entry.active || entry.unit !== record.unit) return;
+                    try { entry.callback(record.unit); }
+                    catch (e) { /* isolate observers */ }
+                });
+            });
+            if (pending.length && !scheduled) {
+                scheduled = true;
+                schedule(drain);
+            }
+        }
+
+        return {
+            subscribe: function (callback, unit) {
+                if (typeof callback !== "function") {
+                    throw new TypeError("input queue-drained observer must be a function");
+                }
+                var entry = {
+                    callback: callback,
+                    unit: unit === undefined ? 0 : unit,
+                    active: true
+                };
+                observers.push(entry);
+                var released = false;
+                return function () {
+                    if (released) return;
+                    released = true;
+                    entry.active = false;
+                    var index = observers.indexOf(entry);
+                    if (index !== -1) observers.splice(index, 1);
+                };
+            },
+            publish: function (unit) {
+                pending.push({ unit: unit });
+                if (scheduled) return;
+                scheduled = true;
+                schedule(drain);
+            }
+        };
+    }
+
+    var inputQueueDrainedObservers = createInputQueueDrainedObserverRegistry();
+
     // ------------------------------------------------------------------
     // Console DL11 (tty0) + user terminals (tty1/tty2)
     // ------------------------------------------------------------------
@@ -317,6 +380,9 @@
                     try { window.onConsoleInputDrained(); } catch (e) { /* ignore */ }
                 }
             },
+            onQueueDrained: function (drainedUnit) {
+                inputQueueDrainedObservers.publish(drainedUnit);
+            },
             onFlush: function () {
                 if (typeof flushG60Console === 'function') flushG60Console();
             },
@@ -355,6 +421,17 @@
         // This does not change the legacy setOutputHook single-slot contract.
         subscribeOutput: function (fn, unit) {
             return outputObservers.subscribe(fn, unit);
+        },
+        // Independent input backpressure signal; PaperTape AUTO retains the
+        // legacy unit-0 onConsoleInputDrained callback above.
+        subscribeInputQueueDrained: function (fn, unit) {
+            unit = unit === undefined ? 0 : unit;
+            if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+                throw new RangeError("serial unit must be 0, 1 or 2");
+            }
+            var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
+            if (!dev) throw new RangeError("serial unit is not configured");
+            return inputQueueDrainedObservers.subscribe(fn, unit);
         },
         // Per-channel line speed bridge (contract of dlReceiveQueue).
         setSerialBauds: function (list) {
