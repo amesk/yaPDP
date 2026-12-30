@@ -242,7 +242,7 @@ This contract is accepted as a behavior decision; it is **not yet implemented**.
 
 The first policy stage is implemented without changing PasteUtil delivery:
 
-- 15IE exposes `IE15.encodeText(text, capturedLayout, n2Mode)`. The caller must snapshot RUS/LAT before encoding. The helper is pure, does not emit SO/SI, does not change the live switch, and omits characters unavailable in that fixed register. N2 excludes Ъ because 0x7F is DEL there.
+- 15IE exposes `IE15.encodeText(text, capturedLayout, n2Mode)`. The caller must snapshot RUS/LAT before encoding. The helper is pure, does not emit SO/SI, does not change the live switch, and omits characters unavailable in that fixed register. N2 excludes Cyrillic hard sign (U+042A) because 0x7F is DEL there.
 - Model 33 exposes `model33TextInputPolicy(text, ccuMode, upperCaseOnly)`, returning an explicit OFF/LOCAL/LINE route and normalized/transformed text. It does not invoke physical keyboard mechanics.
 - These are text-policy decisions, not raw-byte automation or data-loading interfaces.
 

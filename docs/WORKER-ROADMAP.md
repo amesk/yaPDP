@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `5706eec0d71931e016b89e9d7ff9ca3f84e43502`; full CI #1125 passed on this exact head)  
+**Last reconciled:** 2026-12-30 (branch head `e02c17c13e38e29fbfa2265248b5a017d8293556`; latest CI #1126 failed on the exact head; documentation-only ASCII-guard correction is being prepared)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head before this reconciliation:** `5706eec0d71931e016b89e9d7ff9ca3f84e43502` (`5706eec`; console observer integration audit). This commit updates the architecture handoff only; no runtime behavior changes.  
-**Latest completed full CI:** [run #1125](https://github.com/amesk/yaPDP/actions/runs/52685917351), head `5706eec0d71931e016b89e9d7ff9ca3f84e43502`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite).
+**Current branch/code/documentation head before this reconciliation:** `e02c17c13e38e29fbfa2265248b5a017d8293556` (`e02c17c`; cross-realm Text Input policy test correction).  
+**Latest CI:** [run #1126](https://github.com/amesk/yaPDP/actions/runs/52695455566), head `e02c17c13e38e29fbfa2265248b5a017d8293556`: Node 20 and Node 22 unit jobs failed in `ascii-guard.test.js`; 205/206 test files passed; E2E was skipped. The failure is 23 Cyrillic characters in three English architecture documents, not a runtime test failure. Earlier accepted full CI #1125 remains green on its own head.
 
 ### 5.1 Current stage and acceptance
 
@@ -189,7 +189,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 **Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
 
-**Next task:** design and characterize the smallest pure Text Input encoder/policy boundary, including the 15IE fixed-layout snapshot semantics and Model 33 text policy. Add focused tests for the new pure behavior before wiring PasteUtil; then integrate pause-aware delivery and bounded/backpressure-aware batching without changing raw-byte callers or the paper-tape AUTO drain contract. Do not merge PR #252 without explicit user approval.
+**Pure Text Input policy stage:** implemented in `e41af54` and corrected in `e02c17c`; focused tests pass on both Node versions. The current CI gate is blocked only by the documentation ASCII guard described in §5.6. Once that documentation-only correction is green across the full CI (including E2E), the next task is to design and characterize the PasteUtil integration boundary, including operation-start snapshots, pause semantics, Model 33 routing, and bounded/backpressure-aware batching. Do not change raw-byte callers or paper-tape AUTO drain semantics. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
@@ -297,9 +297,19 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 ## Text Input contract — pure policy stage (2026-12-30)
 
 - Implemented a pure 15IE text encoder that accepts an explicit captured RUS/LAT layout and the N2 configuration. It does not mutate the live keyboard switch, auto-switch on mixed-script text, or emit SO/SI. Characters unavailable in that fixed register are omitted while preserving the order of the remaining text.
-- The N2 encoder omits hard sign (Ъ): its would-be 0x7F cell is DEL in N2, not a Cyrillic glyph.
+- The N2 encoder omits hard sign (Cyrillic hard sign (U+042A)): its would-be 0x7F cell is DEL in N2, not a Cyrillic glyph.
 - Added a pure Model 33 text policy that snapshots CCU mode and Upper-Case-Only configuration, normalizes CR/LF, and returns an explicit OFF/LOCAL/LINE route without physical keyboard side effects.
 - Dedicated tests exercise both production helpers. This is policy code only: PasteUtil is not wired to it yet; pause-aware delivery, bounded batching and end-to-end paste tests remain pending.
 - The paper-tape reader and StepEngine raw-byte paths are unchanged.
 
-**Next:** review the fixed-layout encoding edge cases and Model 33 route result with the existing input callers, then design the PasteUtil integration boundary and bounded queue/drain lifecycle before changing delivery.
+**CI gate:** run #1126 failed only because the three English architecture documents contained 23 literal Cyrillic characters; all Text Input policy tests passed. These characters are now documented as ASCII `U+042A` references. Re-run full CI before proceeding.
+
+**Next:** after full CI is green, design the PasteUtil integration boundary and bounded queue/drain lifecycle before changing delivery.
+
+
+### 5.6 CI failure triage — Text Input policy commit (2026-12-30)
+
+- Run `52695455566` on `e02c17c13e38e29fbfa2265248b5a017d8293556`: Node 20 and Node 22 unit jobs both failed at `tests/ascii-guard.test.js`; E2E was skipped.
+- The guard reported 23 occurrences of U+042A across the three English architecture documents. The intended technical reference is now written as the ASCII code point `U+042A`, preserving the meaning without violating the repository's English-document rule.
+- All other 205/206 test files passed, including `text-input-contract.test.js`. No runtime code or behavior was changed to address this failure.
+- **Exit condition:** full CI, including E2E, must pass on the documentation correction before PasteUtil integration begins.
