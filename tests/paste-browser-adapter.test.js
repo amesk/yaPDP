@@ -28,12 +28,16 @@ function makeSandbox() {
         1: { kbdCyrillic: true, n2: true },
         2: { kbdCyrillic: false, n2: false }
     };
-    const calls = { encodings: [], coordinator: [], bridge: [], registrations: [] };
+    const calls = {
+        encodings: [], coordinator: [], bridge: [], registrations: [], localOutput: []
+    };
     let coordinatorCreates = 0;
     let coordinatorDisposals = 0;
     let paused = false;
+    let config = { upperCaseOnly: false };
 
     const window = {
+        ttyMode: "line",
         yapdpCore: { terminals: { get: unit => terminals[unit] || null } },
         yapdpDialects: {
             IE15: {
@@ -81,6 +85,9 @@ function makeSandbox() {
                 return {
                     paste(request) {
                         calls.coordinator.push(request);
+                        if (request.route === "local") {
+                            request.bytes.forEach(request.localWriter);
+                        }
                         return Promise.resolve({ status: "completed", count: request.bytes.length });
                     },
                     dispose() { coordinatorDisposals++; }
@@ -88,7 +95,11 @@ function makeSandbox() {
             }
         }
     };
-    const sandbox = { window, console, Promise, Number, Object, TypeError, RangeError };
+    const sandbox = {
+        window, console, Promise, Number, Object, TypeError, RangeError,
+        Config: { get: () => config },
+        g60Console: { writeChar: code => calls.localOutput.push(code) }
+    };
     vm.createContext(sandbox);
     const adapterSource = fs.readFileSync(path.join(ROOT, "src", "paste-clipboard-adapter.js"), "utf8");
     vm.runInContext(adapterSource, sandbox, { filename: "src/paste-clipboard-adapter.js" });
@@ -96,6 +107,7 @@ function makeSandbox() {
     const appSource = fs.readFileSync(path.join(ROOT, "src", "pdp11-app.js"), "utf8");
     const functions = [
         "var pasteTextInputServices = null;",
+        extractFunction(appSource, "model33TextInputPolicy"),
         extractFunction(appSource, "capturePasteTextInputContext"),
         extractFunction(appSource, "encodePasteTextInput"),
         extractFunction(appSource, "getPasteTextInputServices")
@@ -106,6 +118,7 @@ function makeSandbox() {
         sandbox, window, terminals, calls, handlers,
         get coordinatorCreates() { return coordinatorCreates; },
         get coordinatorDisposals() { return coordinatorDisposals; },
+        setUpperCaseOnly(value) { config = { upperCaseOnly: !!value }; },
         pause() { paused = true; Object.keys(handlers).forEach(name => handlers[name].pause()); },
         resume() { paused = false; Object.keys(handlers).forEach(name => handlers[name].resume && handlers[name].resume()); }
     };
@@ -203,6 +216,62 @@ async function testNativePasteStartedWhilePausedIsNotReplayed() {
     services.dispose();
 }
 
+async function testModel33TextInputUsesCapturedCCUPolicy() {
+    const h = makeSandbox();
+    h.window.ttyMode = "local";
+    h.setUpperCaseOnly(true);
+
+    const context = h.sandbox.capturePasteTextInputContext({ profile: "model33" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(context)), {
+        unit: 0, profile: "model33", mode: "local", upperCaseOnly: true
+    });
+    h.window.ttyMode = "line";
+    h.setUpperCaseOnly(false);
+    assert.strictEqual(context.mode, "local", "CCU mode is captured at paste start");
+    assert.strictEqual(context.upperCaseOnly, true, "uppercase policy is captured at paste start");
+    const encoded = h.sandbox.encodePasteTextInput("ab\\r\\nc", context);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(encoded)), {
+        accepted: true, route: "local", bytes: [65, 66, 13, 67]
+    });
+
+    const services = h.sandbox.getPasteTextInputServices();
+    h.window.ttyMode = "local";
+    h.setUpperCaseOnly(true);
+    const local = await services.pasteText("ab\\r\\nc", { profile: "model33" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(local)), {
+        status: "completed", count: 4
+    });
+    assert.deepStrictEqual(h.calls.coordinator[0] && {
+        unit: h.calls.coordinator[0].unit,
+        route: h.calls.coordinator[0].route,
+        bytes: Array.from(h.calls.coordinator[0].bytes)
+    }, { unit: 0, route: "local", bytes: [65, 66, 13, 67] });
+    assert.deepStrictEqual(h.calls.localOutput, [65, 66, 13, 67],
+        "LOCAL writes to the paper path synchronously");
+    assert.strictEqual(typeof h.calls.coordinator[0].localWriter, "function");
+
+    h.window.ttyMode = "line";
+    h.setUpperCaseOnly(false);
+    const line = await services.pasteText("ab", { profile: "model33" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(line)), {
+        status: "completed", count: 2
+    });
+    assert.deepStrictEqual(h.calls.coordinator[1] && {
+        unit: h.calls.coordinator[1].unit,
+        route: h.calls.coordinator[1].route || "dl11",
+        bytes: Array.from(h.calls.coordinator[1].bytes)
+    }, { unit: 0, route: "dl11", bytes: [97, 98] });
+
+    h.window.ttyMode = "off";
+    const off = await services.pasteText("ignored", { profile: "model33" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(off)), {
+        status: "rejected", reason: "off", count: 0
+    });
+    assert.strictEqual(h.calls.coordinator.length, 2,
+        "OFF rejects input without queueing or local output");
+    services.dispose();
+}
+
 function testVTClipboardPathsUseTextInput() {
     const source = fs.readFileSync(path.join(ROOT, "src", "pdp11-app.js"), "utf8");
     assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { unit: unit, dialect: kind })"),
@@ -217,6 +286,10 @@ function testVTClipboardPathsUseTextInput() {
         "the canvas paste event also uses the same Text Input adapter");
     assert.ok(!source.includes("PasteUtil.pasteIntoUnit(unit, text);"),
         "VT canvas paste no longer bypasses Text Input delivery");
+    assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { profile: 'model33' })"),
+        "Model 33 paste uses the shared Text Input adapter");
+    assert.ok(!source.includes("PasteUtil.pasteIntoUnit(0, text);"),
+        "Model 33 paste no longer bypasses CCU routing and pause policy");
 }
 
 function testInvalidRequestsFailClosed() {
@@ -235,6 +308,7 @@ function testInvalidRequestsFailClosed() {
     testDialectTextEncoders();
     await testSharedPageLifetimeServicesAndPerOperationRequests();
     await testNativePasteStartedWhilePausedIsNotReplayed();
+    await testModel33TextInputUsesCapturedCCUPolicy();
     testVTClipboardPathsUseTextInput();
     testInvalidRequestsFailClosed();
     console.log("paste-browser-adapter: all tests passed");
