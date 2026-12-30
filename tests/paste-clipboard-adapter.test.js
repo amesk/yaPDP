@@ -16,7 +16,8 @@ function loadAdapter() {
     return sandbox.PasteClipboardAdapter;
 }
 
-function makeHarness() {
+function makeHarness(options) {
+    options = options || {};
     let paused = false;
     const handlers = Object.create(null);
     const captured = [];
@@ -32,6 +33,7 @@ function makeHarness() {
             return () => { if (handlers[name] === handler) delete handlers[name]; };
         },
         captureContext() {
+            if (options.onCapture) options.onCapture();
             captures++;
             const context = { unit: captures, layout: "rus", n2: true };
             captured.push({ type: "capture", context });
@@ -76,14 +78,14 @@ function deferred() {
 }
 
 async function testCapturePrecedesClipboardRead() {
-    const h = makeHarness();
     const order = [];
+    const h = makeHarness({ onCapture: () => order.push("capture") });
     const operation = h.adapter.read(() => {
         order.push("read");
         return Promise.resolve("ABC");
     });
     order.push("returned");
-    assert.deepStrictEqual(order, ["read", "returned"]);
+    assert.deepStrictEqual(order, ["capture", "read", "returned"]);
     assert.strictEqual(h.captured.length, 1);
     assert.strictEqual(h.encoded.length, 0, "encoding waits for clipboard text");
     assert.deepStrictEqual(await operation, { status: "completed", count: 3 });
@@ -97,8 +99,9 @@ async function testPauseWhileClipboardReadPending() {
     const pending = deferred();
     const operation = h.adapter.read(() => pending.promise);
     h.pause();
+    assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "paused" },
+        "pause settles the operation without waiting for the clipboard API");
     pending.resolve("must not be delivered");
-    assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "paused" });
     assert.strictEqual(h.encoded.length, 0);
     assert.strictEqual(h.delivered.length, 0);
     h.adapter.dispose();
@@ -110,8 +113,8 @@ async function testPauseThenResumeDoesNotReviveRead() {
     const operation = h.adapter.read(() => pending.promise);
     h.pause();
     h.resume();
-    pending.resolve("stale clipboard text");
     assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "paused" });
+    pending.resolve("stale clipboard text");
     assert.strictEqual(h.encoded.length, 0);
     assert.strictEqual(h.delivered.length, 0);
     h.adapter.dispose();
