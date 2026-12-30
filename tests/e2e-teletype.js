@@ -227,7 +227,7 @@ async function main() {
         });
 
         const linePasteBefore = await paperCount(page, "FREE BLOCKS");
-        const linePastePrevented = await pasteOnTeletype(page, "DIR SYS*.*\\r");
+        const linePastePrevented = await pasteOnTeletype(page, "DIR SYS*.*\r");
         check("Model 33 LINE Paste prevents native insertion", linePastePrevented);
         check("Model 33 LINE Paste is echoed and executed",
             await waitFor(async () =>
