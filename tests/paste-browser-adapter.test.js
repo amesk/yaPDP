@@ -229,7 +229,7 @@ async function testModel33TextInputUsesCapturedCCUPolicy() {
     h.setUpperCaseOnly(false);
     assert.strictEqual(context.mode, "local", "CCU mode is captured at paste start");
     assert.strictEqual(context.upperCaseOnly, true, "uppercase policy is captured at paste start");
-    const encoded = h.sandbox.encodePasteTextInput("ab\\r\\nc", context);
+    const encoded = h.sandbox.encodePasteTextInput("ab\r\nc", context);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(encoded)), {
         accepted: true, route: "local", bytes: [65, 66, 13, 67]
     });
@@ -237,7 +237,7 @@ async function testModel33TextInputUsesCapturedCCUPolicy() {
     const services = h.sandbox.getPasteTextInputServices();
     h.window.ttyMode = "local";
     h.setUpperCaseOnly(true);
-    const local = await services.pasteText("ab\\r\\nc", { profile: "model33" });
+    const local = await services.pasteText("ab\r\nc", { profile: "model33" });
     assert.deepStrictEqual(JSON.parse(JSON.stringify(local)), {
         status: "completed", count: 4
     });
