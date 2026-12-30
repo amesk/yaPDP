@@ -404,7 +404,8 @@ PR #252 remains open and must not be merged without explicit user approval.
 | DL11 input drain observers | Implemented and tested | Per-unit queue-drained observer; RBUF acceptance only, not guest consumption. |
 | Producer-owned cancellation | Implemented and tested | Selective cancellation of pending bytes; accepted RBUF bytes are irreversible. |
 | DOM-free Paste coordinator | Implemented and unit-tested; full CI green | `b6f5074`, `194cfb5`, `71307e4`; bounded batches, per-unit single-flight, pause abort, scoped cancellation, partial-enqueue cleanup. |
-| Clipboard operation adapter | Implemented and unit-tested; full CI #1155 green | `src/paste-clipboard-adapter.js`; captures context before clipboard read and invalidates pending reads on pause. Not yet wired to production handlers. |\n| PasteUtil / browser handler integration | **Next** | Connect adapter + coordinator to native VT paste first, then canvas async clipboard, Model 33 and MobileInput. Add integration/E2E coverage. |
+| Clipboard operation adapter | Implemented and unit-tested; full CI #1155 green | `src/paste-clipboard-adapter.js`; captures context before clipboard read and invalidates pending reads on pause. Not yet wired to production handlers. |
+| PasteUtil / browser handler integration | **Next** | Connect adapter + coordinator to native VT paste first, then canvas async clipboard, Model 33 and MobileInput. Add integration/E2E coverage. |
 | Audio Engine | Implementation complete; listening acceptance pending | `c14b98b`, `32c401a`, `e19e5bb`; behavioral listening pass remains. |
 | Media Manager / Snapshot Service / Storage boundary | Not started as distinct contracts | Audit existing ownership before introducing facades. |
 | Worker protocol / Worker host / Three.js presentation | Not started | Blocked on runtime-facing contracts and parity evidence. |
