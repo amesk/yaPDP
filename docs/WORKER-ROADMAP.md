@@ -389,3 +389,25 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 **Exact next task:** perform a focused API/edge-case review of `src/paste-coordinator.js` and its tests (including synchronous throws from injected subscribe/enqueue/cancel dependencies, pause before async clipboard text becomes available, captured operation context before clipboard read, observer event snapshot semantics, cleanup on every terminal path, and cross-unit concurrency). Resolve any defect with a dedicated test and full CI. Only then integrate the coordinator into `PasteUtil` and terminal handlers in small stages. Capture terminal/unit/profile, IE15 RUS/LAT and N2, and Model 33 CCU/uppercase policy before asynchronous clipboard access. Keep StepEngine raw-byte injection and PaperTape AUTO unchanged. Add dedicated adapter tests and clipboard E2E coverage before accepting the integration.
 
 PR #252 remains open and must not be merged without explicit user approval.
+
+
+### Live status table — reconciled at `50689a7`
+
+| Area | Current status | Evidence / next exit condition |
+|---|---|---|
+| CPU runtime / scheduler | Implemented foundation; peripheral migration incomplete | CPU Runtime Driver production path; shared deadlines used by DL11/KW11-P; classify and migrate remaining peripheral timers. |
+| Guest Machine Control | Complete | `run/step/halt`, headless facade and integration tests. |
+| Application-level power/reset/boot | Characterized and implemented | POWER/LOCK `3ee2440`; BOOT/REBOOT `3d33951`; orchestration integration review remains, not a greenfield extraction. |
+| Panel API/controller | Complete for current 2D panel | Semantic operations and production DOM adapter; subscriptions intentionally deferred. |
+| Console output observers | Complete and audited | Legacy synchronous hook preserved; queued observer API used by StepEngine; integration audit complete. |
+| Text Input policies | Implemented and unit-tested | Pure IE15 fixed-layout encoder and Model 33 OFF/LOCAL/LINE policy; not yet wired into PasteUtil. |
+| DL11 input drain observers | Implemented and tested | Per-unit queue-drained observer; RBUF acceptance only, not guest consumption. |
+| Producer-owned cancellation | Implemented and tested | Selective cancellation of pending bytes; accepted RBUF bytes are irreversible. |
+| DOM-free Paste coordinator | Implemented and unit-tested; full CI green | `b6f5074`, `194cfb5`, `71307e4`; bounded batches, per-unit single-flight, pause abort, scoped cancellation, partial-enqueue cleanup. |
+| PasteUtil / browser handler integration | **Next** | Review coordinator edge cases, then capture terminal policy before async clipboard read and wire handlers. Add unit and E2E tests. |
+| Audio Engine | Implementation complete; listening acceptance pending | `c14b98b`, `32c401a`, `e19e5bb`; behavioral listening pass remains. |
+| Media Manager / Snapshot Service / Storage boundary | Not started as distinct contracts | Audit existing ownership before introducing facades. |
+| Worker protocol / Worker host / Three.js presentation | Not started | Blocked on runtime-facing contracts and parity evidence. |
+
+**Recent implementation commits:** `8c88ae5` (producer-owned cancellation), `b6f5074` (Paste coordinator), `194cfb5` (drain observer semantics), `71307e4` (partial enqueue cleanup). **Documentation reconciliation commits:** `3f46f4d`, `c717ee8`, `50689a7`.
+
