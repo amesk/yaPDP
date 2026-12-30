@@ -216,6 +216,59 @@ async function main() {
 
         // ---- 1. the rig states its dialect, and it is the VT100's ----------
         await showPage(page, PAGES.console);
+
+        // ---- Native textarea paste uses the Text Input adapter -------------
+        const nativePaste = await page.evaluate(async () => {
+            const bridge = window.__yapdpBridge;
+            const originalEnqueue = bridge.dlReceiveQueue;
+            const originalSubscribe = bridge.subscribeInputQueueDrained;
+            const calls = [];
+            let drainEvents = 0;
+            bridge.dlReceiveQueue = function (unit, bytes, owner) {
+                calls.push({ unit, bytes: Array.from(bytes), hasOwner: !!owner });
+                return originalEnqueue(unit, bytes, owner);
+            };
+            bridge.subscribeInputQueueDrained = function (fn, unit) {
+                return originalSubscribe(function (drainedUnit) {
+                    drainEvents++;
+                    fn(drainedUnit);
+                }, unit);
+            };
+
+            try {
+                const textarea = document.getElementById("console_vt52_textarea");
+                if (!textarea) return { error: "console textarea missing" };
+                const event = new Event("paste", { bubbles: true, cancelable: true });
+                Object.defineProperty(event, "clipboardData", {
+                    value: { getData: () => "A" }
+                });
+                const dispatched = textarea.dispatchEvent(event);
+                const deadline = Date.now() + 5000;
+                while ((!calls.length || !drainEvents) && Date.now() < deadline) {
+                    await new Promise(resolve => setTimeout(resolve, 10));
+                }
+                return {
+                    calls,
+                    drainEvents,
+                    defaultPrevented: !dispatched
+                };
+            } finally {
+                bridge.dlReceiveQueue = originalEnqueue;
+                bridge.subscribeInputQueueDrained = originalSubscribe;
+            }
+        });
+        check("native textarea paste is prevented from editing the textarea",
+            nativePaste && nativePaste.defaultPrevented === true);
+        check("native VT100 paste is delivered through the owner-aware DL11 bridge",
+            nativePaste && nativePaste.calls && nativePaste.calls.length === 1 &&
+            nativePaste.calls[0].unit === 0 &&
+            nativePaste.calls[0].bytes.join(",") === "65" &&
+            nativePaste.calls[0].hasOwner === true,
+            JSON.stringify(nativePaste));
+        check("native VT100 paste waits for the queue-drained boundary",
+            nativePaste && nativePaste.drainEvents > 0,
+            JSON.stringify(nativePaste));
+
         const consoleRig = await readRig(page, PAGES.console);
         check("console rig exists", !!consoleRig);
         check("console rig states the vt100 dialect",
