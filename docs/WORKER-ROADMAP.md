@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `7705486cf3f8787debdbd9406e95060e06e22829`; CI #1134 failure corrected, full CI rerun pending)  
+**Last reconciled:** 2026-12-30 (branch head `7348cdadb3c4caa792cd346c02304e07293b89ab`; full CI #1135 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head:** `7705486cf3f8787debdbd9406e95060e06e22829` (`7705486`; cross-realm-safe DL11 observer assertion).  
-**Latest completed CI:** [run #1134](https://github.com/amesk/yaPDP/actions/runs/52710257056), head `92aa587bcc9811b9ea03b8515beec1cc51d4fc27`: both unit jobs failed on a cross-realm `TypeError` assertion in `tests/dl11-host-contract.test.js`; E2E was skipped. The assertion is corrected in `7705486`; a new full CI run is required and is not yet confirmed.
+**Current branch/code/documentation head:** `7348cdadb3c4caa792cd346c02304e07293b89ab` (`7348cad`; CI triage and handoff documentation).  
+**Latest completed CI:** [run #1135](https://github.com/amesk/yaPDP/actions/runs/52715423677), head `7348cdadb3c4caa792cd346c02304e07293b89ab`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed. CI #1134's cross-realm `TypeError` assertion failure was corrected in `7705486`.
 
 ### 5.1 Current stage and acceptance
 
@@ -189,7 +189,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 **Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
 
-**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 are green on that code head. **Per-unit DL11 queue-drained observer:** implemented in `86804a6` through `92aa587`; CI #1134 exposed a cross-realm `TypeError` assertion mismatch in its test, corrected in `7705486` by checking `error.name`. No production behavior was changed by the correction. **Current gate:** rerun full CI (Node 20, Node 22 and E2E) on `7705486`; PasteUtil integration remains blocked until that run is green. Re-check host pause before each continuation and abort the remaining paste on pause; serialize or reject concurrent Paste operations per unit. Do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.13 and CONSOLE-TERMINAL-API.md §4.3. Do not merge PR #252 without explicit user approval.
+**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 passed. **Per-unit DL11 queue-drained observer:** implemented in `86804a6` through `92aa587`; CI #1134 exposed a cross-realm `TypeError` assertion mismatch in its test, corrected in `7705486` by checking `error.name`. No production behavior changed in that correction. **Acceptance gate passed:** full CI #1135 on `7348cad` passed Node 20, Node 22 and every E2E suite. **Next implementation stage:** integrate PasteUtil as pause-aware terminal Text Input. Snapshot the selected terminal profile and its encoding/policy state at operation start; use the pure 15IE and Model 33 helpers; route Model 33 LOCAL to local paper and LINE to unit 0; reject OFF; abort on host pause; deliver ordered bounded batches using the matching per-unit `subscribeInputQueueDrained` signal. Decide and test concurrent paste behavior per unit before enabling asynchronous delivery. Do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.11–11.13 and CONSOLE-TERMINAL-API.md §§4.1–4.3. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
