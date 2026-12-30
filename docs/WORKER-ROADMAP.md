@@ -351,3 +351,26 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 - **Pause boundary needs to remain explicit:** DL11 freezes timers but retains bytes already enqueued in `typeAhead`. The current queue has no per-producer cancellation; clearing it would also destroy unrelated input. The first implementation should define already-enqueued pre-pause bytes as device-owned/in-flight while guaranteeing no new Paste enqueue during pause and no replay of the unsent remainder. If stronger rollback is required, design tagged/cancellable input ownership separately before integration.
 - **Next task:** implement and unit-test a DOM-free Paste operation coordinator with captured terminal policy, per-unit single-flight/reject-or-serialize semantics, bounded DL11 batches and queue-drained waiting; support Model 33 LOCAL as a synchronous local-paper route. Then wire all browser paste entry points to that coordinator and add integration/E2E coverage. Do not modify StepEngine raw-byte input or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.14 and CONSOLE-TERMINAL-API.md §4.2–4.3.
 - PR #252 remains open and must not be merged without explicit user approval.
+
+
+### 5.11 Strict Paste cancellation boundary (2026-12-30)
+
+- User selected strict cancellation for host pause: cancel both the unsent
+  Paste remainder and Paste-owned bytes already queued in DL11 but not yet
+  accepted into RBUF.
+- Accepted RBUF bytes are device-owned and cannot be rolled back. The shared
+  queue must never be cleared because that would discard keyboard, paper-tape
+  or other producer input.
+- Added transient producer ownership to `ConsoleDL11`, selective
+  `cancelReceive(owner)`, and browser bridge
+  `dlReceiveQueue(unit, bytes, owner)` / `cancelInput(unit, owner)`.
+  Ownership is not serialized; restored queued bytes are unowned, preserving
+  the existing snapshot format.
+- Added focused coverage for selective cancellation, FIFO preservation and
+  the non-retractable RBUF boundary.
+- **Next step:** add the DOM-free Paste coordinator and its dedicated unit
+  tests (pause lifecycle, owner cancellation, bounded batches, drain waiting,
+  per-unit single-flight and abort semantics). Then wire VT/IE15 and Model 33
+  handlers through the captured Text Input policy. Keep StepEngine and
+  PaperTape AUTO on their existing raw-byte/reader paths.
+- PR #252 remains open; no merge has been performed.

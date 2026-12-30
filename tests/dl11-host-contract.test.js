@@ -97,6 +97,36 @@ function drainedMeansMovedIntoRbuf() {
     "adapter callback is available on unit 2");
 }
 
+function producerOwnedInputCancellation() {
+  const clock = makeMachine();
+  const dev = new ConsoleDL11(clock.machine, "console", { unit: 0 });
+  const pasteOwner = {};
+  const otherOwner = {};
+
+  dev.receive([0x41, 0x42], pasteOwner);
+  assert.strictEqual(dev.rbuf, 0x41,
+    "the first Paste byte is accepted immediately into RBUF");
+  dev.receive([0x43], otherOwner);
+  assert.deepStrictEqual(dev.typeAhead, [0x42, 0x43],
+    "pending bytes from distinct producers retain FIFO order");
+
+  assert.strictEqual(dev.cancelReceive(pasteOwner), 1,
+    "cancellation removes the Paste-owned byte still waiting in typeAhead");
+  assert.deepStrictEqual(dev.typeAhead, [0x43],
+    "cancellation preserves another producer's pending input");
+  assert.strictEqual(dev.cancelReceive(pasteOwner), 0,
+    "repeated cancellation is harmless");
+  assert.strictEqual(dev.rbuf, 0x41,
+    "a byte already accepted into RBUF is not retractable");
+
+  // The remaining producer byte continues through the ordinary receiver path.
+  assert.strictEqual(dev.access(RBUF, -1, false), 0x41);
+  clock.advance(DL_CHAR_TIME_MS + 0.01);
+  assert.strictEqual(dev.rbuf, 0x43,
+    "unowned/other-owner input continues after the cancelled Paste byte");
+  assert.deepStrictEqual(dev.typeAhead, []);
+}
+
 function breakFlushAndReceiveInterrupt() {
   const clock = makeMachine();
   let flushes = 0;
@@ -235,6 +265,10 @@ function browserQueueDrainedBridgeWiring() {
     "each DL11 receives the adapter-owned queue-drained callback");
   assert.ok(source.includes("inputQueueDrainedObservers.publish(drainedUnit);"),
     "device drain events are published with their unit identity");
+  assert.ok(source.includes("dev.receive(bytes, owner);"),
+    "the bridge preserves producer ownership when enqueueing bytes");
+  assert.ok(source.includes("cancelInput: function (unit, owner)"),
+    "the bridge exposes producer-scoped pending-input cancellation");
   assert.ok(source.includes("subscribeInputQueueDrained: function (fn, unit) {"),
     "the browser bridge exposes an independent subscription API");
   assert.ok(source.includes("if (!dev) throw new RangeError(\"serial unit is not configured\");"),
@@ -321,6 +355,7 @@ function browserConsoleOutputRouting() {
 }
 
 drainedMeansMovedIntoRbuf();
+producerOwnedInputCancellation();
 breakFlushAndReceiveInterrupt();
 outputObserverOrderAndIsolation();
 inputQueueDrainedObserverFifoAndIsolation();

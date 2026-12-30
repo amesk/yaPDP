@@ -399,9 +399,9 @@
     // The legacy window.dlReceiveQueue / dlConsoleBreak /
     // __consoleOutputHook surface is ?bridge=1-gated (external tooling).
     var bridgeEnabled = /[?&]bridge=1/.test(location.search);
-    function bridgeReceive(unit, bytes) {
+    function bridgeReceive(unit, bytes, owner) {
         var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
-        if (dev) dev.receive(bytes);
+        if (dev) dev.receive(bytes, owner);
     }
     // Installed DL11 units in console/tty1/tty2 order; a missing terminal is
     // skipped so the index still names the unit (TT2 cannot exist without TT1).
@@ -411,6 +411,16 @@
     }
     window.__yapdpBridge = {
         dlReceiveQueue: bridgeReceive,
+        // Cancel only the pending bytes belonging to one host producer. Bytes
+        // already accepted into RBUF and unrelated input sources are untouched.
+        cancelInput: function (unit, owner) {
+            if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+                throw new RangeError("serial unit must be 0, 1 or 2");
+            }
+            var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
+            if (!dev) throw new RangeError("serial unit is not configured");
+            return dev.cancelReceive(owner);
+        },
         dlConsoleBreak: function () { consoleDev.breakSignal(); },
         setOutputHook: function (fn) {
             var prev = outputHook;

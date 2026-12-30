@@ -528,3 +528,32 @@ The production entry points and state sources are now traced:
 - The async canvas clipboard path and native paste path must converge on one captured-context API. Concurrent Paste operations targeting the same unit must be explicitly serialized or rejected. The existing per-unit queue-drained observer is an aggregate queue-empty signal, not a per-producer acknowledgement; don't claim it identifies a particular Paste operation or guest consumption.
 
 No PasteUtil production routing has been changed in this audit. Next implementation should first add a DOM-free Paste operation/delivery coordinator with injected pause, enqueue, drain-subscription, and local-paper dependencies; test lifecycle, captured context, bounded batches, pause abort, and per-unit concurrency before wiring browser handlers. Keep StepEngine raw-byte input and PaperTape AUTO untouched.
+
+
+### 11.15 Producer-owned DL11 input cancellation (2026-12-30)
+
+The strict host-pause policy is now explicit: on pause, cancel every Paste-owned
+byte that has not yet been accepted into RBUF, including bytes already handed
+to the DL11 queue. Do not retract a byte already accepted into RBUF; that is the
+device acceptance boundary. Do not clear the shared queue, because keyboard,
+paper-tape and other producer input must survive.
+
+Implementation seam:
+
+- `ConsoleDL11.receive(bytes, owner)` optionally tags each queued byte with
+  an opaque producer token held in parallel transient metadata.
+- `ConsoleDL11.cancelReceive(owner)` removes only still-pending bytes with
+  the identical token, preserving all other producers' FIFO order.
+- `snapshot()/restore()` persist the legacy byte queue only; owner tokens are
+  host lifecycle metadata and are restored as unowned bytes.
+- `__yapdpBridge.dlReceiveQueue(unit, bytes, owner)` forwards ownership and
+  `__yapdpBridge.cancelInput(unit, owner)` exposes scoped cancellation.
+- The focused DL11 host-contract test covers the accepted-RBUF boundary,
+  selective cancellation and survival/delivery of another producer's byte.
+
+This is the queue primitive required by the Paste coordinator. The coordinator
+must still abort its unsent remainder on pause, call `cancelInput` for the
+current operation token, and never enqueue on resume. The drain observer remains
+aggregate queue-empty/RBUF acceptance, not a producer-specific acknowledgement
+or guest-consumption signal. PaperTape AUTO and StepEngine raw-byte producers
+remain unowned and unchanged.

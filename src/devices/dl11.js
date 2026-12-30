@@ -144,6 +144,9 @@
             this.xdelay = 0;
             this.iMask = 0;
             this.typeAhead = [];
+            // Parallel producer ownership for cancellable host input. Null marks
+            // legacy/unowned bytes; ownership is deliberately not persisted.
+            this._typeAheadOwners = [];
             this.receiverBusy = false;
             this.pasteCR = true;
 
@@ -325,6 +328,7 @@
             this._xbufNext = null;
             this.xdelay = 0;
             this.typeAhead = [];
+            this._typeAheadOwners = [];
             this.iMask = 0;
         }
 
@@ -332,12 +336,19 @@
         // Input path (operator → guest)
         // ------------------------------------------------------------------
 
-        /** receive(bytes) — queue console input bytes (7-bit clean). */
-        receive(bytes) {
+        /**
+         * receive(bytes, owner) — queue 7-bit input. Optional owner is an
+         * opaque producer token used only for host-side cancellation before
+         * bytes enter RBUF; ordinary keyboard/reader/automation input remains
+         * unowned and keeps the legacy behavior.
+         */
+        receive(bytes, owner) {
             const flush = this.onFlush;
+            const inputOwner = owner === undefined || owner === null ? null : owner;
             for (const b of bytes) {
                 const ch = b & 0x7F;
                 this.typeAhead.push(ch);
+                this._typeAheadOwners.push(inputOwner);
                 // ^C (ETX) on the console is the operator's interrupt key:
                 // flush any runaway output backlog so it is immediately
                 // visible (see flushG60Console in pdp11-app.js).
@@ -346,6 +357,24 @@
                 }
             }
             this._pump();
+        }
+
+        /**
+         * cancelReceive(owner) — remove only bytes still waiting in typeAhead
+         * that were submitted with this exact owner token. A byte already
+         * accepted into RBUF is no longer queued and cannot be retracted.
+         * Returns the number of pending bytes removed.
+         */
+        cancelReceive(owner) {
+            if (owner === undefined || owner === null) return 0;
+            let removed = 0;
+            for (let i = this.typeAhead.length - 1; i >= 0; i--) {
+                if (this._typeAheadOwners[i] !== owner) continue;
+                this.typeAhead.splice(i, 1);
+                this._typeAheadOwners.splice(i, 1);
+                removed++;
+            }
+            return removed;
         }
 
         /** _cancelBreakTimer() — cancel the current BREAK delivery. */
@@ -472,6 +501,7 @@
 
             if (!this._holdForInterrupt() && this._acceptChar(this.typeAhead[0])) {
                 this.typeAhead.shift();
+                this._typeAheadOwners.shift();
                 // Drained signal (ASR tape reader AUTO mode listens for it).
                 if (this.typeAhead.length === 0) {
                     // Preserve the legacy unit-0 callback and its exact timing
@@ -813,6 +843,8 @@
             if (typeof state.xmitPending === "boolean") this.xmitPending = state.xmitPending;
             if (typeof state.iMask === "number") this.iMask = state.iMask;
             if (Array.isArray(state.typeAhead)) this.typeAhead = state.typeAhead.slice();
+            // Producer tokens are transient host ownership, never snapshot data.
+            this._typeAheadOwners = this.typeAhead.map(() => null);
             if (typeof state.receiverBusy === "boolean") this.receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") this.pasteCR = state.pasteCR;
 

@@ -262,3 +262,21 @@ The browser adapter now exposes `__yapdpBridge.subscribeInputQueueDrained(fn, un
 - The existing `onConsoleInputDrained` callback remains separate and unchanged for PaperTape AUTO.
 
 Paste can use this signal to send a bounded batch and wait for the matching unit's event before continuing. Concurrent Paste producers on the same unit still require serialization or explicit rejection; this observer does not itself assign drain events to producers.
+
+
+## 4.4 Producer-owned pending input cancellation
+
+The browser bridge accepts an optional opaque producer token as the third
+argument to `__yapdpBridge.dlReceiveQueue(unit, bytes, owner)`. The matching
+`__yapdpBridge.cancelInput(unit, owner)` removes only bytes from that producer
+that are still waiting in the DL11 `typeAhead` queue.
+
+- Ownership is transient host metadata parallel to the byte queue; it is not
+  part of the guest-visible DL11 state or snapshot format.
+- Cancellation preserves FIFO order and all bytes submitted by other
+  producers. It never clears the shared queue.
+- A byte is no longer cancellable once `_acceptChar()` has placed it in RBUF.
+  Cancellation therefore means "discard this producer's not-yet-RBUF-accepted
+  remainder", not rollback of a character already delivered to the device.
+- Calls without an owner token retain the existing receive semantics.
+- The bridge rejects invalid or unconfigured serial units with `RangeError`.
