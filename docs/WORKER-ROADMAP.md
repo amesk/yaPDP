@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (code head `9cd22e1`; documentation head `1ae04ed`; full CI #1124 passed on the documentation head, including all current code)  
+**Last reconciled:** 2026-12-30 (branch head `5706eec0d71931e016b89e9d7ff9ca3f84e43502`; full CI #1125 passed on this exact head)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current code head:** `9cd22e1c39c5d6c79f02339956822a2c3692d914` (`9cd22e1`; StepEngine observer teardown). **Current branch/documentation head:** `1ae04ede13bca44585918abcea71acee1db29780` (`1ae04ed`; Console API status reconciliation).  
-**Latest completed full CI:** [run #1124](https://github.com/amesk/yaPDP/actions/runs/52671928668), head `1ae04ede13bca44585918abcea71acee1db29780`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite). Run #1123 also passed on the prior documentation head; #1124 validates the current branch head.
+**Current branch/code/documentation head before this reconciliation:** `5706eec0d71931e016b89e9d7ff9ca3f84e43502` (`5706eec`; console observer integration audit). This commit updates the architecture handoff only; no runtime behavior changes.  
+**Latest completed full CI:** [run #1125](https://github.com/amesk/yaPDP/actions/runs/52685917351), head `5706eec0d71931e016b89e9d7ff9ca3f84e43502`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite).
 
 ### 5.1 Current stage and acceptance
 
@@ -129,7 +129,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
+| Console / Terminal source audit | **Output audit complete; input source audit complete, Paste implementation pending** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.11 covers DL11/output observers and the end-to-end input paths. The Paste/Text Input contract is agreed; implementation and focused characterization remain pending. |
 | Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
@@ -171,9 +171,9 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1123 |
-| Run ID | `52667225173` |
-| Head SHA | `0e802f018a2f258950d45e3de4fb408e7647277e` (code head `9cd22e1c39c5d6c79f02339956822a2c3692d914`) |
+| Workflow | CI #1125 |
+| Run ID | `52685917351` |
+| Head SHA | `5706eec0d71931e016b89e9d7ff9ca3f84e43502` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
@@ -183,9 +183,13 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Output-observer integration audit: complete (2026-12-30).** The production bridge, StepEngine singleton lifetime, explicit observer disposer, legacy setter/`?bridge=1` alias, old-host fallback, unit routing, queued delivery and renderer/legacy/observer exception isolation were checked. No production lifecycle defect was found and no runtime behavior change was required. Focused tests now cover the alias, fallback and legacy-hook exception paths. The Console API, migration audit and this roadmap have been reconciled; full CI #1124 is green on the current branch head.
+**Output-observer integration audit: complete (2026-12-30).** The production bridge, StepEngine singleton lifetime, explicit observer disposer, legacy setter/`?bridge=1` alias, old-host fallback, unit routing, queued delivery and renderer/legacy/observer exception isolation were checked. Full CI #1125 is green on the exact branch head.
 
-**Next task: trace the host-side console input path end-to-end** across physical keyboard/terminal input, paste, mobile input and paper-tape reader AUTO. Map each caller to the bridge/device boundary, distinguish byte enqueue from queue-drained/RBUF acceptance and guest consumption, and identify the smallest missing host-neutral input contract. This is a source audit and characterization step first; do not change input timing or public APIs until a concrete gap is demonstrated. Do not merge PR #252 without explicit user approval.
+**Input source audit: complete (2026-12-30).** Physical keyboard, VT terminal input, mobile/IME, Paste, Model 33 CCU routing, StepEngine byte injection and paper-tape AUTO were traced to their current bridge/device boundaries. Paste currently converts all text to 7-bit bytes and calls dlReceiveQueue directly, bypassing the pause-aware bridge, terminal dialect encoding and Model 33 OFF/LOCAL/LINE policy. Existing PasteUtil tests cover only ASCII masking, CR normalization and queue routing; inspected teletype/VT E2E suites do not exercise clipboard paste.
+
+**Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
+
+**Next task:** design and characterize the smallest pure Text Input encoder/policy boundary, including the 15IE fixed-layout snapshot semantics and Model 33 text policy. Add focused tests for the new pure behavior before wiring PasteUtil; then integrate pause-aware delivery and bounded/backpressure-aware batching without changing raw-byte callers or the paper-tape AUTO drain contract. Do not merge PR #252 without explicit user approval.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
