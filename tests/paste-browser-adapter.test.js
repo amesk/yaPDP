@@ -161,6 +161,18 @@ async function testSharedPageLifetimeServicesAndPerOperationRequests() {
         { unit: 2, bytes: [66] }
     ], "operation-specific requests select their own terminal policy");
 
+    const readResult = await first.readText(() => Promise.resolve("R"), {
+        unit: 1, dialect: "ie15"
+    });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(readResult)), {
+        status: "completed", count: 2
+    });
+    assert.deepStrictEqual(h.calls.coordinator[2] && {
+        unit: h.calls.coordinator[2].unit,
+        bytes: Array.from(h.calls.coordinator[2].bytes)
+    }, { unit: 1, bytes: [0x41, 0x60] },
+    "asynchronous canvas reads use the same captured per-operation encoder and coordinator");
+
     const options = h.calls.coordinatorOptions;
     assert.strictEqual(typeof options.enqueue, "function");
     assert.strictEqual(typeof options.cancelInput, "function");
@@ -191,12 +203,20 @@ async function testNativePasteStartedWhilePausedIsNotReplayed() {
     services.dispose();
 }
 
-function testOnlyNativeTextareaPathIsMigrated() {
+function testVTClipboardPathsUseTextInput() {
     const source = fs.readFileSync(path.join(ROOT, "src", "pdp11-app.js"), "utf8");
     assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { unit: unit, dialect: kind })"),
         "native textarea paste uses the Text Input adapter");
-    assert.ok(source.includes("if (text) PasteUtil.pasteIntoUnit(unit, text);"),
-        "canvas Ctrl+V remains on its separately staged legacy path");
+    assert.ok(source.includes("getPasteTextInputServices().readText(function () {"),
+        "canvas Ctrl+V uses the adapter's asynchronous read entry point");
+    assert.ok(source.includes("return navigator.clipboard.readText();"),
+        "clipboard read is invoked inside the adapter callback, after context capture");
+    assert.ok(source.includes("function installVT52Keyboard(unit, pageId, dialect)"),
+        "the canvas keyboard route carries its terminal dialect");
+    assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })"),
+        "the canvas paste event also uses the same Text Input adapter");
+    assert.ok(!source.includes("PasteUtil.pasteIntoUnit(unit, text);"),
+        "VT canvas paste no longer bypasses Text Input delivery");
 }
 
 function testInvalidRequestsFailClosed() {
@@ -215,7 +235,7 @@ function testInvalidRequestsFailClosed() {
     testDialectTextEncoders();
     await testSharedPageLifetimeServicesAndPerOperationRequests();
     await testNativePasteStartedWhilePausedIsNotReplayed();
-    testOnlyNativeTextareaPathIsMigrated();
+    testVTClipboardPathsUseTextInput();
     testInvalidRequestsFailClosed();
     console.log("paste-browser-adapter: all tests passed");
 })().catch(error => {
