@@ -97,6 +97,16 @@ var PasteCoordinator = (function () {
                     finishWait(op);
                 }, op.unit);
 
+                // The observer lane dispatches queued events in a microtask.
+                // Let records published before this operation's first enqueue
+                // settle while no batch waiter exists, so they cannot release
+                // a batch that has not been submitted yet.
+                await Promise.resolve();
+                if (op.cancelled || isPaused()) {
+                    if (!op.cancelled) abort(op, "paused");
+                    return abortedResult(op);
+                }
+
                 for (var offset = 0; offset < bytes.length; offset += batchSize) {
                     if (op.cancelled || isPaused()) {
                         if (!op.cancelled) abort(op, "paused");
