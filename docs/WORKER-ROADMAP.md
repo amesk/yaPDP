@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-29
+**Last reconciled:** 2026-12-30
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (code head `d832da6`; full CI #1105 passed; StepEngine / bridge characterization accepted)  
+**Last reconciled:** 2026-12-30 (code head `9cd22e1`; documentation head `0e802f0`; full CI #1123 passed on the documentation head, including all current code)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current code head at reconciliation:** `d832da6905bc786120eab603e788e39b82ddde66` (`d832da6`; StepEngine console contract characterization). Documentation commits follow this code head.  
-**Latest completed full CI:** [run #1105](https://github.com/amesk/yaPDP/actions/runs/52621767032), head `d832da6905bc786120eab603e788e39b82ddde66`, **all jobs passed** (Node 20, Node 22, complete sequential E2E suite).
+**Current code head:** `9cd22e1c39c5d6c79f02339956822a2c3692d914` (`9cd22e1`; StepEngine observer teardown). **Current branch/documentation head:** `0e802f018a2f258950d45e3de4fb408e7647277e` (`0e802f0`).  
+**Latest completed full CI:** [run #1123](https://github.com/amesk/yaPDP/actions/runs/52667225173), head `0e802f018a2f258950d45e3de4fb408e7647277e`, **all jobs passed** (Node 20 unit tests, Node 22 unit tests, complete sequential E2E suite). Run #1122 for code head `9cd22e1` was cancelled when the docs commit triggered #1123; #1123 validates the same code plus documentation.
 
 ### 5.1 Current stage and acceptance
 
@@ -130,7 +130,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete — source pass** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11 covers DL11, StepEngine, VT52/VT100/IE-15, Model 33/G60, LP11/paper, input paths, tape AUTO and public bridge consumers. No behavior changed by the audit. |
-| Console / Terminal contract | **Observer implementation complete; full CI acceptance pending** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI for latest head is pending. |
+| Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1123 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -171,9 +171,9 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1105 |
-| Run ID | `52621767032` |
-| Head SHA | `d832da6905bc786120eab603e788e39b82ddde66` |
+| Workflow | CI #1123 |
+| Run ID | `52667225173` |
+| Head SHA | `0e802f018a2f258950d45e3de4fb408e7647277e` (code head `9cd22e1c39c5d6c79f02339956822a2c3692d914`) |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
@@ -183,7 +183,7 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Next task: obtain and inspect full CI for code head `9cd22e1`; if green, perform an integration audit of observer teardown and legacy bridge behavior, then reconcile this roadmap with the accepted implementation and exact next Console/Terminal task. Do not merge PR #252 without explicit user approval.**
+**Next task: perform the integration audit of observer teardown and legacy bridge behavior against the accepted implementation; inspect the actual browser bridge and StepEngine lifecycle paths, identify any remaining ownership/ordering edge cases, and add focused tests only where the current coverage does not establish the contract. Then reconcile `docs/CONSOLE-TERMINAL-API.md` and this roadmap with the audit findings and choose the next Console/Terminal task from the remaining gaps. Full CI #1123 is green on the current branch head. Do not merge PR #252 without explicit user approval.**
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
