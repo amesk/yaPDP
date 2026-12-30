@@ -340,3 +340,14 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 - Root cause: `createInputQueueDrainedObserverRegistry()` is evaluated in a VM realm, so its native `TypeError` is not an instance of the host realm's `TypeError`. The test's behavior expectation was correct; its constructor-identity assertion was not realm-safe.
 - Commit `7705486cf3f8787debdbd9406e95060e06e22829` changes the assertion to check `error.name === "TypeError"`, matching the established cross-realm assertion style used by Text Input tests. No production code or behavior changed.
 - **Current acceptance gate:** full CI on `7705486` (Node 20, Node 22 and complete E2E). Do not begin PasteUtil integration until it is green.
+
+
+### 5.10 Paste integration source audit and next implementation step (2026-12-30)
+
+- Full CI #1136 passed on exact head `62fea40d153d2339df4218cdbcdc7dd8e8de7a4f`: Node 20 unit, Node 22 unit and complete E2E.
+- User-terminal paste handlers close over their logical unit. Resolve the matching terminal via `window.yapdpCore.terminals.get(unit)`; capture IE15 `kbdCyrillic` / `n2` before any asynchronous clipboard read, then encode with the pure `encodeText()`.
+- Model 33 policy snapshots `ttyMode` and `Config.get().upperCaseOnly`; LOCAL uses local paper output, LINE uses unit 0, OFF rejects. Paste must not invoke physical keyboard/punch/bell helpers.
+- `EmulationControl.register()` is the available pause lifecycle seam. Abort unsent Paste bytes on pause and re-check before every continuation.
+- **Pause boundary needs to remain explicit:** DL11 freezes timers but retains bytes already enqueued in `typeAhead`. The current queue has no per-producer cancellation; clearing it would also destroy unrelated input. The first implementation should define already-enqueued pre-pause bytes as device-owned/in-flight while guaranteeing no new Paste enqueue during pause and no replay of the unsent remainder. If stronger rollback is required, design tagged/cancellable input ownership separately before integration.
+- **Next task:** implement and unit-test a DOM-free Paste operation coordinator with captured terminal policy, per-unit single-flight/reject-or-serialize semantics, bounded DL11 batches and queue-drained waiting; support Model 33 LOCAL as a synchronous local-paper route. Then wire all browser paste entry points to that coordinator and add integration/E2E coverage. Do not modify StepEngine raw-byte input or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.14 and CONSOLE-TERMINAL-API.md §4.2–4.3.
+- PR #252 remains open and must not be merged without explicit user approval.
