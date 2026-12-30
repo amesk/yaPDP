@@ -623,3 +623,25 @@ The clipboard adapter now accepts a per-operation request:
 **Production integration status:** unchanged. The adapter and coordinator are not loaded by `pdp11.html`; PasteUtil and browser paste handlers still use the legacy path.
 
 **Exact next task:** wire only the native VT textarea paste event through a single shared page-lifetime adapter and PasteCoordinator. Supply the logical unit and terminal profile as the request; capture the terminal instance and immutable encoding context synchronously (IE15 RUS/LAT and N2 included), encode through the pure Text Input policy, and deliver through bounded coordinator batches and owner-aware DL11 cancellation. Add dedicated tests for production context capture/routing and E2E coverage for clipboard paste. Do not yet change canvas Ctrl+V, Model 33 or MobileInput `insertFromPaste`. Keep StepEngine raw-byte input and PaperTape AUTO untouched.
+
+
+### 11.20 Native VT textarea Text Input production integration (2026-12-30)
+
+The first production Text Input entry point is now migrated: native paste events on VT-family terminal textareas.
+
+**Production wiring**
+
+- `pdp11.html` loads the DOM-free PasteCoordinator and clipboard adapter.
+- `src/pdp11-app.js` lazily creates one page-lifetime pair of services. A single shared adapter is required because `EmulationControl.register(name, handler)` replaces registrations with the same name.
+- Each textarea handler passes its closed-over `unit` and `dialect`. The context capture validates both, resolves the terminal registry entry, and freezes the captured context before encoding.
+- IE15 captures the current RUS/LAT selection and N2 mode once; it calls the pure `IE15.encodeText()`. VT52/VT100 use their existing 7-bit text conversion.
+- The coordinator delivers owner-tagged bytes in bounded batches, waits on the matching unit's queue-drained observer, and selectively cancels still-pending Paste-owned bytes on pause. RBUF-accepted bytes remain non-retractable.
+- The native paste event calls `preventDefault()`; errors from the asynchronous operation are reported rather than silently discarded.
+
+**Tests and acceptance**
+
+- `tests/paste-browser-adapter.test.js`: immutable IE15 policy snapshot, VT/IE15 encoders, shared page-lifetime services, distinct per-operation unit/profile requests, pause abort/no replay, fail-closed invalid requests, and a source-level guard that only the native textarea path is migrated.
+- `tests/e2e-vt100.js`: dispatches a native paste event and verifies default prevention, owner-aware unit-0 DL11 enqueue and the queue-drained notification.
+- Full CI #1166: [run 52822474649](https://github.com/amesk/yaPDP/actions/runs/52822474649), exact HEAD `af279557235e5c877bc1ac9a16c64f5241242c52`; Node 20 unit, Node 22 unit and all E2E suites completed successfully.
+
+**Remaining separate input paths:** canvas Ctrl+V is still legacy PasteUtil and is the next migration. Model 33 paste and MobileInput `insertFromPaste` remain untouched. StepEngine and PaperTape AUTO remain raw-byte producers and are not routed through Text Input.
