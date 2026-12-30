@@ -451,3 +451,19 @@ The adapter intentionally does not choose terminal policy or connect to PasteCoo
 **Exact next task:** review the adapter's disposal/host lifecycle contract and design the thinnest production wiring seam. Then integrate one entry point at a time, beginning with the native VT textarea paste path (synchronous clipboardData), passing a captured terminal/unit/profile policy into the adapter and existing PasteCoordinator. Add focused integration tests and E2E coverage. Only after that stage is green proceed to canvas Ctrl+V (capture before `navigator.clipboard.readText()`), Model 33 and MobileInput `insertFromPaste`. Keep `paste-coordinator.js` loading and production wiring deliberate; do not route StepEngine or PaperTape through Text Input.
 
 PR #252 remains open and must not be merged without explicit user approval.
+
+## Current handoff — request-aware clipboard adapter accepted (2026-12-30)
+
+**Verified implementation HEAD:** `d2bc51e971af7d8ffab294b1672def8da949bee1` (`test: cover shared clipboard adapter contexts`).
+
+**Full CI #1161:** [run 52816528666](https://github.com/amesk/yaPDP/actions/runs/52816528666) — Node 20 unit tests **passed**, Node 22 unit tests **passed**, complete E2E **passed**, overall **success**. GitHub reports PR #252 head exactly matches this commit; PR remains open and unmerged.
+
+**Request-aware adapter refinement:** `PasteClipboardAdapter.beginOperation(request)` passes the operation-specific request synchronously to `captureContext(request)`; both `read(readText, request)` and `pasteText(text, request)` preserve it. This supports one shared page-lifetime adapter while allowing each operation to identify its logical unit and terminal profile. This is important because `EmulationControl.register(name, handler)` replaces an existing handler registered under the same name: do not instantiate one adapter per terminal with a shared fixed handler name. The shared adapter owns one pause lifecycle registration; per-operation context remains isolated.
+
+**Current production status:** the clipboard adapter and DOM-free Paste coordinator are implemented and tested but neither is loaded by `pdp11.html` nor connected to production paste handlers. Legacy PasteUtil behavior remains unchanged. The request-aware refinement does not itself constitute production integration.
+
+**Exact next task:** integrate only the native VT textarea paste handler first. Create one page-lifetime coordinator and one page-lifetime clipboard adapter; pass `{unit, dialect/profile}` as the per-operation request. In `captureContext(request)`, resolve the terminal from `window.yapdpCore.terminals.get(unit)` and snapshot all mutable encoding policy (for IE15, fixed `kbdCyrillic` layout and `n2`). Encode via the pure terminal Text Input policy and deliver through the existing PasteCoordinator / owner-aware DL11 bridge. Preserve VT-family 7-bit behavior through the text policy. Add focused production-wiring tests and clipboard E2E coverage. Do not yet migrate canvas Ctrl+V, Model 33 or MobileInput `insertFromPaste`; keep StepEngine raw-byte input and PaperTape AUTO unchanged.
+
+The native textarea event already has clipboard text synchronously, so it can call `pasteText(text, request)` without an asynchronous clipboard read. Canvas Ctrl+V remains a separate later stage because its context must be captured before `navigator.clipboard.readText()` is invoked.
+
+**PR #252 remains open. Do not merge without explicit user approval.**
