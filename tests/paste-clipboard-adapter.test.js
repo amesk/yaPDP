@@ -66,6 +66,8 @@ function makeHarness() {
     };
 }
 
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
 function deferred() {
     let resolve;
     let reject;
@@ -96,7 +98,7 @@ async function testPauseWhileClipboardReadPending() {
     const operation = h.adapter.read(() => pending.promise);
     h.pause();
     pending.resolve("must not be delivered");
-    assert.deepStrictEqual(await operation, { status: "aborted", reason: "paused" });
+    assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "paused" });
     assert.strictEqual(h.encoded.length, 0);
     assert.strictEqual(h.delivered.length, 0);
     h.adapter.dispose();
@@ -175,7 +177,7 @@ async function testPauseDuringEncodingPreventsDelivery() {
         },
         deliver: () => { deliveries++; }
     });
-    assert.deepStrictEqual(await adapter.pasteText("x"), {
+    assert.deepStrictEqual(plain(await adapter.pasteText("x")), {
         status: "aborted", reason: "paused"
     });
     assert.strictEqual(deliveries, 0);
@@ -191,7 +193,7 @@ async function testConcurrentReadsAreIndependentlyInvalidated() {
     h.pause();
     a.resolve("a");
     b.resolve("b");
-    assert.deepStrictEqual(await Promise.all([first, second]), [
+    assert.deepStrictEqual(plain(await Promise.all([first, second])), [
         { status: "aborted", reason: "paused" },
         { status: "aborted", reason: "paused" }
     ]);
