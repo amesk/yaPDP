@@ -78,6 +78,7 @@ function makeHarness(options) {
             return removed;
         },
         subscribeQueueDrained(callback, unit) {
+            if (options.subscribeError) throw options.subscribeError;
             if (!listeners[unit]) listeners[unit] = [];
             if (options.staleDrainOnSubscribe) {
                 Promise.resolve().then(() => callback(unit));
@@ -240,9 +241,57 @@ async function testPauseBeforeStartAndDisposeDuringWait() {
     const operation = coordinator.paste({ unit: 0, bytes: [65, 66] });
     coordinator.dispose();
     assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "disposed" });
-    assert.strictEqual(h.cancellations.length, 1);
+    assert.strictEqual(h.cancellations.length, 0,
+        "dispose before the first enqueue has no producer-owned bytes to cancel");
     assert.strictEqual(h.activeSubscriptions, 0);
     assert.throws(() => coordinator.paste({ unit: 0, bytes: [1] }), /disposed/);
+}
+
+async function testDifferentUnitsCanRunConcurrently() {
+    const h = makeHarness();
+    const coordinator = create(h, 2);
+    const first = coordinator.paste({ unit: 1, bytes: [11, 12] });
+    const second = coordinator.paste({ unit: 2, bytes: [21, 22] });
+    await flushMicrotasks();
+
+    assert.deepStrictEqual(h.enqueues.map(x => x.unit), [1, 2]);
+    h.signalDrain(1);
+    assert.deepStrictEqual(plain(await first), { status: "completed", count: 2 });
+    assert.strictEqual(h.activeSubscriptions, 1,
+        "draining one unit must not dispose the other unit's observer");
+    h.signalDrain(2);
+    assert.deepStrictEqual(plain(await second), { status: "completed", count: 2 });
+    assert.strictEqual(h.activeSubscriptions, 0);
+    coordinator.dispose();
+}
+
+async function testSubscribeFailureDoesNotCancelUnsubmittedInput() {
+    const failure = new Error("observer registration failed");
+    const h = makeHarness({ subscribeError: failure });
+    const coordinator = create(h, 2);
+    await assert.rejects(
+        coordinator.paste({ unit: 0, bytes: [65] }),
+        error => error === failure
+    );
+    assert.strictEqual(h.enqueues.length, 0);
+    assert.strictEqual(h.cancellations.length, 0,
+        "there are no owned bytes before enqueue has been attempted");
+    assert.strictEqual(h.activeSubscriptions, 0);
+    coordinator.dispose();
+}
+
+async function testCancellationFailureIsNotRetried() {
+    const failure = new Error("cancel failed");
+    const h = makeHarness({ cancelError: failure });
+    const coordinator = create(h, 2);
+    const operation = coordinator.paste({ unit: 0, bytes: [65, 66] });
+    await flushMicrotasks();
+    h.pause();
+    await assert.rejects(operation, error => error === failure);
+    assert.strictEqual(h.cancellations.length, 1,
+        "a throwing cancellation is not retried during error cleanup");
+    assert.strictEqual(h.activeSubscriptions, 0);
+    coordinator.dispose();
 }
 
 async function testEnqueueFailureCleansUp() {
@@ -296,6 +345,9 @@ async function run() {
     await testLocalPaperRouteIsSynchronousAndSeparate();
     await testLocalRouteStopsIfWriterTriggersPause();
     await testPauseBeforeStartAndDisposeDuringWait();
+    await testDifferentUnitsCanRunConcurrently();
+    await testSubscribeFailureDoesNotCancelUnsubmittedInput();
+    await testCancellationFailureIsNotRetried();
     await testEnqueueFailureCleansUp();
     await testPartialEnqueueFailureCancelsOwnedRemainder();
     await testPreexistingDrainCannotReleaseUnsentBatch();
