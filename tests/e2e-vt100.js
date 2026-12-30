@@ -269,6 +269,86 @@ async function main() {
             nativePaste && nativePaste.drainEvents > 0,
             JSON.stringify(nativePaste));
 
+        // ---- Canvas Ctrl+V and a direct canvas paste event share Text Input --
+        const canvasPaste = await page.evaluate(async () => {
+            const bridge = window.__yapdpBridge;
+            const originalEnqueue = bridge.dlReceiveQueue;
+            const originalSubscribe = bridge.subscribeInputQueueDrained;
+            const hadOwnClipboard = Object.prototype.hasOwnProperty.call(navigator, "clipboard");
+            const previousClipboard = navigator.clipboard;
+            const calls = [];
+            let drainEvents = 0;
+            let readCalls = 0;
+            bridge.dlReceiveQueue = function (unit, bytes, owner) {
+                calls.push({ unit, bytes: Array.from(bytes), hasOwner: !!owner });
+                return originalEnqueue(unit, bytes, owner);
+            };
+            bridge.subscribeInputQueueDrained = function (fn, unit) {
+                return originalSubscribe(function (drainedUnit) {
+                    drainEvents++;
+                    fn(drainedUnit);
+                }, unit);
+            };
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: { readText: () => { readCalls++; return Promise.resolve("B"); } }
+            });
+
+            try {
+                const canvas = document.getElementById("vt52-console-screen");
+                if (!canvas) return { error: "console canvas missing" };
+                const keyEvent = new KeyboardEvent("keydown", {
+                    bubbles: true, cancelable: true, key: "v", ctrlKey: true
+                });
+                const keyDispatched = canvas.dispatchEvent(keyEvent);
+
+                const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+                Object.defineProperty(pasteEvent, "clipboardData", {
+                    value: { getData: () => "C" }
+                });
+                const pasteDispatched = canvas.dispatchEvent(pasteEvent);
+
+                const deadline = Date.now() + 5000;
+                while ((calls.length < 2 || drainEvents < 2) && Date.now() < deadline) {
+                    await new Promise(resolve => setTimeout(resolve, 10));
+                }
+                return {
+                    calls, drainEvents, readCalls,
+                    keyDefaultPrevented: !keyDispatched,
+                    pasteDefaultPrevented: !pasteDispatched
+                };
+            } finally {
+                bridge.dlReceiveQueue = originalEnqueue;
+                bridge.subscribeInputQueueDrained = originalSubscribe;
+                if (hadOwnClipboard) {
+                    Object.defineProperty(navigator, "clipboard", {
+                        configurable: true, value: previousClipboard
+                    });
+                } else {
+                    delete navigator.clipboard;
+                }
+            }
+        });
+        check("canvas Ctrl+V reads the clipboard and prevents the browser default",
+            canvasPaste && canvasPaste.readCalls === 1 &&
+            canvasPaste.keyDefaultPrevented === true,
+            JSON.stringify(canvasPaste));
+        check("canvas Ctrl+V and canvas paste event use owner-aware Text Input delivery",
+            canvasPaste && canvasPaste.calls && canvasPaste.calls.length === 2 &&
+            canvasPaste.calls[0].unit === 0 &&
+            canvasPaste.calls[0].bytes.join(",") === "66" &&
+            canvasPaste.calls[0].hasOwner === true &&
+            canvasPaste.calls[1].unit === 0 &&
+            canvasPaste.calls[1].bytes.join(",") === "67" &&
+            canvasPaste.calls[1].hasOwner === true,
+            JSON.stringify(canvasPaste));
+        check("canvas paste paths wait for queue-drained acceptance",
+            canvasPaste && canvasPaste.drainEvents >= 2,
+            JSON.stringify(canvasPaste));
+        check("direct canvas paste prevents native browser insertion",
+            canvasPaste && canvasPaste.pasteDefaultPrevented === true,
+            JSON.stringify(canvasPaste));
+
         const consoleRig = await readRig(page, PAGES.console);
         check("console rig exists", !!consoleRig);
         check("console rig states the vt100 dialect",
