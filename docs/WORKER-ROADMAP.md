@@ -404,7 +404,7 @@ PR #252 remains open and must not be merged without explicit user approval.
 | DL11 input drain observers | Implemented and tested | Per-unit queue-drained observer; RBUF acceptance only, not guest consumption. |
 | Producer-owned cancellation | Implemented and tested | Selective cancellation of pending bytes; accepted RBUF bytes are irreversible. |
 | DOM-free Paste coordinator | Implemented and unit-tested; full CI green | `b6f5074`, `194cfb5`, `71307e4`; bounded batches, per-unit single-flight, pause abort, scoped cancellation, partial-enqueue cleanup. |
-| PasteUtil / browser handler integration | **Next** | Review coordinator edge cases, then capture terminal policy before async clipboard read and wire handlers. Add unit and E2E tests. |
+| Clipboard operation adapter | Implemented and unit-tested; full CI #1155 green | `src/paste-clipboard-adapter.js`; captures context before clipboard read and invalidates pending reads on pause. Not yet wired to production handlers. |\n| PasteUtil / browser handler integration | **Next** | Connect adapter + coordinator to native VT paste first, then canvas async clipboard, Model 33 and MobileInput. Add integration/E2E coverage. |
 | Audio Engine | Implementation complete; listening acceptance pending | `c14b98b`, `32c401a`, `e19e5bb`; behavioral listening pass remains. |
 | Media Manager / Snapshot Service / Storage boundary | Not started as distinct contracts | Audit existing ownership before introducing facades. |
 | Worker protocol / Worker host / Three.js presentation | Not started | Blocked on runtime-facing contracts and parity evidence. |
@@ -435,3 +435,18 @@ Current implementation remains a DOM-free coordinator and is **not yet wired int
 - Exact next task: integrate the existing DOM-free coordinator into the PasteUtil/browser paste path, beginning with an adapter design that captures terminal/unit/profile and all mutable policy before any asynchronous clipboard read. Explicitly test pause while clipboard read is pending (abort; never enqueue on resume), synchronous enqueue failure, cancellation failure, and terminal policy snapshots. Keep StepEngine raw-byte input and PaperTape AUTO unchanged.
 - Current production state remains legacy PasteUtil direct queue delivery; do not describe coordinator as wired until that migration and its tests land.
 
+
+
+### Clipboard operation adapter — accepted stage (2026-12-30)
+
+**Implementation HEAD:** `0bc864a79e29e203fc508ba12feffcfbbefd1ab7`.
+
+**Full CI #1155:** [run 52800870569](https://github.com/amesk/yaPDP/actions/runs/52800870569) — Node 20 unit **passed**, Node 22 unit **passed**, every E2E suite **passed**, overall **success**.
+
+Added `src/paste-clipboard-adapter.js` and dedicated tests in `tests/paste-clipboard-adapter.test.js`. The adapter is DOM-free and receives injected context capture, pause lifecycle, encoding and delivery functions. It captures the operation context synchronously before invoking the asynchronous clipboard reader. A host pause invalidates pending reads and settles their operation as aborted immediately; a later Resume or late clipboard resolution cannot revive the operation. Native/synchronous text paste uses the same capture-before-encode/deliver boundary. Read rejection and synchronous reader throws clean up the operation. Concurrent reads are independently invalidated.
+
+The adapter intentionally does not choose terminal policy or connect to PasteCoordinator yet. It is not loaded by `pdp11.html`; no production paste handler or legacy PasteUtil behavior has changed. StepEngine raw-byte input and PaperTape AUTO remain untouched.
+
+**Exact next task:** review the adapter's disposal/host lifecycle contract and design the thinnest production wiring seam. Then integrate one entry point at a time, beginning with the native VT textarea paste path (synchronous clipboardData), passing a captured terminal/unit/profile policy into the adapter and existing PasteCoordinator. Add focused integration tests and E2E coverage. Only after that stage is green proceed to canvas Ctrl+V (capture before `navigator.clipboard.readText()`), Model 33 and MobileInput `insertFromPaste`. Keep `paste-coordinator.js` loading and production wiring deliberate; do not route StepEngine or PaperTape through Text Input.
+
+PR #252 remains open and must not be merged without explicit user approval.
