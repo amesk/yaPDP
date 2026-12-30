@@ -111,7 +111,7 @@ async function testPauseThenResumeDoesNotReviveRead() {
     h.pause();
     h.resume();
     pending.resolve("stale clipboard text");
-    assert.deepStrictEqual(await operation, { status: "aborted", reason: "paused" });
+    assert.deepStrictEqual(plain(await operation), { status: "aborted", reason: "paused" });
     assert.strictEqual(h.encoded.length, 0);
     assert.strictEqual(h.delivered.length, 0);
     h.adapter.dispose();
@@ -122,7 +122,7 @@ async function testAlreadyPausedStartFailsClosed() {
     h.pause();
     let readCalls = 0;
     assert.deepStrictEqual(
-        await h.adapter.read(() => { readCalls++; return "text"; }),
+        plain(await h.adapter.read(() => { readCalls++; return "text"; })),
         { status: "aborted", reason: "paused" }
     );
     assert.strictEqual(readCalls, 0);
@@ -134,7 +134,7 @@ async function testReadRejectionCleansUp() {
     const h = makeHarness();
     const failure = new Error("clipboard denied");
     await assert.rejects(h.adapter.read(() => Promise.reject(failure)), error => error === failure);
-    assert.strictEqual(h.adapter.read(() => Promise.resolve("next")).then, Promise.prototype.then);
+    assert.deepStrictEqual(await h.adapter.read(() => Promise.resolve("next")), {\n        status: "completed", count: 4\n    });
     assert.strictEqual(h.delivered.length, 1, "a later operation can start after rejection");
     h.adapter.dispose();
 }
