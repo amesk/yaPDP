@@ -74,6 +74,10 @@ function makeSandbox() {
             create(options) {
                 coordinatorCreates++;
                 calls.coordinatorOptions = options;
+                options.registerPauseHandler("paste-coordinator", {
+                    pause() {},
+                    resume() {}
+                });
                 return {
                     paste(request) {
                         calls.coordinator.push(request);
@@ -165,6 +169,36 @@ async function testSharedPageLifetimeServicesAndPerOperationRequests() {
     assert.strictEqual(h.coordinatorDisposals, 1);
 }
 
+async function testNativePasteStartedWhilePausedIsNotReplayed() {
+    const h = makeSandbox();
+    h.pause();
+    const services = h.sandbox.getPasteTextInputServices();
+    const pausedResult = await services.pasteText("A", { unit: 1, dialect: "ie15" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(pausedResult)), {
+        status: "aborted", reason: "paused"
+    });
+    assert.strictEqual(h.calls.coordinator.length, 0,
+        "paste started while paused is not delivered");
+
+    h.resume();
+    const resumedResult = await services.pasteText("B", { unit: 2, dialect: "vt100" });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(resumedResult)), {
+        status: "completed", count: 1
+    });
+    assert.strictEqual(h.calls.coordinator.length, 1,
+        "resume does not replay the aborted text; only a new paste is delivered");
+    assert.strictEqual(h.calls.coordinator[0].unit, 2);
+    services.dispose();
+}
+
+function testOnlyNativeTextareaPathIsMigrated() {
+    const source = fs.readFileSync(path.join(ROOT, "src", "pdp11-app.js"), "utf8");
+    assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { unit: unit, dialect: kind })"),
+        "native textarea paste uses the Text Input adapter");
+    assert.ok(source.includes("if (text) PasteUtil.pasteIntoUnit(unit, text);"),
+        "canvas Ctrl+V remains on its separately staged legacy path");
+}
+
 function testInvalidRequestsFailClosed() {
     const h = makeSandbox();
     assert.throws(() => h.sandbox.capturePasteTextInputContext({ unit: 3, dialect: "vt100" }),
@@ -180,6 +214,8 @@ function testInvalidRequestsFailClosed() {
     await testCapturesImmutableIE15Policy();
     testDialectTextEncoders();
     await testSharedPageLifetimeServicesAndPerOperationRequests();
+    await testNativePasteStartedWhilePausedIsNotReplayed();
+    testOnlyNativeTextareaPathIsMigrated();
     testInvalidRequestsFailClosed();
     console.log("paste-browser-adapter: all tests passed");
 })().catch(error => {
