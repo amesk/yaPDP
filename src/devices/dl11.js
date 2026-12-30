@@ -95,6 +95,10 @@
             this.vector = config.vector || 0o60;
             this.onOutput = typeof config.onOutput === "function" ? config.onOutput : null;
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
+            // Adapter-owned queue-drained observation is separate from the
+            // legacy unit-0 callback used by PaperTape AUTO.
+            this.onQueueDrained = typeof config.onQueueDrained === "function"
+                ? config.onQueueDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
             this._outputHook = null;
 
@@ -469,9 +473,16 @@
             if (!this._holdForInterrupt() && this._acceptChar(this.typeAhead[0])) {
                 this.typeAhead.shift();
                 // Drained signal (ASR tape reader AUTO mode listens for it).
-                if (this.unit === 0 && this.typeAhead.length === 0 &&
-                    this.onDrained) {
-                    try { this.onDrained(); } catch (e) { /* ignore */ }
+                if (this.typeAhead.length === 0) {
+                    // Preserve the legacy unit-0 callback and its exact timing
+                    // for PaperTape AUTO. The adapter callback is independent
+                    // and is available for every configured serial unit.
+                    if (this.unit === 0 && this.onDrained) {
+                        try { this.onDrained(); } catch (e) { /* ignore */ }
+                    }
+                    if (this.onQueueDrained) {
+                        try { this.onQueueDrained(this.unit); } catch (e) { /* ignore */ }
+                    }
                 }
             }
 
