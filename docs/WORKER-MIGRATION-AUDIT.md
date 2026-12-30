@@ -575,3 +575,19 @@ The first coordinator integration attempt exposed a regression in the pre-existi
 **Full CI acceptance:** run #1142, ID `52761642896`, exact HEAD `71307e4dd2c5c87113f8424d93a400abcadc1ddd`: Node 20 unit, Node 22 unit and every E2E suite all passed. [GitHub Actions run](https://github.com/amesk/yaPDP/actions/runs/52761642896).
 
 **Next:** review coordinator failure/abort edge cases, then integrate it into PasteUtil and terminal handlers with captured policy snapshots. Preserve StepEngine raw-byte input and PaperTape AUTO unchanged. See roadmap current handoff.
+
+
+### 11.17 Paste coordinator edge-case review and CI #1146 (2026-12-30)
+
+The coordinator failure/concurrency review added regression coverage for:
+
+- Observer registration throwing synchronously: no enqueue and no owner cancellation occur because no producer bytes have been submitted.
+- Disposal before first enqueue: no DL11 cancellation is issued.
+- Cancellation throwing: cancellation is attempted once only; cleanup does not retry and mask/re-enter the failing host operation.
+- Independent operations on different DL11 units: each drain advances only its own operation and each observer is disposed independently.
+
+Implementation correction: producer cancellation is now gated by an actual enqueue attempt. The operation records the attempt before invoking the injected enqueue function, so a synchronous partial-enqueue throw still enters owner cleanup. Cancellation is marked attempted before invoking the host to avoid unsafe retries if the host throws.
+
+**Full CI:** run #1146, ID `52773891566`, HEAD `06106e8a68c7ed960d173950a598e9cf844b813e`: Node 20 unit, Node 22 unit and full E2E all passed. [GitHub Actions run](https://github.com/amesk/yaPDP/actions/runs/52773891566).
+
+**Remaining review before production integration:** capture immutable terminal/input policy context before asynchronous clipboard reads; verify pause during clipboard-read latency aborts without replay on resume; settle/report synchronous enqueue and cancellation failures consistently. Then integrate incrementally through PasteUtil and terminal adapters. StepEngine and PaperTape remain separate raw-byte producers.
