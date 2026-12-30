@@ -129,7 +129,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Output/input audits complete; Paste backpressure seam implemented; CI rerun pending** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are tested; the browser bridge now exposes disposable per-unit queue-drained observers. PasteUtil delivery remains unchanged. |
+| Console / Terminal source audit | **Output/input audits complete; native VT textarea Text Input integrated** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are tested; the browser bridge now exposes disposable per-unit queue-drained observers. PasteUtil delivery remains unchanged. |
 | Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
@@ -467,3 +467,29 @@ PR #252 remains open and must not be merged without explicit user approval.
 The native textarea event already has clipboard text synchronously, so it can call `pasteText(text, request)` without an asynchronous clipboard read. Canvas Ctrl+V remains a separate later stage because its context must be captured before `navigator.clipboard.readText()` is invoked.
 
 **PR #252 remains open. Do not merge without explicit user approval.**
+
+
+## Latest handoff — native VT textarea Text Input integration accepted (2026-12-30)
+
+**Verified branch / PR head:** `af279557235e5c877bc1ac9a16c64f5241242c52`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), still open and unmerged.  
+**Full CI #1166:** [run 52822474649](https://github.com/amesk/yaPDP/actions/runs/52822474649) — Node 20 unit, Node 22 unit and every E2E suite all **passed**; overall **success**. The three jobs were independently checked as completed/success.
+
+### Accepted implementation
+
+The native paste event on VT-family terminal textareas now routes through the shared page-lifetime Text Input services:
+
+- `pdp11.html` loads `paste-coordinator.js` and `paste-clipboard-adapter.js`.
+- `src/pdp11-app.js` creates one shared coordinator/clipboard adapter lazily. Each operation supplies its own `{unit, dialect}` request; the adapter captures an immutable terminal context synchronously.
+- IE15 captures its RUS/LAT register and N2 mode once, then uses the pure `IE15.encodeText()` policy. VT52/VT100 retain their existing 7-bit text conversion.
+- Delivery uses bounded coordinator batches, per-unit queue-drained backpressure, producer-owned DL11 queue bytes and selective cancellation on host pause.
+- The native textarea event prevents browser insertion into the textarea and reports asynchronous delivery failures through the existing console error path.
+- Dedicated browser-adapter tests cover immutable IE15 policy capture, dialect encoders, shared service lifecycle, per-operation request isolation, pause/no-replay, and invalid requests. The VT100 E2E suite verifies textarea paste routing, owner-tagged DL11 enqueue and the queue-drained boundary.
+
+**Scope is intentionally narrow:** canvas Ctrl+V still uses the legacy PasteUtil path. Model 33 paste and MobileInput `insertFromPaste` are not migrated. StepEngine raw-byte input and PaperTape AUTO remain unchanged. Do not describe all clipboard paths as migrated.
+
+### Exact next task
+
+Migrate the canvas Ctrl+V entry point as a separate stage. Its asynchronous `navigator.clipboard.readText()` must be invoked only after the shared adapter has synchronously captured the operation context; the pause race must abort the pending read and must never enqueue or replay after Resume. Add focused tests for context capture before the clipboard read, late read resolution after pause, error cleanup and delivery through the same coordinator. Keep Model 33 and MobileInput as later independent stages, and preserve StepEngine/PaperTape raw-byte contracts.
+
+PR #252 must remain open until the user explicitly approves merging.
