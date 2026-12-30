@@ -223,7 +223,8 @@ function inputQueueDrainedObserverFifoAndIsolation() {
   scheduled.shift()();
   assert.deepStrictEqual(events, ["second:0"],
     "disposing an observer prevents delivery of queued events and is idempotent");
-  assert.throws(() => registry.subscribe(null, 0), TypeError,
+  assert.throws(() => registry.subscribe(null, 0),
+    (error) => error && error.name === "TypeError",
     "non-function observers are rejected");
 }
 
