@@ -229,7 +229,7 @@ Every new standalone module or distinct contract gets dedicated unit tests in th
 Paste is a user-facing **Text Input** operation: an alternative to typing through the selected terminal. It is not a raw-byte transport or a data-loading mechanism. Paper tape and dedicated image utilities remain the appropriate mechanisms for loading data.
 
 - The selected terminal profile owns text-to-byte encoding and normalization. VT-family terminals retain their applicable 7-bit behavior; 15IE uses its KOI-7/RUS-LAT rules; Model 33 applies its text-level input policy.
-- The 15IE keyboard-layout state used for encoding is snapshotted once when a paste operation starts. A long paste must not reread or mutate the live RUS/LAT switch for each subsequent character.
+- The 15IE RUS/LAT encoding state is snapshotted once at paste start and remains fixed for the entire operation. Paste does not auto-switch layouts mid-stream. Characters not representable in the captured layout are omitted (not replaced by a 7-bit mask or an invented fallback); the remaining encoded characters retain their original order.
 - Global host pause blocks Paste delivery; bytes are not silently queued for replay after resume.
 - Model 33 OFF/LOCAL/LINE policy applies to Paste. LOCAL routes text to local paper; LINE sends it to unit 0; OFF rejects it. Its configured upper-case-only text transform applies. Paste does not simulate physical key mechanics, modifier latches, repeat, bell/key clicks or punch output.
 - Delivery preserves byte order and uses bounded/backpressure-aware batching. Queue enqueue, queue-drained/RBUF acceptance and guest consumption remain separate milestones.
