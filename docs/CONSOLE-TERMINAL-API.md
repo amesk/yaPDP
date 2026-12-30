@@ -249,8 +249,16 @@ The first policy stage is implemented without changing PasteUtil delivery:
 PasteUtil still uses the legacy path. Pause-aware delivery, batching/backpressure and integration/E2E coverage are the next stage; paper-tape AUTO and StepEngine raw-byte semantics remain separate.
 
 
-## 4.3 DL11 input queue-drained observer required for Paste
+## 4.3 DL11 input queue-drained observer
 
-The existing `onConsoleInputDrained` callback is a legacy unit-0 callback used by PaperTape AUTO. Its event occurs when the DL11 `typeAhead` queue becomes empty after the final byte has been accepted into RBUF; it is not guest consumption. Browser wiring does not expose this callback for units 1/2.
+The legacy `onConsoleInputDrained` callback remains a unit-0 callback used by PaperTape AUTO. Its event occurs when the DL11 `typeAhead` queue becomes empty after the final byte has been accepted into RBUF; it is not guest consumption.
 
-Paste batching must not take ownership of or replace that legacy callback. The next adapter increment is a separate, adapter-owned, per-unit queue-drained observer with explicit registration/disposal and exception isolation. It reports only the queue-empty/RBUF-acceptance boundary and preserves the legacy unit-0 callback unchanged. A paste producer can then send one bounded batch and wait for the matching unit's event before continuing. Concurrent paste producers on the same unit require serialization or explicit rejection.
+The browser adapter now exposes `__yapdpBridge.subscribeInputQueueDrained(fn, unit)` as an independent observer lane:
+
+- Unit defaults to 0; explicit units 0, 1 and 2 are accepted only when that serial unit is configured. Invalid or unavailable units raise `RangeError`; non-function callbacks raise `TypeError`.
+- Registration returns an idempotent disposer. Disposing before a queued delivery prevents that observer from receiving the event.
+- Events are delivered in FIFO order through a host microtask batch, filtered by unit. Observer exceptions are isolated from other observers.
+- The callback receives the unit number. It reports only that the queue became empty after a byte was accepted into RBUF; it does not acknowledge guest consumption.
+- The existing `onConsoleInputDrained` callback remains separate and unchanged for PaperTape AUTO.
+
+Paste can use this signal to send a bounded batch and wait for the matching unit's event before continuing. Concurrent Paste producers on the same unit still require serialization or explicit rejection; this observer does not itself assign drain events to producers.
