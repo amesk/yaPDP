@@ -138,6 +138,42 @@
         }
 
         /**
+         * Encode clipboard text using one captured keyboard layout.
+         *
+         * Unlike encodeLocalKeys(), this is a pure text operation: it never
+         * follows script changes, moves the physical layout switch or emits
+         * SO/SI. Characters unavailable in the captured register are omitted.
+         */
+        static encodeText(text, layout, n2Mode) {
+            if (layout !== 'rus' && layout !== 'lat') {
+                throw new RangeError("15IE text layout must be 'rus' or 'lat'");
+            }
+            text = String(text).replace(/\r\n/g, "\r").replace(/\n/g, "\r");
+            const bytes = [];
+            for (const ch of text) {
+                const code = ch.codePointAt(0);
+                if (code <= 0x7F) {
+                    const isLatinLetter =
+                        (code >= 0x41 && code <= 0x5A) ||
+                        (code >= 0x61 && code <= 0x7A);
+                    if (layout === 'rus' && isLatinLetter) continue;
+                    bytes.push(code);
+                    continue;
+                }
+                const keyByte = Terminal.KOI7_KEY_BYTES[code];
+                if (layout !== 'rus' || keyByte === undefined) continue;
+                if (n2Mode) {
+                    // N2 has only 31 Cyrillic cells; 0x7F is DEL, not Ъ.
+                    if (keyByte >= 0x5F) continue;
+                    bytes.push(keyByte + 0x20);
+                } else {
+                    bytes.push(keyByte);
+                }
+            }
+            return bytes;
+        }
+
+        /**
          * setKeyboardLayout(on) — move the LOCAL RUS/LAT keyboard switch.
          *
          * Returns the register byte to report to the guest (SO for RUS, SI for

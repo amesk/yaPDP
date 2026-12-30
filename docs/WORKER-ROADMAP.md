@@ -292,3 +292,14 @@ This roadmap is the shared source of truth for parallel continuation. Any assist
 7. Keep this document concise enough to recover quickly, but detailed enough that another assistant can continue without relying on chat history.
 8. Do not merge PR #252 unless the user explicitly asks.
 
+
+
+## Text Input contract — pure policy stage (2026-12-30)
+
+- Implemented a pure 15IE text encoder that accepts an explicit captured RUS/LAT layout and the N2 configuration. It does not mutate the live keyboard switch, auto-switch on mixed-script text, or emit SO/SI. Characters unavailable in that fixed register are omitted while preserving the order of the remaining text.
+- The N2 encoder omits hard sign (Ъ): its would-be 0x7F cell is DEL in N2, not a Cyrillic glyph.
+- Added a pure Model 33 text policy that snapshots CCU mode and Upper-Case-Only configuration, normalizes CR/LF, and returns an explicit OFF/LOCAL/LINE route without physical keyboard side effects.
+- Dedicated tests exercise both production helpers. This is policy code only: PasteUtil is not wired to it yet; pause-aware delivery, bounded batching and end-to-end paste tests remain pending.
+- The paper-tape reader and StepEngine raw-byte paths are unchanged.
+
+**Next:** review the fixed-layout encoding edge cases and Model 33 route result with the existing input callers, then design the PasteUtil integration boundary and bounded queue/drain lifecycle before changing delivery.

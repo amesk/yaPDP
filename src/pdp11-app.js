@@ -346,6 +346,25 @@ function model33UpperOnly(ch, upperCaseOnly) {
   return ch;
 }
 
+// Resolve Model 33 text-input routing without physical-key mechanics.
+// The caller supplies snapshots of CCU mode and Upper-Case-Only configuration.
+// This pure policy has no punch, modifier, repeat or bell side effects.
+function model33TextInputPolicy(text, mode, upperCaseOnly) {
+  if (mode !== 'off' && mode !== 'local' && mode !== 'line') {
+    throw new RangeError("invalid Model 33 CCU mode: " + mode);
+  }
+  if (mode === 'off') {
+    return { accepted: false, route: 'off', text: '' };
+  }
+  text = String(text).replace(/\r\n/g, "\r").replace(/\n/g, "\r");
+  if (upperCaseOnly) {
+    text = text.replace(/[a-z]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 0x20);
+    });
+  }
+  return { accepted: true, route: mode, text: text };
+}
+
 // Map a Model 33 key definition plus the current modifier state to the
 // byte it produces. `def` carries: code (base byte), shiftCode,
 // ctrlCode and `special` (esc|lf|cr|del|space|hereis|break|rept|ctrl|

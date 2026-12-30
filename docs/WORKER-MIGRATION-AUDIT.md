@@ -485,3 +485,16 @@ The end-to-end trace confirms that clipboard Paste is currently a separate, simp
 
 
 **15IE mixed-script clarification (accepted 2026-12-30):** The paste operation captures RUS/LAT once at its start and does not auto-switch while processing mixed-script text. Characters that cannot be represented in that captured layout are omitted; they are never silently truncated/masked to 7 bits or replaced with a guessed substitute. Encoded characters that remain preserve source order.
+
+
+### 11.12 Pure Text Input encoder and Model 33 policy (2026-12-30)
+
+The first implementation stage adds two pure production helpers without changing input routing:
+
+- `IE15.encodeText(text, layout, n2Mode)` accepts an explicit captured `rus` or `lat` layout. It folds CRLF/LF to CR, preserves ASCII control/printable bytes, maps representable Cyrillic only in RUS, and omits Latin letters in RUS, Cyrillic in LAT, and unsupported non-ASCII characters. It never consults or mutates `kbdCyrillic`, never auto-switches layout and never emits SO/SI.
+- In N2 mode, mapped Cyrillic bytes use the 0x60 register. Ъ is omitted because 0x7F is DEL in N2, not a Cyrillic cell.
+- `model33TextInputPolicy(text, mode, upperCaseOnly)` returns an explicit route decision. OFF rejects; LOCAL and LINE accept normalized text; the configured upper-case-only transform applies to ASCII a-z. It has no physical-key, punch, modifier, repeat or bell effects.
+
+Dedicated tests load these production functions and cover fixed-layout mixed-script behavior, unsupported characters, normalization, order, no live-layout mutation, N2's unavailable hard-sign cell, and Model 33 OFF/LOCAL/LINE plus uppercase transformation.
+
+This is deliberately not PasteUtil integration. The current paste path still has its legacy 7-bit masking/direct-queue behavior until the separate host-delivery stage is designed and tested. PaperTape AUTO and StepEngine raw-byte input are untouched.

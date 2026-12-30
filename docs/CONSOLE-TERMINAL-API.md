@@ -236,3 +236,14 @@ Paste is a user-facing **Text Input** operation: an alternative to typing throug
 - Raw-byte input remains a separate contract for StepEngine scenarios, paper-tape reader and dedicated automation/data-loading paths. Do not route these producers through Text Input.
 
 This contract is accepted as a behavior decision; it is **not yet implemented**. The first implementation step is a pure, unit-tested text-encoding/policy boundary, followed by pause-aware integration and end-to-end coverage. See WORKER-MIGRATION-AUDIT.md §11.11.
+
+
+## 4.2 Pure Text Input policy helpers
+
+The first policy stage is implemented without changing PasteUtil delivery:
+
+- 15IE exposes `IE15.encodeText(text, capturedLayout, n2Mode)`. The caller must snapshot RUS/LAT before encoding. The helper is pure, does not emit SO/SI, does not change the live switch, and omits characters unavailable in that fixed register. N2 excludes Ъ because 0x7F is DEL there.
+- Model 33 exposes `model33TextInputPolicy(text, ccuMode, upperCaseOnly)`, returning an explicit OFF/LOCAL/LINE route and normalized/transformed text. It does not invoke physical keyboard mechanics.
+- These are text-policy decisions, not raw-byte automation or data-loading interfaces.
+
+PasteUtil still uses the legacy path. Pause-aware delivery, batching/backpressure and integration/E2E coverage are the next stage; paper-tape AUTO and StepEngine raw-byte semantics remain separate.
