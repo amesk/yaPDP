@@ -391,19 +391,19 @@ var MobileInput = (function () {
         }
 
         function onInput(e) {
-            if (e && e.isComposing) { sendComposing(); return; }
-            if (composing) return;
             var type = (e && e.inputType) || "";
             // Some browsers expose a paste as insertFromPaste without a usable
             // ClipboardEvent. Keep it out of the physical-key path (and Ctrl
             // latch); the paste adapter owns its encoding and delivery policy.
             if (type === "insertFromPaste" && onPasteText) {
-                var pasted = (e && typeof e.data === "string")
+                var pasted = (e && typeof e.data === "string" && e.data.length)
                     ? e.data : ta.value;
                 ta.value = "";
                 onPasteText(pasted);
                 return;
             }
+            if (e && e.isComposing) { sendComposing(); return; }
+            if (composing) return;
             // Enter as a line break: send CR whether or not the event carries
             // text — some keyboards report this with an empty `data`.
             if (isLineBreak(type)) {
