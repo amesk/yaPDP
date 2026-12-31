@@ -647,7 +647,8 @@ async function bootHeadless(opts = {}) {
     // The (possibly written-back) boot image — pass to a later
     // bootHeadless({ imageBytes }) to continue from guest writes.
     imageBytes: raw,
-    halt: () => vm.runInContext("CPU.runState = CPU.STATE_HALT", sb),
+    // Preserve the convenience helper as an alias of the shared guest command contract.
+    halt: sb.window.yapdpMachineControl.halt,
   };
 }
 
