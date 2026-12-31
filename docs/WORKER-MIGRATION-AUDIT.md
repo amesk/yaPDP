@@ -701,3 +701,20 @@ A source-level pass over the core devices and host integration separates guest-v
 **Other inspected device modules:** PTR11, RK11, RL11, RP11, TM11 and drive mechanics contain no direct JavaScript timer scheduling in the inspected source. This is a source finding, not proof that their timing behavior is complete; review any future timer-like behavior against the same ownership classification.
 
 **Audit conclusion / next task:** the remaining concrete timer ownership leak is LP11's DOM/`NavActivity` READY polling inside the device. Before changing it, trace the LP11 instance construction and browser bridge ownership, then add a narrow presentation-adapter lifecycle seam and dedicated tests. Preserve printer register DONE/interrupt timing and existing paper/print behavior. The dirty-drive cadence stays host/storage-owned; UDA50 deferrals stay host-ordering-owned; KW11 production scheduling is already on machine deadlines. Do not perform a broad timer rewrite.
+### 11.23 LP11 READY polling moved to presentation adapter (2026-12-31)
+
+The remaining concrete timer ownership leak identified in §11.22 has been corrected and accepted by full CI.
+
+**Implementation**
+- `src/devices/lp11.js` no longer initializes `_readyTimer`, starts `_startReadyTick()`, or exposes `readyTick()`. Device construction is no longer coupled to the presence of `document`.
+- New `src/lp11-presentation-adapter.js` provides the host-side `Lp11ReadyPresentation` lifecycle. It receives the existing printer, READY LED element, `NavActivity` and injected interval functions.
+- The adapter preserves the 120 ms sampling cadence, samples `printer.isBusy()` once per tick, changes the LED class only on transitions and publishes the corresponding printer activity state.
+- `start()` and `dispose()` are idempotent; starting after disposal is rejected. Missing LED or activity presentation targets are safe.
+- `src/browser-machine.js` creates and starts the adapter as part of browser composition and exposes `window.__yapdpDisposeLp11ReadyPresentation` as an explicit teardown seam. The adapter script is loaded before the device/browser composition scripts.
+- Dedicated `tests/lp11-presentation-adapter.test.js` cover lifecycle, cadence, state transitions, single sampling, missing targets and source-level ownership guards. `tests/lp11-online.test.js` verifies that the device no longer contains the polling lifecycle.
+
+**Behavioral boundary preserved:** this is presentation telemetry only. LP11 guest register DONE/interrupt behavior remains on the printer `onChar` path. Dirty-drive flush cadence remains host/storage-owned; UDA50 1 ms deferrals remain host event-loop ordering compatibility behavior; DL11 and production KW11-P guest deadlines remain on the shared machine deadline queue. No broad timer rewrite was performed.
+
+**Full CI acceptance:** [run #1194](https://github.com/amesk/yaPDP/actions/runs/52933324675), run ID `52933324675`, exact HEAD `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit, Node 22 unit and every E2E suite all passed.
+
+**Next audit:** application-level Machine Control orchestration. Audit the existing POWER/OFF/LOCK, RESET, BOOT/REBOOT, host pause/resume, front-panel CONT/START and guest `run/step/halt` call paths as one composition/ownership problem. The primitive paths already exist; do not duplicate or redesign them without a source-backed defect. Compare browser and headless behavior, characterize uncovered ordering/interlock contracts, and only then decide whether a narrow adapter/boundary is warranted.
