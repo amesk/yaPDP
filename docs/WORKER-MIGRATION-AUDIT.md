@@ -645,3 +645,29 @@ The first production Text Input entry point is now migrated: native paste events
 - Full CI #1166: [run 52822474649](https://github.com/amesk/yaPDP/actions/runs/52822474649), exact HEAD `af279557235e5c877bc1ac9a16c64f5241242c52`; Node 20 unit, Node 22 unit and all E2E suites completed successfully.
 
 **Remaining separate input paths:** canvas Ctrl+V is still legacy PasteUtil and is the next migration. Model 33 paste and MobileInput `insertFromPaste` remain untouched. StepEngine and PaperTape AUTO remain raw-byte producers and are not routed through Text Input.
+
+
+### 11.21 Model 33 and MobileInput production Paste integration (2026-12-31)
+
+The remaining production clipboard entry points have now been migrated through the shared Text Input services.
+
+**Model 33**
+- The paste handler on the Model 33 keyboard surface calls the shared Text Input adapter rather than the legacy direct `PasteUtil.pasteIntoUnit(0, text)` path.
+- Operation context snapshots `window.ttyMode` and `Config.get().upperCaseOnly`.
+- OFF rejects without paper or guest output; LOCAL writes through the existing local-paper output; LINE uses the coordinator and DL11 unit 0.
+- The policy path does not synthesize physical key events, punch output, modifier latches, key repeat or bell/key-click effects.
+- Browser adapter tests verify captured CCU policy, uppercase transformation, CR normalization and each route. `tests/e2e-teletype.js` covers OFF, LOCAL and LINE.
+
+**MobileInput**
+- `MobileInput.create()` accepts an optional `onPasteText(text)` callback separate from physical `onBytes(bytes)`.
+- Native `paste` events read text from `clipboardData`, prevent native textarea insertion and call the Text Input callback.
+- Where a browser reports `insertFromPaste` without a usable native ClipboardEvent, the input handler uses event data when nonempty and otherwise the textarea value, clears that value and calls the same Text Input callback.
+- Paste does not pass through the physical-key encoder and does not consume the global Ctrl latch. Ordinary typing and IME behavior retain their existing paths.
+- The production mobile bridge supplies its logical DL11 unit and current terminal dialect to the shared page-lifetime adapter. Errors are reported through the existing application path.
+- `tests/mobile-input.test.js` covers native paste, empty-data fallback, bypass of physical byte delivery, Ctrl-latch preservation and continued ordinary Ctrl-modified typing. `tests/e2e-mobile-input.js` verifies prevention and owner-aware delivery through the shared Text Input route.
+
+**Acceptance:** [full CI #1187](https://github.com/amesk/yaPDP/actions/runs/52923498863), run ID `52923498863`, exact verified branch/PR HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`: Node 20 unit, Node 22 unit and all E2E suites passed.
+
+**Paste migration status:** all identified production user-facing Paste entry points (VT textarea, Canvas Ctrl+V, Model 33 and MobileInput) are migrated. StepEngine and PaperTape AUTO remain deliberately outside Text Input as raw-byte/reader contracts. Do not reopen Paste migration absent a newly discovered production path or regression.
+
+**Next audit:** resume the broader Worker roadmap with a source-backed classification of remaining peripheral timers and host scheduler responsibilities. Audio Engine behavioral acceptance remains outstanding; Media Manager, Snapshot Service, Storage, application-level orchestration, transport-neutral runtime assembly and Worker protocol remain separate architecture stages.
