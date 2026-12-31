@@ -543,3 +543,24 @@ After this acceptance, select the next Worker boundary from source evidence (Med
 Add focused tests for SnapshotStore restore ordering (compatibility preflight → optional replace-not-merge MountMap application → provider/media restoration → drive-mechanics reconciliation before guest resume) and QuickBoot binding/invalidation ordering. Then decide from the tested call paths whether a narrow shared drive-binding transition coordinator is warranted. Preserve legacy snapshot formats, lazy network loading, image fingerprints, dirty-overlay behavior and the distinct semantics of Detach, Eject, Unmount and Delete.
 
 PR #252 must remain open until the user explicitly approves merging.
+
+
+## Latest handoff — SnapshotStore failure safety (2027-01-01)
+
+**Verified branch / PR HEAD:** `0d86b66b319202b1d7e5184b761fe3d81d28e60f`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1233:** [run 53053091332](https://github.com/amesk/yaPDP/actions/runs/53053091332) — Node 20 unit, Node 22 unit and every sequential E2E suite passed; overall success.
+
+### Snapshot restore safety accepted
+
+- `restoreApply()` completes embedded-resource/image readiness and compatibility preflight before mutating live machine state. Immediately before the first live mutation (MountMap application and CPU/RAM restore), it captures the prior CPU run state and forces `STATE_HALT`.
+- The guest run state is released only after RAM, device state, overlay clearing, media/provider restoration, snapshot overlay restoration and remaining restore reconciliation complete. A snapshot-specified run state wins; older/minimal snapshots without one retain the caller's prior run state.
+- Any rejection after the first live mutation deliberately leaves the guest in HALT. Restore is **not rollback-atomic**: already-applied MountMap/CPU/RAM/device changes are not reverted. The safety contract is fail-closed, not transactional rollback.
+- `tests/snapshotstore.test.js` Test 25 injects a `DiskStore.restoreOverlay()` rejection after the snapshot binding table has been applied; it asserts that partial mutation occurred and CPU remains HALT.
+- Earlier Tests 23/24 cover synchronous capture/export exceptions restoring the prior run state.
+
+### Exact next task
+
+Finish the Snapshot Service caller/barrier audit: enumerate every production caller of `restore()`, `restoreApply()` and `loadFromUrl()`; document whether it intentionally allows the old guest to continue during asynchronous image preflight or quiesces it at operation start; check failure/cancel paths and confirm the first-mutation HALT barrier cannot be bypassed. Then characterize capture-side consistency (CPU quiescence across synchronous and asynchronous memory/media capture) before extracting a Snapshot Service boundary. Preserve serialized formats and host-side codecs/persistence. Do not add rollback machinery absent a demonstrated requirement.
+
+PR #252 remains open; do not merge without explicit user approval.
