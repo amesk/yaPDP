@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-30
+**Last reconciled:** 2026-12-31
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -104,11 +104,11 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-30 (branch head `7348cdadb3c4caa792cd346c02304e07293b89ab`; full CI #1135 green)  
+**Last reconciled:** 2026-12-31 (Paste/Text Input migration accepted by full CI #1187)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Current branch/code/documentation head:** `7348cdadb3c4caa792cd346c02304e07293b89ab` (`7348cad`; CI triage and handoff documentation).  
+**Verified implementation head:** `8eaa662fe244eb496c8d60cacb1252acba3bc031` (full CI #1187 green; documentation reconciliation follows in this commit series).  
 **Latest completed CI:** [run #1135](https://github.com/amesk/yaPDP/actions/runs/52715423677), head `7348cdadb3c4caa792cd346c02304e07293b89ab`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed. CI #1134's cross-realm `TypeError` assertion failure was corrected in `7705486`.
 
 ### 5.1 Current stage and acceptance
@@ -129,8 +129,8 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel Controller semantic operations | **Complete** | Rotary/toggle, LOAD ADRS, EXAM/DEP, CONT/START, switch-register operations and reset boundary; see `docs/PANEL-API.md`. |
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
-| Console / Terminal source audit | **Output/input audits complete; native VT textarea Text Input integrated** | `docs/WORKER-MIGRATION-AUDIT.md` §§9–11.13. Pure 15IE and Model 33 text policies are tested; the browser bridge now exposes disposable per-unit queue-drained observers. PasteUtil delivery remains unchanged. |
-| Console / Terminal contract | **Observer implementation complete; full CI accepted** | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1`. Legacy `setOutputHook()` remains synchronous and replaceable; new adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API and exposes idempotent teardown. Focused registry, StepEngine and DL11 routing tests added/updated. Full CI #1124 passed on the current branch head; Node 20, Node 22 and every E2E suite passed. |
+| Console / Terminal source audit | **Complete for identified production input/output paths** | Physical keyboard, VT textarea, Canvas Ctrl+V, Model 33, MobileInput, StepEngine and PaperTape paths classified; all user-facing Paste entry points use shared Text Input services. Raw-byte StepEngine and PaperTape paths remain separate. See `docs/WORKER-MIGRATION-AUDIT.md` §§11.11–11.21. |
+| Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -183,13 +183,11 @@ GitHub job status was independently checked: all three jobs completed successful
 
 ### 5.5 Exact next task
 
-**Output-observer integration audit: complete (2026-12-30).** The production bridge, StepEngine singleton lifetime, explicit observer disposer, legacy setter/`?bridge=1` alias, old-host fallback, unit routing, queued delivery and renderer/legacy/observer exception isolation were checked. Full CI #1125 is green on the exact branch head.
+**Console/Terminal Text Input and Paste migration: complete and accepted (2026-12-31).** All identified production user-facing Paste entry points are migrated: VT-family native textarea, Canvas Ctrl+V, Model 33 and MobileInput. MobileInput paste bypasses physical keystroke delivery and preserves the Ctrl latch. Model 33 OFF/LOCAL/LINE and uppercase policy are captured at operation start. The VT/Canvas paths retain captured terminal dialect and IE15 RUS/LAT/N2 policy. StepEngine and PaperTape AUTO remain raw-byte/reader paths.
 
-**Input source audit: complete (2026-12-30).** Physical keyboard, VT terminal input, mobile/IME, Paste, Model 33 CCU routing, StepEngine byte injection and paper-tape AUTO were traced to their current bridge/device boundaries. Paste currently converts all text to 7-bit bytes and calls dlReceiveQueue directly, bypassing the pause-aware bridge, terminal dialect encoding and Model 33 OFF/LOCAL/LINE policy. Existing PasteUtil tests cover only ASCII masking, CR normalization and queue routing; inspected teletype/VT E2E suites do not exercise clipboard paste.
+**Full CI #1187:** [run 52923498863](https://github.com/amesk/yaPDP/actions/runs/52923498863), implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`; Node 20, Node 22 and complete E2E all passed.
 
-**Accepted Paste contract (2026-12-30):** Paste is user-facing Text input, an alternative to typing through the selected terminal—not a data-loading mechanism. It must use that terminal's text encoding and input policy; the RUS/LAT encoding state is snapshotted once at operation start; mixed-script characters unrepresentable in that fixed layout are omitted without substitution. Global pause blocks delivery. Model 33 OFF/LOCAL/LINE behavior is respected, but paste does not synthesize physical key/punch side effects. It retains ordered, backpressure-aware delivery. Raw bytes remain a separate path for StepEngine, paper-tape reader and other automation/data-loading mechanisms. See CONSOLE-TERMINAL-API.md §4.1 and WORKER-MIGRATION-AUDIT.md §11.11.
-
-**Pure Text Input policy stage:** implemented in `e41af54` and corrected through `2b87c63`; dedicated helper tests and full CI #1131 passed. **Per-unit DL11 queue-drained observer:** implemented in `86804a6` through `92aa587`; CI #1134 exposed a cross-realm `TypeError` assertion mismatch in its test, corrected in `7705486` by checking `error.name`. No production behavior changed in that correction. **Acceptance gate passed:** full CI #1135 on `7348cad` passed Node 20, Node 22 and every E2E suite. **Next implementation stage:** integrate PasteUtil as pause-aware terminal Text Input. Snapshot the selected terminal profile and its encoding/policy state at operation start; use the pure 15IE and Model 33 helpers; route Model 33 LOCAL to local paper and LINE to unit 0; reject OFF; abort on host pause; deliver ordered bounded batches using the matching per-unit `subscribeInputQueueDrained` signal. Decide and test concurrent paste behavior per unit before enabling asynchronous delivery. Do not change StepEngine raw bytes or PaperTape AUTO. See WORKER-MIGRATION-AUDIT.md §11.11–11.13 and CONSOLE-TERMINAL-API.md §§4.1–4.3. Do not merge PR #252 without explicit user approval.
+**Next source-audit task:** classify remaining timers by ownership before migrating anything. Separate guest-visible device deadlines (machine time and scheduler context) from host presentation polling, storage flush cadence, CPU-loop wakeups and UDA50 callback-order deferrals. Do not move UDA50's 1 ms deferrals into the guest deadline queue without proving that they represent hardware time. The initial findings are recorded in `docs/WORKER-MIGRATION-AUDIT.md` §11.22.
 
 The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
 
