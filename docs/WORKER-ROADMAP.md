@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (QuickBoot state-link restore quiescence fixed and accepted; full CI #1199 green)  
+**Last reconciled:** 2026-12-31 (QuickBoot rejected-Promise fail-closed behavior covered and accepted; full CI #1201 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified code head:** `2d63629dbc60c65a95810f666ee96658a8154ec6` (full CI #1199 green; subsequent commits in this handoff are documentation-only).  
-**Latest completed CI:** [run #1199](https://github.com/amesk/yaPDP/actions/runs/52962686805), head `2d63629dbc60c65a95810f666ee96658a8154ec6`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
+**Verified code head:** `ae7674b1a904e548806325dd041ffac8591ebe01` (full CI #1201 green).  
+**Latest completed CI:** [run #1201](https://github.com/amesk/yaPDP/actions/runs/52971487370), head `ae7674b1a904e548806325dd041ffac8591ebe01`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
@@ -131,7 +131,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete for identified production input/output paths** | Physical keyboard, VT textarea, Canvas Ctrl+V, Model 33, MobileInput, StepEngine and PaperTape paths classified; all user-facing Paste entry points use shared Text Input services. Raw-byte StepEngine and PaperTape paths remain separate. See `docs/WORKER-MIGRATION-AUDIT.md` §§11.11–11.21. |
 | LP11 READY presentation polling | **Extracted from device; accepted** | `src/lp11-presentation-adapter.js` owns the 120 ms READY LED / `NavActivity` polling and explicit disposal; LP11 device no longer creates a DOM timer. Full CI #1194 passed. See audit §11.23. |
-| QuickBoot state-link restore quiescence | **Fixed and accepted** | `applyStateLink()` halts the existing guest synchronously before asynchronous snapshot fetch. A resolved pre-apply refusal restores the previous run state; a successful restore keeps the run state from the snapshot. Unit + powered-on E2E coverage; full CI #1199. See audit §11.24. |
+| QuickBoot state-link restore quiescence | **Fixed and accepted** | `applyStateLink()` halts the existing guest synchronously before asynchronous snapshot fetch. A resolved pre-apply refusal restores the previous run state; a successful restore keeps the run state from the snapshot. Unit + powered-on E2E coverage, including rejected-Promise fail-closed behavior and visible network failure; full CI #1201. See audit §11.24. |
 | Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
@@ -168,21 +168,21 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Console/Terminal characterization documentation | `df24e08`, `96144b6`, `8cc7a76`, `01358cd` | Update design proposal and handoff with DL11/browser routing, StepEngine/bridge characterization, hook ownership, and a candidate queued-delivery model. |
 | Console output observer implementation | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1` | Add independent FIFO observer delivery for all serial units, migrate StepEngine, preserve the synchronous legacy slot, isolate renderer/observer failures, and expose/test observer teardown. |
 | Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6`, `0b8dad8`, `6e55904` | Status/handoff and CI tracking documentation; no runtime behavior change. |
-| QuickBoot state-link quiescence | `167fdaf`, `957b9af`, `2d63629` | Powered-on E2E exposed that the prior guest was not halted during async state fetch; QuickBoot now quiesces before fetch and unit tests cover refusal/success restore semantics. |
+| QuickBoot state-link quiescence | `167fdaf`, `957b9af`, `2d63629`, `ae7674b` | Powered-on E2E exposed that the prior guest was not halted during async state fetch; QuickBoot now quiesces before fetch. Unit tests cover refusal, success and rejected-Promise fail-closed/error presentation semantics. |
 
 ### 5.4 Latest CI record
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1199 |
-| Run ID | `52962686805` |
-| Verified code HEAD | `2d63629dbc60c65a95810f666ee96658a8154ec6` |
+| Workflow | CI #1201 |
+| Run ID | `52971487370` |
+| Verified code HEAD | `ae7674b1a904e548806325dd041ffac8591ebe01` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the QuickBoot state-link quiescence fix and its unit/E2E coverage. Later handoff-only commits do not change runtime code.
+GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the QuickBoot state-link quiescence fix, including synchronous HALT, resolved-refusal restoration, successful snapshot run-state ownership, and rejected-Promise fail-closed behavior with visible network-failure handling.
 ### 5.5 Exact next task
 
 **QuickBoot state-link quiescence: complete and accepted (2026-12-31).** A powered-on deep-link E2E test held the state-file response while the page initialized. It exposed that the old guest was not synchronously halted before the asynchronous SnapshotStore.loadFromUrl() operation began. QuickBoot now moves the current CPU to HALT before the asynchronous fetch/preparation window.
@@ -195,7 +195,9 @@ GitHub Actions jobs were independently checked: both unit-test jobs and the comp
 
 **Full CI #1199:** [run 52962686805](https://github.com/amesk/yaPDP/actions/runs/52962686805), code HEAD `2d63629dbc60c65a95810f666ee96658a8154ec6`; Node 20, Node 22 and complete E2E all passed.
 
-**Next exact task:** add a focused test for a rejected state-load promise / exceptional restore path and pin the fail-closed HALT behavior, including the user-visible failure handling. Then continue the application-level Machine Control composition audit: compare browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START ordering. Reuse existing operations; add no parallel control service unless that audit proves a real missing boundary.
+**Rejected-Promise restore coverage: complete and accepted (2026-12-31).** `tests/quickboot-state-quiescence.test.js` now verifies that a rejected state-load promise leaves the potentially partially mutated guest in HALT, dismisses the preparing indicator and reports the existing visible network failure with the original URL. This complements the existing resolved-refusal and successful-restore tests. Full CI #1201 passed on code HEAD `ae7674b1a904e548806325dd041ffac8591ebe01`.
+
+**Next exact task — application-level Machine Control composition audit.** Trace and compare browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START ordering. Start with source/caller mapping and existing tests; identify concrete uncovered contracts before changing code. Existing primitive operations are already implemented; do not duplicate them or introduce a parallel control service without evidence of a real missing boundary.
 
 ## 6. Remaining architecture work after the current gate
 
