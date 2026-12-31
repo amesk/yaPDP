@@ -368,3 +368,13 @@ MobileInput module tests cover native paste, fallback when `InputEvent.data` is 
 **Full CI acceptance:** [CI #1187](https://github.com/amesk/yaPDP/actions/runs/52923498863), run ID `52923498863`, verified branch/PR HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`: Node 20 unit tests **passed**, Node 22 unit tests **passed**, complete E2E **passed**.
 
 StepEngine scenario bytes and PaperTape AUTO remain separate raw-byte/reader contracts. They must not be routed through this Text Input path.
+
+## 4.11 LP11 READY indication is presentation-owned
+
+The LP11 device owns guest-visible printer registers and interrupt behavior, but it does not own the browser READY LED polling lifecycle.
+
+`src/lp11-presentation-adapter.js` is a host presentation adapter created by browser machine composition. It samples the existing printer busy state at the established 120 ms cadence, updates the READY LED on state transitions and reports printer activity through `NavActivity`. Its explicit `dispose()` clears the host interval; the LP11 device itself has no DOM timer or presentation lifecycle.
+
+This boundary does not change printer character delivery, DONE/interrupt timing, paper output or guest-visible device state. Dedicated adapter tests cover cadence, lifecycle, missing presentation targets and idempotent teardown.
+
+**Acceptance:** full CI #1194, [run 52933324675](https://github.com/amesk/yaPDP/actions/runs/52933324675), verified HEAD `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit, Node 22 unit and complete E2E all passed.
