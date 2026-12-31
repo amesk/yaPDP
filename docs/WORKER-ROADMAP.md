@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-31
+**Last reconciled:** 2026-12-31 (Media ownership audit documented; branch HEAD `33c70666ad6828c56db29d4d6c8fd3557e42c06a`; CI for this documentation commit pending).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -133,8 +133,8 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | LP11 READY presentation polling | **Extracted from device; accepted** | `src/lp11-presentation-adapter.js` owns the 120 ms READY LED / `NavActivity` polling and explicit disposal; LP11 device no longer creates a DOM timer. Full CI #1194 passed. See audit §11.23. |
 | QuickBoot state-link restore quiescence | **Fixed and accepted** | `applyStateLink()` halts the existing guest synchronously before asynchronous snapshot fetch. A resolved pre-apply refusal restores the previous run state; a successful restore keeps the run state from the snapshot. Unit + powered-on E2E coverage, including rejected-Promise fail-closed behavior and visible network failure; full CI #1201. See audit §11.24. |
 | Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
-| Audio Engine | **Host-pause behavior corrected; CI and listening acceptance pending** | Existing engine/producer migration plus `5cdbdaa`, `b95b782`, `0625cac`, `0d38c61`; host pause now stops active disk spindle sources immediately while preserving desired motor state; resume reconciles only still-desired motors. Unit and bootstrap integration tests added. Full CI pending; human listening checks remain. See `docs/AUDIO-ENGINE.md` and audit §11.26. |
-| Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
+| Audio Engine | **Host-pause behavior corrected; full CI green; basic browser sound confirmed** | Existing engine/producer migration plus `5cdbdaa`, `b95b782`, `0625cac`, `0d38c61`; host pause stops active disk spindle sources and resume reconciles desired motors. CI #1213 passed on PR head `185d1f40f8ea57c300499ff432cdcdc6d43078a5` (merge ref `748afab5c8496dda81473a6b003478b2ea95a8ae`). User confirmed browser audio works; the reported silence was caused by the browser being muted. Detailed timbre/balance review remains optional follow-up, not a blocker for architecture work. See `docs/AUDIO-ENGINE.md` and audit §11.26. |
+| Media Manager contract | **Ownership audit complete; contract not started** | MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore ownership plus assignment/eject/delete/restore ordering documented in audit §11.27. Next: complete call-site matrix and characterize current transitions before deciding whether a narrow DriveMediaCoordinator is warranted. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. The QuickBoot state-link path now quiesces the old guest before async fetch, but the runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
 | Application-level Machine Control | **Composition audit complete for current browser/headless paths** | Existing POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume, panel CONT/START and guest `run/step/halt` paths were traced. No parallel service is justified. Headless `halt()` now aliases the shared `machineControl.halt()` contract rather than assigning CPU state directly. Existing characterization tests cover power/reset and reboot ordering; full CI #1204. See audit §11.25. |
 | Storage boundary | **Not started as an architecture boundary** | Existing providers exist; audit ownership and consumers before moving or wrapping anything. |
@@ -174,32 +174,23 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1204 |
-| Run ID | `52975314707` |
-| Verified code HEAD | `40059bcb6a3e6a0489d107a4b90cbaa466414697` |
+| Workflow | CI #1213 |
+| Run ID | `52997412704` |
+| PR head | `185d1f40f8ea57c300499ff432cdcdc6d43078a5` (`test(audio): cover restored paused session bootstrap`) |
+| CI merge ref | `748afab5c8496dda81473a6b003478b2ea95a8ae` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the headless Machine Control alias correction together with the previously accepted QuickBoot state-link quiescence and failure semantics.
+The three GitHub Actions jobs were independently inspected and completed successfully. This validates the audio spindle host-pause lifecycle and restored-paused bootstrap ordering. The subsequent documentation-only media audit commit is the current branch head; its own CI run is pending.
 ### 5.5 Exact next task
 
-**QuickBoot state-link quiescence: complete and accepted (2026-12-31).** A powered-on deep-link E2E test held the state-file response while the page initialized. It exposed that the old guest was not synchronously halted before the asynchronous SnapshotStore.loadFromUrl() operation began. QuickBoot now moves the current CPU to HALT before the asynchronous fetch/preparation window.
+**Media ownership audit: complete (2026-12-31).** Audit §11.27 now records the existing ownership and ordering across MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore. The audit found distinct layers rather than a missing block-I/O or persistence abstraction. The only plausible new seam is a narrow host-side drive-binding transition coordinator; do not create a broad Media Manager without evidence.
 
-- On a resolved pre-apply refusal (result.ok === false), the previous CPU run state is restored because CPU/RAM were not changed by the refused restore.
-- On successful restore, the snapshot's restored run state remains authoritative and is not overwritten by the old state.
-- A rejected/exceptional path that may have partially applied state deliberately remains halted; do not resume blindly without proving the mutation boundary.
-- Unit coverage: tests/quickboot-state-quiescence.test.js covers synchronous halt, refusal restoration and successful snapshot-state preservation.
-- E2E coverage: tests/e2e-state-deeplink.js exercises a powered-on machine with the state response deliberately delayed.
+**Next exact task:** finish a call-site matrix for all MountMap mutations, DataLoader mount/unmount operations and drive-cache invalidation hooks. Add focused characterization tests for assignment, reassignment, detach, eject, delete preconditions and snapshot/QuickBoot restore ordering against current production paths. Use the tests to determine whether a common binding-transition coordinator is genuinely missing. Do not change media semantics before this characterization.
 
-**Full CI #1199:** [run 52962686805](https://github.com/amesk/yaPDP/actions/runs/52962686805), code HEAD `2d63629dbc60c65a95810f666ee96658a8154ec6`; Node 20, Node 22 and complete E2E all passed.
-
-**Rejected-Promise restore coverage: complete and accepted (2026-12-31).** `tests/quickboot-state-quiescence.test.js` now verifies that a rejected state-load promise leaves the potentially partially mutated guest in HALT, dismisses the preparing indicator and reports the existing visible network failure with the original URL. This complements the existing resolved-refusal and successful-restore tests. Full CI #1201 passed on code HEAD `ae7674b1a904e548806325dd041ffac8591ebe01`.
-
-**Application-level Machine Control composition audit: complete and accepted (2026-12-31).** The browser paths were traced from UI/panel entry points through `applyMachinePower()`, `doReboot()`, `EmulationControl`, `PanelController` and guest `MachineControl`. POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and CONT/START are distinct existing responsibilities; no second orchestration facade is justified. The headless API's convenience `halt()` had been a direct `CPU.runState` assignment despite exposing `machineControl.halt()`; it now aliases the shared command. A dedicated assertion pins this compatibility relationship. Existing characterization tests cover power/reset and reboot sequencing. Full CI #1204 passed on code HEAD `40059bcb6a3e6a0489d107a4b90cbaa466414697`.
-
-**Audio Engine behavioral acceptance — automated pause gap corrected; listening remains.** Source inspection found that LP11/Model 33 paced printing already pauses through `EmulationControl`, but disk spindle loops were not connected to host pause and continued audibly while virtual execution was frozen. The engine now stops spindle sources immediately on host pause while retaining desired motor state; resume starts one fresh source for each still-mounted/accessed drive. Media unmount during pause remains authoritative. Focused engine and bootstrap tests cover pause, deferred requests, resume idempotence and unmount-during-pause. Code commits: `5cdbdaa`, `b95b782`, `0625cac`, `0d38c61`. Full CI for this change is pending; prior full CI #1204 remains the last accepted baseline.\n\n**Next exact task — human listening acceptance.** Listen to representative disk activity, panel switches/lights, terminal output, Model 33 and LP11 printer activity. Compare balance, timbre, overlap, timing, start/stop and behavior through pause/resume, mute and page visibility. Fix only demonstrated regressions with focused tests; do not redesign the engine absent evidence. The assistant cannot establish timbre or balance by inspecting code or passing fake-Web-Audio tests.
+Preserve these invariants: assignment vs resident bytes vs provider registration vs guest access vs persistent write overlay are distinct; eject is not unassignment; delete requires detach; a present snapshot mount table replaces local bindings while a legacy absent field leaves them untouched; state restore preflights compatibility before applying bindings. Keep all existing state formats and public JS compatibility surfaces unchanged.
 
 ## 6. Remaining architecture work after the current gate
 
