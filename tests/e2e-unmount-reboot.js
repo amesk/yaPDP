@@ -408,6 +408,36 @@ async function main() {
         h.check("the dropped image binds to a drive",
             bound === "ok" && st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE,
             bound + " " + JSON.stringify(st.mountMap));
+
+        // Detach is only a binding change: the loaded bytes and library copy
+        // remain. Eject is a separate operation that drops only machine bytes.
+        h.check("Detach removes the binding without ejecting the loaded image",
+            (await detachDrive(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("a detached image remains loaded and stored",
+            st.mountMap[LOCAL_DRIVE] === undefined &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1,
+            JSON.stringify(st));
+        h.check("Eject is offered for a loaded unbound image",
+            (await unmount(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("Eject drops machine bytes but preserves the library copy",
+            st.mounted.indexOf(LOCAL_IMAGE) === -1 &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.mountMap[LOCAL_DRIVE] === undefined,
+            JSON.stringify(st));
+
+        h.check("the dropped image can be mounted again after Eject",
+            (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("remount after Eject restores the binding and machine bytes",
+            st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1,
+            JSON.stringify(st));
         h.check("the dropped image can be unmounted",
             (await unmount(page, LOCAL_IMAGE)) === "ok");
         await sleep(1000);
