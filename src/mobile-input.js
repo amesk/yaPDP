@@ -94,8 +94,8 @@ var MobileInput = (function () {
     // --- input data -> bytes ------------------------------------------
     // A line break (pasted, or produced by an IME's action key) becomes a
     // single CR — the teletype convention, and what the physical Enter
-    // handler sends. Every other character is masked to 7 bits, exactly like
-    // the paste path.
+    // handler sends. Every other character is masked to 7 bits, matching
+    // the physical-key input path. Clipboard paste has its own Text Input route.
     //
     // An optional encodeChar(char) lets a dialect own the encoding: it returns
     // an array of bytes (SO/SI prefix included), [] to swallow the character,
