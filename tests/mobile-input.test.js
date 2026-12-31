@@ -326,6 +326,56 @@ function run() {
         bridge.destroy();
     }
 
+    // ---- create: Paste is Text Input, never physical keystrokes ---------
+    {
+        const doc = fakeDoc();
+        const sent = [];
+        const pasted = [];
+        const bridge = M.create({
+            onBytes: function (bytes) { sent.push(bytes.slice()); },
+            onPasteText: function (text) { pasted.push(text); },
+            document: doc
+        });
+        const el = doc._el;
+
+        M.setCtrlLatch(true);
+        let prevented = false;
+        el.dispatch("paste", {
+            clipboardData: { getData: function (type) {
+                assert.strictEqual(type, "text");
+                return "ab\\r\\ncd";
+            } },
+            preventDefault: function () { prevented = true; }
+        });
+        assert.strictEqual(prevented, true,
+            "native paste is prevented from entering the textarea");
+        assert.deepStrictEqual(pasted, ["ab\\r\\ncd"],
+            "the complete clipboard text is passed to the Text Input callback");
+        assert.deepStrictEqual(plain(sent), [],
+            "paste does not use the physical-byte callback");
+        assert.strictEqual(M.isCtrlLatched(), true,
+            "paste does not consume the physical Ctrl latch");
+        assert.strictEqual(el.value, "", "paste leaves no text in the backing textarea");
+
+        // Fallback for browsers that expose insertFromPaste but no usable
+        // ClipboardEvent. It must take the same Text Input callback, not bytesFor().
+        el.value = "fallback";
+        el.dispatch("input", { inputType: "insertFromPaste", data: null });
+        assert.deepStrictEqual(pasted, ["ab\\r\\ncd", "fallback"],
+            "insertFromPaste fallback uses the Text Input callback");
+        assert.deepStrictEqual(plain(sent), [],
+            "insertFromPaste fallback also bypasses physical byte delivery");
+        assert.strictEqual(M.isCtrlLatched(), true,
+            "the fallback does not consume the Ctrl latch");
+
+        // A genuine typed character still consumes the latch as before.
+        el.dispatch("input", { inputType: "insertText", data: "c" });
+        assert.deepStrictEqual(plain(sent), [[3]],
+            "ordinary typing still uses the physical Ctrl-latch path");
+        assert.strictEqual(M.isCtrlLatched(), false);
+        bridge.destroy();
+    }
+
     // ---- create: an IME composition is typed through keystroke by keystroke --
     {
         const doc = fakeDoc();
