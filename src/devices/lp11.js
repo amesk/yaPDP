@@ -75,10 +75,8 @@
             this.lp11Col = 0;
             this.lp11Console = undefined; // G60 console adapter (UI seam)
             this.lp11Printer = undefined; // G60Printer instance (UI seam)
-            this._readyTimer = null;
             this.reset();
             this.ensureUI();
-            this._startReadyTick();
         }
 
         _requestInterrupt() {
@@ -137,37 +135,6 @@
             });
             this.lp11Console = window.createG60Console(this.lp11Printer);
             window.lp11G60Printer = this.lp11Printer;
-        }
-
-        _startReadyTick() {
-            if (this._readyTimer || typeof document === "undefined") return;
-            const io = this.machine ? this.machine.io : null;
-            const tick = () => this.readyTick();
-            if (io && typeof io.setInterval === "function") {
-                this._readyTimer = io.setInterval(tick, 120);
-            } else if (typeof setInterval === "function") {
-                this._readyTimer = setInterval(tick, 120);
-            }
-        }
-
-        /** readyTick() — keep the READY LED in sync with the mechanism. */
-        readyTick() {
-            if (typeof document === "undefined") return;
-            const led = document.getElementById("lp11-ready-led");
-            if (led) {
-                const busy = !!(this.lp11Printer &&
-                    typeof this.lp11Printer.isBusy === "function" &&
-                    this.lp11Printer.isBusy());
-                if (led.classList.contains("busy") !== busy) {
-                    led.classList.toggle("busy", busy);
-                }
-            }
-            if (typeof NavActivity !== "undefined" && NavActivity.set) {
-                const busy = !!(this.lp11Printer &&
-                    typeof this.lp11Printer.isBusy === "function" &&
-                    this.lp11Printer.isBusy());
-                NavActivity.set("printer", busy);
-            }
         }
 
         // ------------------------------------------------------------------
