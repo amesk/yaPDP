@@ -1287,6 +1287,28 @@ async function run() {
     console.log("PASS test 22: restore orders compatibility, bindings, media and resume");
   }
 
+  // ---- Test 23: exportBytes restores the guest after capture failures ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.iopage.snapshotDevices = () => {
+      throw new Error("device snapshot failed");
+    };
+    await assert.rejects(SS.exportBytes("sync failure"), /device snapshot failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+      "a synchronous peripheral snapshot failure must release the capture halt");
+
+    const asyncSb = buildSandbox();
+    const asyncSS = loadSnapshotStore(asyncSb);
+    asyncSb.CPU.runState = asyncSb.STATE_RUN;
+    asyncSb.DiskStore.captureOverlay = () =>
+      Promise.reject(new Error("overlay capture failed"));
+    await assert.rejects(asyncSS.exportBytes("async failure"), /overlay capture failed/);
+    assert.strictEqual(asyncSb.CPU.runState, asyncSb.STATE_RUN,
+      "an asynchronous overlay capture failure must release the capture halt");
+    console.log("PASS test 23: exportBytes restores guest run state after sync/async failure");
+  }
   console.log("\nAll SnapshotStore tests passed.");
 }
 
