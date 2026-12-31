@@ -290,6 +290,10 @@ function testVTClipboardPathsUseTextInput() {
         "Model 33 paste uses the shared Text Input adapter");
     assert.ok(!source.includes("PasteUtil.pasteIntoUnit(0, text);"),
         "Model 33 paste no longer bypasses CCU routing and pause policy");
+    assert.ok(source.includes("onPasteText: function (text) {"),
+        "the mobile canvas bridge exposes a separate Text Input paste callback");
+    assert.ok(source.includes("getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })"),
+        "mobile paste uses the shared Text Input adapter with its terminal dialect");
 }
 
 function testInvalidRequestsFailClosed() {
