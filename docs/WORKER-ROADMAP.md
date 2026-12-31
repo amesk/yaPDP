@@ -493,3 +493,27 @@ The native paste event on VT-family terminal textareas now routes through the sh
 Migrate the canvas Ctrl+V entry point as a separate stage. Its asynchronous `navigator.clipboard.readText()` must be invoked only after the shared adapter has synchronously captured the operation context; the pause race must abort the pending read and must never enqueue or replay after Resume. Add focused tests for context capture before the clipboard read, late read resolution after pause, error cleanup and delivery through the same coordinator. Keep Model 33 and MobileInput as later independent stages, and preserve StepEngine/PaperTape raw-byte contracts.
 
 PR #252 must remain open until the user explicitly approves merging.
+
+
+## Latest handoff — all production Paste entry points migrated (2026-12-31)
+
+**Verified branch / PR head:** `8eaa662fe244eb496c8d60cacb1252acba3bc031`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1187:** [run 52923498863](https://github.com/amesk/yaPDP/actions/runs/52923498863) — Node 20 unit, Node 22 unit and every E2E suite all **passed**; overall **success**.
+
+### Accepted Text Input / Paste scope
+
+The remaining production Paste entry points are now migrated through the shared page-lifetime Text Input services:
+
+- **Canvas Ctrl+V:** uses the shared clipboard adapter's asynchronous read path. Operation context is captured before invoking the Clipboard API; pause invalidates the pending operation and late clipboard resolution cannot enqueue or replay.
+- **Model 33:** paste captures CCU mode and Upper-Case-Only policy at operation start. OFF rejects, LOCAL writes to local paper, LINE routes through DL11 unit 0. Paste does not synthesize physical key, punch, modifier, repeat or bell effects.
+- **MobileInput:** native paste events and `insertFromPaste` fallback are routed through a separate Text Input callback, not the physical-byte callback. Paste does not consume the Ctrl latch. The active canvas terminal's logical unit and dialect are supplied to the shared adapter.
+- **VT textarea:** native paste uses the same shared adapter and coordinator; IE15 fixed RUS/LAT and N2 context is captured at operation start.
+
+Focused tests cover MobileInput paste routing, fallback behavior and Ctrl-latch preservation. E2E coverage verifies mobile bridge owner-aware delivery; prior VT, Canvas and Model 33 suites cover their respective production paths.
+
+**Raw-byte contracts remain separate:** StepEngine scenario input and PaperTape AUTO are not routed through Text Input and must remain unchanged.
+
+**Next architecture stage:** perform a fresh audit of remaining Worker boundaries rather than extending Paste further. Candidate next work is classification/migration of remaining peripheral timers and host scheduling responsibilities; choose the smallest concrete gap from source evidence. Audio Engine still needs behavioral/listening acceptance. Media Manager, Snapshot Service, Storage boundary, application-level orchestration, transport-neutral runtime assembly and Worker protocol remain distinct later stages.
+
+PR #252 must remain open until the user explicitly approves merging.
