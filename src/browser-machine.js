@@ -1266,6 +1266,25 @@
         window.lp11OnLine = function () { lp11.onLine(); };
     }
 
+    // The LP11 READY LED and sidebar lamp are browser presentation state,
+    // not guest-device timing. The device creates its optional G60 renderer
+    // above; this adapter owns the host polling lifecycle.
+    var lp11ReadyPresentation = null;
+    if (lp11 && core && typeof core.Lp11ReadyPresentation === "function") {
+        lp11ReadyPresentation = new core.Lp11ReadyPresentation({
+            printer: lp11.lp11Printer,
+            led: document.getElementById("lp11-ready-led"),
+            navActivity: window.NavActivity,
+            setInterval: machineIO.setInterval.bind(machineIO),
+            clearInterval: machineIO.clearInterval.bind(machineIO),
+            intervalMs: 120
+        }).start();
+        // Explicit teardown seam for a future browser-machine replacement.
+        window.__yapdpDisposeLp11ReadyPresentation = function () {
+            lp11ReadyPresentation.dispose();
+        };
+    }
+
     // ------------------------------------------------------------------
     // The global iopage adapter — the CPU's only view of the I/O page
     // ------------------------------------------------------------------
