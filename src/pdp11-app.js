@@ -1340,6 +1340,20 @@ function installCanvasMobileKeyboard(unit, canvas, pageId) {
   if (!canvas || canvas.__yapdpMobileBridge) return;
   var bridge = MobileInput.create({
     onBytes: function (bytes) { bridgeSendToUnit(unit, bytes); },
+    // Clipboard paste is Text Input, not physical typing. Resolve the current
+    // rig dialect at the gesture so a rebuilt terminal cannot retain stale
+    // encoding policy in this page-lifetime mobile bridge.
+    onPasteText: function (text) {
+      var rig = canvas.closest ? canvas.closest('.vt52-rig') : null;
+      var dialect = rig && rig.dataset && rig.dataset.dialect
+        ? rig.dataset.dialect : 'vt52';
+      try {
+        getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })
+          .catch(reportPasteTextInputError);
+      } catch (error) {
+        reportPasteTextInputError(error);
+      }
+    },
     // A dialect with an auto RUS/LAT follow (the 15IE) encodes each typed
     // character itself, so the on-screen keyboard sends KOI-7 bytes instead of
     // the masked `ch & 0x7F` (`0x441 & 0x7F` was a Latin 'A'). Resolved from
