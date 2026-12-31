@@ -105,10 +105,30 @@ async function testSuccessfulRestoreOwnsRunMode() {
         "success must not overwrite the restored guest's run mode");
 }
 
+async function testRejectedRestoreFailsClosed() {
+    const h = harness(0); // previous guest was RUN
+    h.sandbox.applyStateLink("states/interrupted.state.zst");
+    assert.strictEqual(h.cpu.runState, 3,
+        "the guest must remain halted while the state request is pending");
+    h.reject(new Error("restore failed after preparation"));
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(h.cpu.runState, 3,
+        "a rejected restore must not resume a guest that may be partially mutated");
+    assert.ok(h.calls.some(c => c.type === "hidePreparing"),
+        "the preparing indicator must be dismissed after rejection");
+    const failure = h.calls.find(c => c.type === "failure");
+    assert.ok(failure, "a rejected restore must report a visible failure");
+    assert.strictEqual(failure.failure.reason, "network",
+        "the rejected load must use the existing network failure presentation");
+    assert.strictEqual(failure.failure.url, "states/interrupted.state.zst");
+}
+
 (async function main() {
     await testQuiescesBeforeFetch();
     await testRefusalRestoresPreviousMode();
     await testSuccessfulRestoreOwnsRunMode();
+    await testRejectedRestoreFailsClosed();
     console.log("quickboot state quiescence: all checks passed");
 })().catch(function (error) {
     console.error(error);
