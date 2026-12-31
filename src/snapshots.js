@@ -311,7 +311,17 @@ var SnapshotStore = (() => {
         var prevRunState = CPU.runState;
         var wasRunning = prevRunState === STATE_RUN;
         if (wasRunning) CPU.runState = STATE_HALT;
-        return captureMemory().then(function (mem) {
+        var memoryPromise;
+        try {
+            memoryPromise = captureMemory();
+        } catch (err) {
+            // captureMemory() may fail synchronously (for example while reading
+            // RAM or constructing the platform compressor), before its Promise
+            // chain and rejection handler exist.
+            if (wasRunning) CPU.runState = prevRunState;
+            return Promise.reject(err);
+        }
+        return memoryPromise.then(function (mem) {
             var devices = null;
             if (typeof iopage !== "undefined" && typeof iopage.snapshotDevices === "function") {
                 devices = iopage.snapshotDevices();
