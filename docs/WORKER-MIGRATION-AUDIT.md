@@ -671,3 +671,33 @@ The remaining production clipboard entry points have now been migrated through t
 **Paste migration status:** all identified production user-facing Paste entry points (VT textarea, Canvas Ctrl+V, Model 33 and MobileInput) are migrated. StepEngine and PaperTape AUTO remain deliberately outside Text Input as raw-byte/reader contracts. Do not reopen Paste migration absent a newly discovered production path or regression.
 
 **Next audit:** resume the broader Worker roadmap with a source-backed classification of remaining peripheral timers and host scheduler responsibilities. Audio Engine behavioral acceptance remains outstanding; Media Manager, Snapshot Service, Storage, application-level orchestration, transport-neutral runtime assembly and Worker protocol remain separate architecture stages.
+
+### 11.22 Remaining timer ownership audit (2026-12-31)
+
+A source-level pass over the core devices and host integration separates guest-visible device timing from host scheduling and presentation cadence. Do not treat every JavaScript timer as a machine deadline.
+
+**Guest-visible device timing / shared deadline queue**
+
+- **DL11:** receiver input pacing, transmitter completion and BREAK already use the shared machine deadline queue when the production IO seam provides it. Host-timer fallbacks remain for standalone/legacy harnesses. The queue callback is drained in CPU/scheduler context. Preserve the existing baud, pause, reset, snapshot and XCSR completion contracts.
+- **KW11-P:** the production path already uses the shared deadline queue for its 50 Hz clock tick, with cadence re-armed from the previous absolute deadline. Its `setInterval` path is only a fallback when a standalone/legacy IO seam has no deadline queue. Do not count this as an outstanding production timer migration.
+
+**Host presentation polling embedded in a device**
+
+- **LP11 READY indication:** `src/devices/lp11.js::_startReadyTick()` starts a 120 ms interval only when `document` exists. `readyTick()` reads `G60Printer.isBusy()` and updates the DOM READY LED plus `NavActivity`. This is presentation telemetry, not guest printer timing: LP11 register DONE/interrupt behavior is driven by the printer's `onChar` callback, not by this polling interval. The timer should ultimately be owned by the browser presentation adapter (or an equivalent host UI lifecycle owner), with a tested disposer/teardown boundary. Do not move it to the guest deadline queue. The current device constructor starts it implicitly, so first characterize all production construction/bridge consumers before extracting it.
+
+**Host storage persistence cadence**
+
+- **Dirty-drive flush:** `src/browser-machine.js` runs `flushDirtyDrives()` every 1000 ms and on `pagehide`. This is a host storage durability cadence, not guest device timing. It belongs to host/storage integration and must not enter the machine deadline queue. Any later extraction must preserve both periodic flushing and page-hide flush, as well as awaited flush-before-reset ordering.
+
+**Host event-loop ordering / compatibility deferrals**
+
+- **UDA50:** the 1 ms `setTimeout` in `makeResponse()` retries when the response ring cannot accept a response; the 1 ms `setTimeout` in `access()` defers `cmdPoll()` because RSTS reboot code cannot handle an instant response. These are currently documented as host callback/order compatibility deferrals, not measured hardware durations. Do not migrate them into machine time or replace them with a zero-delay/microtask callback without characterizing guest-visible ordering and RSTS behavior. A future host scheduling abstraction may own them only if it preserves their event-loop semantics and has focused regression coverage.
+
+**CPU host wake-up and reset delay**
+
+- `src/pdp11.js` schedules CPU-loop wakeups through `createHostScheduler()` in the browser path; this is host execution scheduling, not a guest peripheral deadline. The reset-delay controller uses a monotonic clock and freezes remaining duration across host pause; its completion is observed by the CPU loop. Keep both distinct from device deadlines.
+- `src/core/deadline-queue.js` is the guest device deadline queue, drained from the CPU execution path. Its entries must represent machine-visible device timing, not DOM refresh, persistence cadence or arbitrary host callback ordering.
+
+**Other inspected device modules:** PTR11, RK11, RL11, RP11, TM11 and drive mechanics contain no direct JavaScript timer scheduling in the inspected source. This is a source finding, not proof that their timing behavior is complete; review any future timer-like behavior against the same ownership classification.
+
+**Audit conclusion / next task:** the remaining concrete timer ownership leak is LP11's DOM/`NavActivity` READY polling inside the device. Before changing it, trace the LP11 instance construction and browser bridge ownership, then add a narrow presentation-adapter lifecycle seam and dedicated tests. Preserve printer register DONE/interrupt timing and existing paper/print behavior. The dirty-drive cadence stays host/storage-owned; UDA50 deferrals stay host-ordering-owned; KW11 production scheduling is already on machine deadlines. Do not perform a broad timer rewrite.
