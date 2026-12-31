@@ -378,3 +378,17 @@ The LP11 device owns guest-visible printer registers and interrupt behavior, but
 This boundary does not change printer character delivery, DONE/interrupt timing, paper output or guest-visible device state. Dedicated adapter tests cover cadence, lifecycle, missing presentation targets and idempotent teardown.
 
 **Acceptance:** full CI #1194, [run 52933324675](https://github.com/amesk/yaPDP/actions/runs/52933324675), verified HEAD `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit, Node 22 unit and complete E2E all passed.
+## 4.12 QuickBoot state-link restore and host quiescence
+
+State-link restore is a host/application orchestration boundary, not a Console/Terminal operation. The browser QuickBoot path must stop the currently running guest **synchronously before** beginning asynchronous state-file fetch/preparation; otherwise the old guest can continue executing (or wake from WAIT) while a replacement state is being loaded.
+
+The accepted implementation in src/quickboot.js applies this rule:
+
+- Before SnapshotStore.loadFromUrl(), capture the current CPU run state and set the CPU to STATE_HALT.
+- If the load resolves with a pre-apply refusal (result.ok === false), restore the previous run state; the snapshot was not applied.
+- If restore succeeds, preserve the run state installed from the snapshot.
+- If the promise rejects or an exceptional path may have partially mutated machine state, do not blindly restore the previous run state. The fail-closed behavior remains HALT until the mutation boundary is proven safe.
+
+This does not change the page-lifetime Console output observer, Text Input coordinator/clipboard adapter lifetimes, or StepEngine raw-byte contract. The terminal and console layers must not independently resume the guest during state restore.
+
+**Acceptance:** full CI #1199, [run 52962686805](https://github.com/amesk/yaPDP/actions/runs/52962686805), code HEAD 2d63629dbc60c65a95810f666ee96658a8154ec6: Node 20 unit, Node 22 unit and complete E2E all passed.
