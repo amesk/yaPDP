@@ -763,3 +763,28 @@ The existing application-level control paths were traced as a composition of sep
 **Conclusion:** retain the current division between host power/pause orchestration, panel interlocks, guest Machine Control and boot/reset workflow. Do not add a generic command bus or a second Machine Control facade. Continue to treat host pause, guest RUN/WAIT/HALT, machine power and operator LOCK as independent state dimensions.
 
 **Next:** Audio Engine behavioral/listening acceptance against disk, panel, terminal, Model 33 and printer activity. The implementation is already complete; this is a behavior-validation gate, not a redesign task.
+
+### 11.26 Audio Engine host-pause lifecycle (2026-12-31)
+
+The Audio Engine source/producer audit found one concrete mismatch against the contract in `docs/AUDIO-ENGINE.md` §3.5: the LP11/Model 33 G60 printer already registers pause-aware pacing and stops its continuous whirr, but physical disk spindle loops were not registered with `EmulationControl`. A host pause could therefore leave an RK/RP/RL/RA spindle audible while guest execution was frozen.
+
+**Correction**
+
+- `src/audio/audio-drive.js` now exposes `pauseDriveMotors()` and `resumeDriveMotors()`.
+- Pause stops every active spindle source immediately; it deliberately does not use the normal 3.8-second media-unmount coast-down. The engine retains the desired motor state separately from the active source registry.
+- Motor requests received while paused update desired state but do not create an audible source.
+- Resume recreates each still-desired spindle once. A media unmount during pause clears that drive's desired state, so resume cannot restart an ejected medium.
+- `src/audio/audio-bootstrap.js` registers this lifecycle with the existing host `EmulationControl` coordinator. Its initial `resume-if-needed` callback runs before the existing pending-drive reconciliation, so a session restored paused remains silent even when mounted media are reconciled afterward.
+- The PSU/fan hum remains tied to machine power, not guest instruction progress. Panel operator effects remain available while paused. G60 printer pacing and LP11 whirr retain their existing pause-aware behavior.
+
+**Focused tests**
+
+- `tests/audio-engine.test.js`: immediate spindle stop, preserved desired state, motor request while paused, idempotent resume, and unmount during pause.
+- `tests/audio-bootstrap.test.js`: registration name, initial callback ordering, and forwarding of host pause/resume.
+- Existing `tests/audio-routing.test.js` continues to guard the single-owner Web Audio boundary.
+
+**Code commits:** `5cdbdaa` (drive pause/resume), `b95b782` (host pause registration), `0625cac` and `0d38c61` (focused tests).
+
+**CI:** full CI for these changes is pending. CI #1204 remains the last accepted baseline, not evidence for the new code.
+
+**Remaining acceptance:** human listening checks are still required for timbre, balance, overlap and the real-world impression of disk, panel, terminal, Model 33 and LP11 sounds. Automated fake-Web-Audio tests establish routing and lifecycle semantics, not audible quality. No audio redesign or sound-profile tuning is justified until listening identifies a concrete mismatch.
