@@ -1322,6 +1322,32 @@ async function run() {
       "a synchronous memory-capture failure must release the stop-the-world halt");
     console.log("PASS test 24: capture() restores guest run state after synchronous memory failure");
   }
+  // ---- Test 25: a post-mutation restore failure remains safely halted ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const snap = await SS.save("partial restore failure");
+    snap.cpu.runState = sb.STATE_RUN;
+    snap.mountmap = { rk0: "restored.dsk" };
+    sb.CPU.runState = sb.STATE_RUN;
+
+    let appliedBindings = null;
+    sb.MountMap = {
+      applySnapshot(table) { appliedBindings = Object.assign({}, table || {}); },
+      save() {},
+      list() { return Object.assign({}, appliedBindings || {}); },
+    };
+    sb.DiskStore.restoreOverlay = () =>
+      Promise.reject(new Error("overlay restore failed"));
+
+    await assert.rejects(SS.restore(snap), /overlay restore failed/);
+    assert.deepStrictEqual(appliedBindings, { rk0: "restored.dsk" },
+      "the test reaches a failure after the snapshot's live binding table was applied");
+    assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
+      "a failure after partial application must leave the guest halted");
+    console.log("PASS test 25: partial restore failure remains halted");
+  }
+
   console.log("\nAll SnapshotStore tests passed.");
 }
 
