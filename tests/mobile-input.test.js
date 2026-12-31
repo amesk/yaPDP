@@ -360,9 +360,9 @@ function run() {
         // Fallback for browsers that expose insertFromPaste but no usable
         // ClipboardEvent. It must take the same Text Input callback, not bytesFor().
         el.value = "fallback";
-        el.dispatch("input", { inputType: "insertFromPaste", data: null });
+        el.dispatch("input", { inputType: "insertFromPaste", data: "" });
         assert.deepStrictEqual(pasted, ["ab\\r\\ncd", "fallback"],
-            "insertFromPaste fallback uses the Text Input callback");
+            "insertFromPaste falls back to the textarea when event data is empty");
         assert.deepStrictEqual(plain(sent), [],
             "insertFromPaste fallback also bypasses physical byte delivery");
         assert.strictEqual(M.isCtrlLatched(), true,
