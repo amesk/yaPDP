@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * The ?state= deep link must quiesce the current guest before asynchronous
+ * network/state preparation starts. A refused state (which has not touched
+ * CPU/RAM) returns the previous CPU mode; a successful restore owns its
+ * restored mode and must not be overwritten by the old one.
+ */
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+const source = fs.readFileSync(
+    path.join(__dirname, "..", "src", "quickboot.js"), "utf8");
+
+function extractFunction(src, marker) {
+    const start = src.indexOf(marker);
+    assert.notStrictEqual(start, -1, "applyStateLink must exist");
+    const open = src.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+        if (src[i] === "{") depth++;
+        else if (src[i] === "}") {
+            depth--;
+            if (depth === 0) return src.slice(start, i + 1);
+        }
+    }
+    throw new Error("unbalanced applyStateLink()");
+}
+
+function harness(initialRunState) {
+    let settle;
+    const calls = [];
+    const cpu = { runState: initialRunState };
+    const sandbox = {
+        CPU: cpu,
+        STATE_HALT: 3,
+        Promise,
+        SnapshotStore: {
+            loadFromUrl: function (url, options) {
+                calls.push({ type: "load", url: url, options: options });
+                return new Promise(function (resolve, reject) {
+                    settle = { resolve: resolve, reject: reject };
+                });
+            }
+        },
+        showPreparing: function () { calls.push({ type: "showPreparing" }); },
+        hidePreparing: function () { calls.push({ type: "hidePreparing" }); },
+        showStateFailure: function (failure) {
+            calls.push({ type: "failure", failure: failure });
+        },
+        history: { replaceState: function () {} },
+        location: { pathname: "/pdp11.html", hash: "" },
+        document: {
+            querySelector: function () { return null; },
+            getElementById: function () { return null; }
+        },
+        stateImageUrls: function () { return []; },
+        _hasSteps: false
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction(source, "function applyStateLink(url)") +
+        "\nthis.applyStateLink = applyStateLink;",
+        sandbox);
+    return { sandbox: sandbox, cpu: cpu, calls: calls,
+        resolve: function (value) { settle.resolve(value); },
+        reject: function (error) { settle.reject(error); } };
+}
+
+async function testQuiescesBeforeFetch() {
+    const h = harness(0); // STATE_RUN
+    h.sandbox.applyStateLink("states/example.state.zst");
+    assert.strictEqual(h.cpu.runState, 3,
+        "the old guest must be HALT synchronously, before loadFromUrl resolves");
+    assert.strictEqual(h.calls.filter(c => c.type === "load").length, 1,
+        "the state fetch must start after the guest is halted");
+}
+
+async function testRefusalRestoresPreviousMode() {
+    const h = harness(2); // STATE_WAIT
+    h.sandbox.applyStateLink("states/missing.state.zst");
+    assert.strictEqual(h.cpu.runState, 3,
+        "the old guest must be halted while the state request is pending");
+    h.resolve({ ok: false, reason: "http-404" });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(h.cpu.runState, 2,
+        "a refused state must restore the previous WAIT mode");
+    assert.ok(h.calls.some(c => c.type === "failure"),
+        "a refused state must still report the failure");
+}
+
+async function testSuccessfulRestoreOwnsRunMode() {
+    const h = harness(0); // previous guest was RUN
+    h.sandbox.applyStateLink("states/example.state.zst");
+    assert.strictEqual(h.cpu.runState, 3);
+    h.cpu.runState = 2; // SnapshotStore applied the restored guest's WAIT mode.
+    h.resolve({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(h.cpu.runState, 2,
+        "success must not overwrite the restored guest's run mode");
+}
+
+(async function main() {
+    await testQuiescesBeforeFetch();
+    await testRefusalRestoresPreviousMode();
+    await testSuccessfulRestoreOwnsRunMode();
+    console.log("quickboot state quiescence: all checks passed");
+})().catch(function (error) {
+    console.error(error);
+    process.exitCode = 1;
+});
