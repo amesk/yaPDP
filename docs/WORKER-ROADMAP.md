@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (QuickBoot rejected-Promise fail-closed behavior covered and accepted; full CI #1201 green)  
+**Last reconciled:** 2026-12-31 (application-level Machine Control composition audit and headless halt alias correction accepted; full CI #1204 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified code head:** `ae7674b1a904e548806325dd041ffac8591ebe01` (full CI #1201 green).  
-**Latest completed CI:** [run #1201](https://github.com/amesk/yaPDP/actions/runs/52971487370), head `ae7674b1a904e548806325dd041ffac8591ebe01`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
+**Verified code head:** `40059bcb6a3e6a0489d107a4b90cbaa466414697` (full CI #1204 green).  
+**Latest completed CI:** [run #1204](https://github.com/amesk/yaPDP/actions/runs/52975314707), head `40059bcb6a3e6a0489d107a4b90cbaa466414697`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
@@ -136,7 +136,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. The QuickBoot state-link path now quiesces the old guest before async fetch, but the runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
-| Application-level Machine Control | **Existing operations; composition audit in progress** | POWER/OFF/LOCK, BOOT/REBOOT, host pause, panel CONT/START and guest `run/step/halt` already exist. Do not duplicate them. State-link restore had a missing quiescence boundary, now fixed; continue auditing cross-path ordering and failure semantics. |
+| Application-level Machine Control | **Composition audit complete for current browser/headless paths** | Existing POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume, panel CONT/START and guest `run/step/halt` paths were traced. No parallel service is justified. Headless `halt()` now aliases the shared `machineControl.halt()` contract rather than assigning CPU state directly. Existing characterization tests cover power/reset and reboot ordering; full CI #1204. See audit §11.25. |
 | Storage boundary | **Not started as an architecture boundary** | Existing providers exist; audit ownership and consumers before moving or wrapping anything. |
 | Transport-neutral runtime assembly | **Not started** | Reuse headless assembly as evidence; define explicit clock, scheduler, I/O and host capabilities without a second machine implementation. |
 | Worker protocol / browser Worker host | **Not started** | Blocked on runtime-facing contracts and transport-neutral assembly. |
@@ -174,15 +174,15 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1201 |
-| Run ID | `52971487370` |
-| Verified code HEAD | `ae7674b1a904e548806325dd041ffac8591ebe01` |
+| Workflow | CI #1204 |
+| Run ID | `52975314707` |
+| Verified code HEAD | `40059bcb6a3e6a0489d107a4b90cbaa466414697` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the QuickBoot state-link quiescence fix, including synchronous HALT, resolved-refusal restoration, successful snapshot run-state ownership, and rejected-Promise fail-closed behavior with visible network-failure handling.
+GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the headless Machine Control alias correction together with the previously accepted QuickBoot state-link quiescence and failure semantics.
 ### 5.5 Exact next task
 
 **QuickBoot state-link quiescence: complete and accepted (2026-12-31).** A powered-on deep-link E2E test held the state-file response while the page initialized. It exposed that the old guest was not synchronously halted before the asynchronous SnapshotStore.loadFromUrl() operation began. QuickBoot now moves the current CPU to HALT before the asynchronous fetch/preparation window.
@@ -197,7 +197,9 @@ GitHub Actions jobs were independently checked: both unit-test jobs and the comp
 
 **Rejected-Promise restore coverage: complete and accepted (2026-12-31).** `tests/quickboot-state-quiescence.test.js` now verifies that a rejected state-load promise leaves the potentially partially mutated guest in HALT, dismisses the preparing indicator and reports the existing visible network failure with the original URL. This complements the existing resolved-refusal and successful-restore tests. Full CI #1201 passed on code HEAD `ae7674b1a904e548806325dd041ffac8591ebe01`.
 
-**Next exact task — application-level Machine Control composition audit.** Trace and compare browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START ordering. Start with source/caller mapping and existing tests; identify concrete uncovered contracts before changing code. Existing primitive operations are already implemented; do not duplicate them or introduce a parallel control service without evidence of a real missing boundary.
+**Application-level Machine Control composition audit: complete and accepted (2026-12-31).** The browser paths were traced from UI/panel entry points through `applyMachinePower()`, `doReboot()`, `EmulationControl`, `PanelController` and guest `MachineControl`. POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and CONT/START are distinct existing responsibilities; no second orchestration facade is justified. The headless API's convenience `halt()` had been a direct `CPU.runState` assignment despite exposing `machineControl.halt()`; it now aliases the shared command. A dedicated assertion pins this compatibility relationship. Existing characterization tests cover power/reset and reboot sequencing. Full CI #1204 passed on code HEAD `40059bcb6a3e6a0489d107a4b90cbaa466414697`.
+
+**Next exact task — Audio Engine behavioral acceptance.** Perform listening/behavioral checks against representative disk activity, panel switches/lights, terminal output, Model 33 and printer activity. Compare with established behavior and inspect producer routing; fix only demonstrated regressions with focused tests. Do not redesign the already implemented Audio Engine merely to create more architecture.
 
 ## 6. Remaining architecture work after the current gate
 
@@ -518,14 +520,13 @@ PR #252 must remain open until the user explicitly approves merging.
 - Dedicated `tests/lp11-presentation-adapter.test.js` covers cadence, idempotent start/dispose, single sampling, transition-only LED updates, absent DOM targets and teardown. LP11 device tests guard against reintroducing timer ownership.
 - Guest printer DONE/interrupt behavior remains driven by the existing printer callback; this extraction moves only presentation telemetry.
 
-### Next stage: application-level Machine Control audit
+### Next stage: Audio Engine behavioral acceptance
 
-Do not implement another Machine Control facade. The guest `run/step/halt` contract and the POWER/OFF/LOCK, RESET, BOOT/REBOOT paths already exist. Audit their composition and ownership in the production browser path:
+The Audio Engine implementation and producer migration are already complete. The remaining gate is behavioral/listening acceptance against representative machine activity:
 
-1. Trace host pause/resume, power/lock/off, reset, boot/reboot, front-panel CONT/START and guest run/step/halt from UI entry points to runtime/device effects.
-2. Identify duplicated state, bypass paths and places where presentation code directly performs machine orchestration.
-3. Compare browser and headless behavior, including reset/boot ordering and host-pause independence.
-4. Add characterization tests for any uncovered contract before proposing a boundary change. Every new entity still requires dedicated unit tests.
-5. Make the smallest evidence-backed correction only if the audit finds a real ownership defect; otherwise record the existing boundary and move on.
+1. Exercise disk activity, panel switches/lights, terminal output, Model 33 and printer activity.
+2. Compare audible behavior, timing, start/stop and pause/resume semantics with the established implementation.
+3. Trace any mismatch to its producer or host playback lifecycle; add a focused regression test before correcting it.
+4. Keep Web Audio and playback state host-side. Do not move playback into Machine Runtime or redesign the engine without a demonstrated defect.
 
-Acceptance requires focused tests plus full Node 20, Node 22 and E2E CI. Do not start Media Manager/Snapshot extraction in parallel with this audit, and do not merge PR #252 without explicit approval.
+After this acceptance, select the next Worker boundary from source evidence (Media Manager, Snapshot Service, Storage or transport-neutral runtime assembly). Keep PR #252 open; do not merge without explicit approval.
