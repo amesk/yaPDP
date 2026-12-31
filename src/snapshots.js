@@ -872,6 +872,12 @@ var SnapshotStore = (() => {
             // applied after the image check (a refusal keeps the local table)
             // and before restoreDevices()/the first I/O, where the controllers
             // resolve their url.
+            // All preflight work is complete. From the first live-machine
+            // mutation onward, keep the guest quiescent until the entire restore
+            // succeeds. Any rejection after this point is deliberately fail-closed:
+            // a partially applied snapshot must never resume the old or new guest.
+            var previousRunState = CPU.runState;
+            CPU.runState = STATE_HALT;
             applyStateMountMap(snap.mountmap);
             restoreCPU(snap.cpu);
             return restoreMemory(snap.memory).then(function () {
@@ -912,6 +918,10 @@ var SnapshotStore = (() => {
                     // image is mid-garbage.
                     if (snap.cpu && typeof snap.cpu.runState === "number") {
                         CPU.runState = snap.cpu.runState;
+                    } else {
+                        // Older/minimal snapshots without a run-state field retain
+                        // the caller's prior mode, but only after full restoration.
+                        CPU.runState = previousRunState;
                     }
                     // The front panel comes back with the machine: POWER LOCK
                     // key, rotary switches and rockers. A state written before
