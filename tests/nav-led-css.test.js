@@ -29,7 +29,7 @@ const assert = require("assert");
 const PDP11_CSS = path.join(__dirname, "..", "css", "pdp11.css");
 const PDP11_HTML = path.join(__dirname, "..", "pdp11.html");
 const BROWSER_MACHINE_JS = path.join(__dirname, "..", "src", "browser-machine.js");
-const LP11_JS = path.join(__dirname, "..", "src", "devices", "lp11.js");
+const LP11_PRESENTATION_JS = path.join(__dirname, "..", "src", "lp11-presentation-adapter.js");
 
 // Output-capable sidebar pages and their data-page attributes.
 const PAGES = ["teletype", "vt52-console", "vt52", "vt52-2", "printer"];
@@ -60,7 +60,7 @@ function run() {
     const css = fs.readFileSync(PDP11_CSS, "utf8");
     const html = fs.readFileSync(PDP11_HTML, "utf8");
     const machine = fs.readFileSync(BROWSER_MACHINE_JS, "utf8");
-    const lp11 = fs.readFileSync(LP11_JS, "utf8");
+    const lp11Presentation = fs.readFileSync(LP11_PRESENTATION_JS, "utf8");
 
     // --- Every output-capable sidebar button has a .nav-led ---------------
     for (const page of PAGES) {
@@ -118,8 +118,8 @@ function run() {
             "browser-machine.js must call NavActivity.pulseConsole for console output");
         assert.ok(/NavActivity\.pulseTerminal\(/.test(machine),
             "browser-machine.js must call NavActivity.pulseTerminal for user-terminal output");
-        assert.ok(/NavActivity\.set\("printer",\s*busy\)/.test(lp11),
-            "devices/lp11.js must drive the Printer lamp from the LP11 busy ticker");
+        assert.ok(/navActivity\.set\("printer",\s*busy\)/.test(lp11Presentation),
+            "LP11 presentation adapter must drive the Printer lamp from printer busy state");
     }
 
     console.log("nav-led-css: all tests passed");
