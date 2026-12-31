@@ -391,4 +391,4 @@ The accepted implementation in src/quickboot.js applies this rule:
 
 This does not change the page-lifetime Console output observer, Text Input coordinator/clipboard adapter lifetimes, or StepEngine raw-byte contract. The terminal and console layers must not independently resume the guest during state restore.
 
-**Acceptance:** full CI #1199, [run 52962686805](https://github.com/amesk/yaPDP/actions/runs/52962686805), code HEAD 2d63629dbc60c65a95810f666ee96658a8154ec6: Node 20 unit, Node 22 unit and complete E2E all passed.
+**Acceptance:** full CI #1201, [run 52971487370](https://github.com/amesk/yaPDP/actions/runs/52971487370), code HEAD ae7674b1a904e548806325dd041ffac8591ebe01: Node 20 unit, Node 22 unit and complete E2E all passed. Dedicated unit coverage also pins rejected-Promise fail-closed behavior and visible network failure handling.
