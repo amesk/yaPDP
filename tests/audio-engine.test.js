@@ -276,6 +276,47 @@ async function run() {
         "unknown drive families are rejected");
     engine.setDriveMotor("rp0", false);
 
+    // Host pause stops active spindle sources immediately without changing
+    // the desired motor state owned by media mechanics. Motors requested while
+    // paused remain pending and start exactly once on resume.
+    const pausedDriveEngine = new AudioEngine({ AudioContext: FakeAudioContext });
+    assert.strictEqual(pausedDriveEngine.setDriveMotor("rk3", true), true);
+    const prePauseMotor = pausedDriveEngine._loops["drive-spindle-rk3"];
+    const prePauseSource = pausedDriveEngine._context.sources.find(function (source) {
+        return source.loop === true;
+    });
+    pausedDriveEngine._context.currentTime = 2.5;
+    assert.strictEqual(pausedDriveEngine.pauseDriveMotors(), true);
+    assert.strictEqual(pausedDriveEngine._loops["drive-spindle-rk3"], undefined,
+        "host pause removes the active spindle loop immediately");
+    assert.strictEqual(prePauseSource.stopAt, 2.5,
+        "host pause stops the motor source now instead of playing an unmount coast-down");
+    assert.strictEqual(pausedDriveEngine._driveMotors.rk3, true,
+        "host pause preserves the desired motor state");
+    assert.strictEqual(pausedDriveEngine.setDriveMotor("rp3", true), true,
+        "a new motor request is accepted while host-paused");
+    assert.strictEqual(pausedDriveEngine._loops["drive-spindle-rp3"], undefined,
+        "a motor requested while paused does not become audible");
+    assert.strictEqual(pausedDriveEngine.resumeDriveMotors(), true);
+    assert.ok(pausedDriveEngine._loops["drive-spindle-rk3"],
+        "resume recreates the previously active spindle");
+    assert.ok(pausedDriveEngine._loops["drive-spindle-rp3"],
+        "resume reconciles motor requests received during pause");
+    const resumedMotor = pausedDriveEngine._loops["drive-spindle-rk3"];
+    assert.strictEqual(pausedDriveEngine.resumeDriveMotors(), true);
+    assert.strictEqual(pausedDriveEngine._loops["drive-spindle-rk3"], resumedMotor,
+        "repeated resume does not layer another spindle");
+    assert.notStrictEqual(resumedMotor, prePauseMotor,
+        "resume starts a fresh source after the paused source was stopped");
+    pausedDriveEngine.pauseDriveMotors();
+    pausedDriveEngine.setDriveMotor("rk3", false);
+    pausedDriveEngine.resumeDriveMotors();
+    assert.strictEqual(pausedDriveEngine._loops["drive-spindle-rk3"], undefined,
+        "a media unmount during pause is not undone by resume");
+    assert.ok(pausedDriveEngine._loops["drive-spindle-rp3"],
+        "unmounting one paused drive leaves other desired motors intact");
+    pausedDriveEngine.dispose();
+
     const [asset1, asset2] = await Promise.all([
         engine.loadBuffer("assets/sounds/punch.mp3"),
         engine.loadBuffer("assets/sounds/punch.mp3")
