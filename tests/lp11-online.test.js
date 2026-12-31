@@ -5,7 +5,7 @@
  * Drives the real Lp11 Device from src/devices/lp11.js — the production core
  * printer — instead of extracting the old closure, and adds a
  * few source-level guards on the same module for the OFF LINE / sticky ERROR
- * wiring and the READY LED pacing.
+ * wiring and keeps READY presentation out of the core device.
  *
  * Behaviour under test:
  *   - the printer starts ON LINE;
@@ -175,7 +175,7 @@ function run() {
             "returning ON LINE must clear the latched ERROR flag");
     }
 
-    // --- Source-level wiring of the OFF LINE / READY paths -----------------
+    // --- Source-level wiring of the OFF LINE path --------------------------
     assert.ok(/this\.lp11Online\s*=\s*true\s*;/.test(src),
         "the device must start with lp11Online = true");
     assert.ok(/if\s*\(\s*this\.lp11Online\s*\)\s*\{/.test(src),
@@ -198,16 +198,12 @@ function run() {
     assert.ok(/classList\.toggle\("off",\s*!this\.lp11Online\)/.test(src),
         "the ON LINE toggle must sync the LED/key .off class");
 
-    // --- The READY LED is driven from the printer's busy state --------------
+    // READY polling belongs to the browser presentation adapter, not LP11.
+    assert.ok(!/_startReadyTick|readyTick|_readyTimer/.test(src),
+        "the LP11 core device must not own a READY presentation timer");
     const g60 = fs.readFileSync(G60_PATH, "utf8");
     assert.ok(/this\.isBusy\s*=\s*function\s*\(\)/.test(g60),
-        "G60Printer must expose isBusy() so the READY LED can track printing");
-    assert.ok(/lp11Printer\.isBusy/.test(src),
-        "the LP11 ready ticker must poll lp11Printer.isBusy()");
-    assert.ok(/setInterval\(tick,\s*120\)/.test(src),
-        "the LP11 ready ticker must poll on an interval to sync the READY LED");
-    assert.ok(/classList\.toggle\("busy",\s*busy\)/.test(src),
-        "the READY LED must get the .busy class while the printer is printing");
+        "G60Printer must expose isBusy() for the presentation adapter");
 
     // --- The G60 instance keeps the fast pacing and composes glyphs ---------
     {
