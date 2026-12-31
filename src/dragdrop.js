@@ -1664,6 +1664,15 @@
             } else if (action === "delete") {
                 var url = deleteTarget;
                 var kind = deleteTargetKind;
+                // The image may have been assigned after the dialog opened.
+                // Re-check at confirmation time: the disabled library button
+                // is only a presentation guard, not an operation precondition.
+                if (kind !== "tape" &&
+                    ((bindingsByUrl()[url] || []).length > 0)) {
+                    closeDeleteDialog();
+                    refreshDeleteButton();
+                    return;
+                }
                 closeDeleteDialog();
                 if (kind === "tape") {
                     deleteTape(url);
@@ -1723,13 +1732,19 @@
     // Erase one image from this browser: the guest's saved writes, the stored
     // bytes, the ownership mark and any drive binding that named it.
     function deleteImage(url) {
-        if (!url) return;
+        if (!url || !canDeleteImage(url) || drivesBoundTo(url).length) {
+            return Promise.resolve(false);
+        }
         var work = [];
         if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
             work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
         }
         work.push(dbDelete(url).catch(function () { /* ignore */ }));
-        Promise.all(work).then(function () {
+        return Promise.all(work).then(function () {
+            // An assignment may have raced the asynchronous storage deletes.
+            // Retire any such binding and invalidate its controller cache
+            // before the next guest I/O can reuse the old control block.
+            var affected = drivesBoundTo(url);
             DataLoader.unmount(url);
             delete userImages[url];
             delete catalog[url];
@@ -1737,7 +1752,9 @@
                 MountMap.removeByUrl(url);
                 if (MountMap.save) MountMap.save(window.localStorage);
             }
+            affected.forEach(forgetDriveMounts);
             refreshMountedList();
+            return true;
         });
     }
 
