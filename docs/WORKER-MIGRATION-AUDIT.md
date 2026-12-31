@@ -843,3 +843,24 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 **Media-coordination decision:** no shared `DriveMediaCoordinator` is warranted by the current call sites; rationale is recorded above. Media ownership and primary lifecycle characterization are complete for this audit stage.
 
 **Exact next task:** move to the Snapshot Service boundary audit. Trace the full restore/capture transaction, including the point at which CPU/RAM/device state becomes mutated, how run state is deferred, what happens on asynchronous media/overlay failure after partial application, and whether direct restore callers receive the same quiescence guarantees as QuickBoot state links. Characterize failure atomicity and the minimum runtime snapshot barrier with focused tests before extracting a service. Preserve existing serialized formats and keep codecs/persistence host-side.
+
+
+### 11.28 Snapshot Service boundary and fail-closed restore (2027-01-01)
+
+**Restore phases observed in `src/snapshots.js`**
+
+1. `restore()` performs state-version compatibility handling and delegates to `restoreApply()` after acceptance.
+2. `restoreApply()` mounts embedded resources, waits for `__yapdpImagesReady`, adopts local image copies, loads required state media and verifies image compatibility. These preflight steps occur before live CPU/RAM/MountMap mutation.
+3. Immediately before `applyStateMountMap()` and `restoreCPU()`, the implementation records the prior CPU run state and forces `STATE_HALT`. RAM and device state, old overlay clearing, provider/media registration and snapshot overlay restoration then run while halted.
+4. The saved run state is released only after the remaining restore reconciliation. A snapshot's explicit CPU run state is used when present; otherwise the prior caller run state is restored.
+
+**Failure contract and tests**
+
+- A failure after the first live mutation leaves CPU in HALT. This is intentionally fail-closed.
+- Restore is not atomic: MountMap, CPU/RAM or device state already applied before a later rejection is not rolled back. No rollback layer is introduced; that would be a separate architectural requirement with substantial state-ownership implications.
+- Test 25 in `tests/snapshotstore.test.js` rejects `DiskStore.restoreOverlay()` after MountMap replacement and asserts both that the partial binding mutation occurred and that CPU remains HALT.
+- Tests 23/24 cover synchronous failures during `exportBytes()` and `capture()`, ensuring a guest halted for capture is returned to its prior run state when the synchronous capture stage throws. Existing async rejection handling remains covered.
+
+**Full CI acceptance:** [CI #1233](https://github.com/amesk/yaPDP/actions/runs/53053091332), run ID `53053091332`, exact HEAD `0d86b66b319202b1d7e5184b761fe3d81d28e60f`: Node 20 unit, Node 22 unit and every sequential E2E suite all passed.
+
+**Remaining audit:** enumerate all production entry points to `restore()`, `restoreApply()` and `loadFromUrl()`. For each, distinguish the asynchronous image-preflight interval (before live mutation) from the restore mutation interval (now centrally halted), and characterize cancellation/refusal behavior. Then audit capture-side consistency and define the minimum snapshot barrier before extracting a service. Do not change serialized formats or add rollback without evidence.
