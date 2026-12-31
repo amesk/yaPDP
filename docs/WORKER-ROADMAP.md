@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-31 (SnapshotStore and QuickBoot media-transition characterization accepted; branch HEAD `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`; full CI #1222 green).
+**Last reconciled:** 2026-12-31 (SnapshotStore and QuickBoot media-transition characterization accepted; implementation/test HEAD `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`; latest audit documentation commit `799857f1565210b601c69d69427d21b735320630`; full CI #1222 green for the implementation/test HEAD).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -108,7 +108,8 @@ The following milestones are complete on the current architecture branch. Their 
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified code head:** `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (full CI #1222 green).  
+**Verified implementation/test head:** `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (full CI #1222 green).  
+**Latest audit documentation commit:** `799857f1565210b601c69d69427d21b735320630` (documentation-only; its CI is running).  
 **Latest completed CI:** [run #1222](https://github.com/amesk/yaPDP/actions/runs/53025663582), head `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`: Node 20 unit tests, Node 22 unit tests and the complete sequential E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
