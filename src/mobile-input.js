@@ -291,6 +291,9 @@ var MobileInput = (function () {
         var onBytes = (typeof opts.onBytes === "function") ? opts.onBytes : function () { };
         // Optional dialect encoder for one character (see translateInputData).
         var encodeChar = (typeof opts.encodeChar === "function") ? opts.encodeChar : null;
+        // Paste is a Text Input operation, not a burst of physical key events.
+        // Production callers route it through the shared pause-aware adapter.
+        var onPasteText = (typeof opts.onPasteText === "function") ? opts.onPasteText : null;
         var noop = {
             element: null,
             focus: function () { },
@@ -391,6 +394,16 @@ var MobileInput = (function () {
             if (e && e.isComposing) { sendComposing(); return; }
             if (composing) return;
             var type = (e && e.inputType) || "";
+            // Some browsers expose a paste as insertFromPaste without a usable
+            // ClipboardEvent. Keep it out of the physical-key path (and Ctrl
+            // latch); the paste adapter owns its encoding and delivery policy.
+            if (type === "insertFromPaste" && onPasteText) {
+                var pasted = (e && typeof e.data === "string")
+                    ? e.data : ta.value;
+                ta.value = "";
+                onPasteText(pasted);
+                return;
+            }
             // Enter as a line break: send CR whether or not the event carries
             // text — some keyboards report this with an empty `data`.
             if (isLineBreak(type)) {
@@ -455,7 +468,23 @@ var MobileInput = (function () {
             if (typeof opts.onActivate === "function") opts.onActivate();
         }
 
+        function onPaste(e) {
+            if (!onPasteText || !e || !e.clipboardData ||
+                typeof e.clipboardData.getData !== "function") return;
+            var text;
+            try {
+                text = e.clipboardData.getData("text");
+            } catch (err) {
+                return; // Let the browser's insertFromPaste fallback handle it.
+            }
+            if (typeof text !== "string") return;
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            ta.value = "";
+            onPasteText(text);
+        }
+
         ta.addEventListener("beforeinput", onBeforeInput);
+        if (onPasteText) ta.addEventListener("paste", onPaste);
         ta.addEventListener("input", onInput);
         ta.addEventListener("keydown", onKeydown);
         ta.addEventListener("compositionstart", onCompositionStart);
@@ -469,6 +498,7 @@ var MobileInput = (function () {
             blur: function () { try { ta.blur(); } catch (err) { /* ignore */ } },
             destroy: function () {
                 ta.removeEventListener("beforeinput", onBeforeInput);
+                if (onPasteText) ta.removeEventListener("paste", onPaste);
                 ta.removeEventListener("input", onInput);
                 ta.removeEventListener("keydown", onKeydown);
                 ta.removeEventListener("compositionstart", onCompositionStart);
