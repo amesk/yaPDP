@@ -518,6 +518,9 @@ async function main() {
         h.check("the image can be assigned while confirmation is open",
             (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
         await sleep(500);
+        // Confirm the already-open dialog after the binding has changed.
+        await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
+        await sleep(100);
         st = await machineState(page);
         h.check("a stale delete confirmation cannot erase a newly assigned image",
             st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE &&
