@@ -521,3 +521,23 @@ The Audio Engine implementation and producer migration are already complete. The
 4. Keep Web Audio and playback state host-side. Do not move playback into Machine Runtime or redesign the engine without a demonstrated defect.
 
 After this acceptance, select the next Worker boundary from source evidence (Media Manager, Snapshot Service, Storage or transport-neutral runtime assembly). Keep PR #252 open; do not merge without explicit approval.
+
+## Latest handoff — media lifecycle characterization (2026-12-31)
+
+**Verified branch / PR HEAD:** `efcd38628364cfe6fcf903196a23d2da6405d29a`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1219:** [run 53018990168](https://github.com/amesk/yaPDP/actions/runs/53018990168) — Node 20 unit, Node 22 unit and every E2E suite all **passed**; overall **success**.
+
+### Accepted media lifecycle characterization
+
+- The call-site matrix in `docs/WORKER-MIGRATION-AUDIT.md` §11.27 now records Storage assignment/reassignment, QuickBoot, Unmount, Detach, Eject, Delete, Snapshot restore and System Reset.
+- `tests/e2e-unmount-reboot.js` now explicitly distinguishes Detach (binding removed, bytes retained), Eject (bytes removed, library copy retained), remount after Eject, and Unmount (binding and resident bytes released).
+- The same E2E path covers the delayed-delete race: an image is assigned while its confirmation dialog is open; confirmation must not delete it. Deletion is then allowed after detach.
+- Production `deleteImage()` checks the live binding at the operation boundary, re-checks after asynchronous storage work, and invalidates affected drive caches after cleanup. UI-disabled state is not treated as the safety boundary.
+- No broad Media Manager or `DriveMediaCoordinator` has been introduced. The latter remains a hypothesis until QuickBoot and Snapshot restore characterization show whether a common seam is missing.
+
+### Exact next task
+
+Add focused tests for SnapshotStore restore ordering (compatibility preflight → optional replace-not-merge MountMap application → provider/media restoration → drive-mechanics reconciliation before guest resume) and QuickBoot binding/invalidation ordering. Then decide from the tested call paths whether a narrow shared drive-binding transition coordinator is warranted. Preserve legacy snapshot formats, lazy network loading, image fingerprints, dirty-overlay behavior and the distinct semantics of Detach, Eject, Unmount and Delete.
+
+PR #252 must remain open until the user explicitly approves merging.
