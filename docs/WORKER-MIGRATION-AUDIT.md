@@ -736,3 +736,30 @@ A powered-on state-link scenario exposed a real orchestration gap: applyStateLin
 **Full CI acceptance:** [CI #1201](https://github.com/amesk/yaPDP/actions/runs/52971487370), run ID 52971487370, exact code HEAD ae7674b1a904e548806325dd041ffac8591ebe01: Node 20 unit, Node 22 unit and all E2E suites passed.
 
 **Next:** continue the application-level Machine Control composition audit across browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START. Existing primitive operations are already implemented; do not duplicate them.
+
+### 11.25 Application-level Machine Control composition audit (2026-12-31)
+
+The existing application-level control paths were traced as a composition of separate responsibilities. No new Machine Control service or duplicate orchestration facade is warranted by the current implementation.
+
+**Browser composition**
+
+- POWER/OFF/LOCK enter through the panel power adapter and `applyMachinePower()`. LOCK is an operator interlock; it does not mean host pause or guest HALT. OFF removes machine power; POWER restores it according to the existing power-on path.
+- BOOT/REBOOT use `doReboot()`. REBOOT clears host pause, resets operator/panel state and proceeds through the existing disk-cache reset and Boot ROM selection path. Boot-ROM launch and guest run state remain separate from host pause.
+- RESET is handled by the existing CPU/panel reset boundary; it must not be conflated with a virtual power cycle or host pause.
+- Front-panel CONT/START use `PanelController` semantic operations and their power/HALT interlocks, then invoke the guest `MachineControl` contract.
+- `EmulationControl` owns host pause/resume independently of guest RUN/WAIT/HALT. The QuickBoot state-link path now explicitly quiesces the guest during asynchronous state fetch, as recorded in §11.24.
+
+**Headless composition and correction**
+
+- The headless API already exposes `machineControl.run/step/halt`. Its convenience `halt()` helper previously assigned `CPU.runState` directly, bypassing the shared command contract.
+- `tools/headless-machine.js` now exposes that helper as an alias of `window.yapdpMachineControl.halt`. `tests/headless-machine.test.js` asserts identity, so the legacy convenience API cannot silently diverge from the shared Machine Control command.
+- This is a narrow consistency correction; it does not add new machine behavior or change the guest command API.
+
+**Test/CI evidence**
+
+- Existing characterization coverage includes POWER/OFF/LOCK and RESET sequencing, BOOT/REBOOT orchestration and panel command interlocks. The headless alias has its own focused assertion.
+- Full CI [#1204](https://github.com/amesk/yaPDP/actions/runs/52975314707), run ID `52975314707`, exact code HEAD `40059bcb6a3e6a0489d107a4b90cbaa466414697`: Node 20 unit tests, Node 22 unit tests and every E2E suite passed.
+
+**Conclusion:** retain the current division between host power/pause orchestration, panel interlocks, guest Machine Control and boot/reset workflow. Do not add a generic command bus or a second Machine Control facade. Continue to treat host pause, guest RUN/WAIT/HALT, machine power and operator LOCK as independent state dimensions.
+
+**Next:** Audio Engine behavioral/listening acceptance against disk, panel, terminal, Model 33 and printer activity. The implementation is already complete; this is a behavior-validation gate, not a redesign task.
