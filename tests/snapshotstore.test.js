@@ -1191,6 +1191,7 @@ async function run() {
     const SS = loadSnapshotStore(sb);
     const events = [];
     let bindings = { rk0: "previous.dsk", rl0: "keep.dsk" };
+    sb.window.localStorage = sb.localStorage;
     sb.MountMap = {
       applySnapshot(table) {
         events.push("mountmap.apply");
