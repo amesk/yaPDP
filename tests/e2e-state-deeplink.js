@@ -275,6 +275,57 @@ async function waitForStable(page, quietMs, timeoutMs) {
             await page.close();
         }
 
+        // --- 1b. A state link must quiesce a powered-on guest before async restore ---
+        // The normal state-link case above starts from clean storage, whose
+        // default power state is OFF. Exercise the important opposite case:
+        // a persisted configuration powers on the machine while the state
+        // payload is deliberately held in flight. SnapshotStore.restore()
+        // requires a halted CPU; it must not race the old guest while loading.
+        {
+            const page = await browser.newPage();
+            page.on("pageerror", (e) => errors.push(String(e && e.stack ? e.stack : e)));
+            await page.goto(BASE, { waitUntil: "domcontentloaded", timeout: 90000 });
+            await page.waitForFunction(() => typeof Config === "object" && typeof CPU !== "undefined",
+                { timeout: 60000 });
+            await page.evaluate(() => {
+                localStorage.clear();
+                sessionStorage.clear();
+                Config.set({ powerOn: true, bootDevice: "interactive@" });
+            });
+
+            let releaseStateRequest = null;
+            let stateRequestSeenResolve;
+            const stateRequestSeen = new Promise((resolve) => { stateRequestSeenResolve = resolve; });
+            await page.setRequestInterception(true);
+            page.on("request", (request) => {
+                if (request.url().includes("/states/rk1-ready.state.zst") && !releaseStateRequest) {
+                    releaseStateRequest = () => request.continue();
+                    stateRequestSeenResolve();
+                    return;
+                }
+                request.continue().catch(() => {});
+            });
+            await page.goto(BASE + "?state=" + STATE, { waitUntil: "domcontentloaded", timeout: 90000 });
+            await Promise.race([
+                stateRequestSeen,
+                new Promise((_, reject) => setTimeout(() => reject(new Error("state request was not intercepted")), 15000))
+            ]);
+            // Allow the ordinary 80 ms CPU start wake-up to fire while the
+            // network response remains blocked.
+            await new Promise((resolve) => setTimeout(resolve, 350));
+            const duringFetch = await page.evaluate(() => ({
+                runState: CPU.runState,
+                pc: CPU.registerVal[7]
+            }));
+            check("?state= with powerOn=true: CPU is halted while state bytes are in flight",
+                duringFetch.runState === 3, JSON.stringify(duringFetch));
+            if (releaseStateRequest) releaseStateRequest();
+            const applied = await poll(page, () => location.search.indexOf("state=") === -1, 90000);
+            check("?state= with powerOn=true: restore completes after the held response is released",
+                applied, "state parameter remains in " + (await page.evaluate(() => location.search)));
+            await page.close();
+        }
+
         // --- 2. A refused URL: never fetched ------------------------------
         for (const [label, url] of [
             ["a javascript: trap", "javascript:alert(1)"],
