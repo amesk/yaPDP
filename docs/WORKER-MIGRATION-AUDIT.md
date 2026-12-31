@@ -728,11 +728,11 @@ A powered-on state-link scenario exposed a real orchestration gap: applyStateLin
 - If the load resolves with result.ok === false, the code restores the previous run state. This is the known pre-apply refusal path.
 - On successful restore, the snapshot-installed run state remains authoritative; the pre-restore run state is not written back.
 - Promise rejection/exception paths do not blindly resume the old guest, because the failure may occur after partial CPU/RAM mutation. Leaving the CPU halted is the fail-closed policy until a stronger transactional apply boundary is established.
-- tests/quickboot-state-quiescence.test.js verifies synchronous quiescence, restoration after a resolved refusal, and preservation of the snapshot's run state after success.
+- tests/quickboot-state-quiescence.test.js verifies synchronous quiescence, restoration after a resolved refusal, preservation of the snapshot's run state after success, and rejected-Promise fail-closed behavior. The rejection case also verifies that the preparing indicator is dismissed and the existing network failure presentation receives the original URL.
 - tests/e2e-state-deeplink.js covers a powered-on initial configuration and holds the state-file response to verify that the guest is halted during the fetch window.
 
-**Commits:** 167fdaf (powered-on delayed-response E2E characterization), 957b9af (production quiescence fix), 2d63629 (unit tests).
+**Commits:** 167fdaf (powered-on delayed-response E2E characterization), 957b9af (production quiescence fix), 2d63629 (refusal/success unit tests), ae7674b (rejected-Promise fail-closed and failure-presentation test).
 
-**Full CI acceptance:** [CI #1199](https://github.com/amesk/yaPDP/actions/runs/52962686805), run ID 52962686805, exact code HEAD 2d63629dbc60c65a95810f666ee96658a8154ec6: Node 20 unit, Node 22 unit and all E2E suites passed.
+**Full CI acceptance:** [CI #1201](https://github.com/amesk/yaPDP/actions/runs/52971487370), run ID 52971487370, exact code HEAD ae7674b1a904e548806325dd041ffac8591ebe01: Node 20 unit, Node 22 unit and all E2E suites passed.
 
-**Next:** add focused rejected-promise/exception-path coverage to pin the fail-closed HALT behavior and visible failure handling. Then continue the application-level Machine Control composition audit across browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START. Existing primitive operations are already implemented; do not duplicate them.
+**Next:** continue the application-level Machine Control composition audit across browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START. Existing primitive operations are already implemented; do not duplicate them.
