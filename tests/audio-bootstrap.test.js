@@ -42,4 +42,26 @@ registeredHandler.resume();
 assert.deepStrictEqual(calls, ["resume", "sync", "pause", "resume"],
     "host pause and resume are forwarded to the drive sound lifecycle");
 
+// A session restored from sessionStorage may already be paused before the
+// audio composition root exists. EmulationControl calls pause() immediately
+// on registration; the later drive reconciliation must therefore stay silent.
+const restoredCalls = [];
+const restoredAudio = {
+    pauseDriveMotors: function () { restoredCalls.push("pause"); },
+    resumeDriveMotors: function () { restoredCalls.push("resume"); }
+};
+const restoredWindow = {
+    AudioEngine: function () { return restoredAudio; },
+    EmulationControl: {
+        register: function (name, handler) {
+            assert.strictEqual(name, "audio-drive-motors");
+            handler.pause();
+        }
+    },
+    __yapdpSyncDriveMotors: function () { restoredCalls.push("sync"); }
+};
+vm.runInNewContext(source, { window: restoredWindow });
+assert.deepStrictEqual(restoredCalls, ["pause", "sync"],
+    "a restored paused session remains paused before pending drives are reconciled");
+
 console.log("Audio bootstrap pause lifecycle test passed.");
