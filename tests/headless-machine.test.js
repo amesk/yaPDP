@@ -26,6 +26,8 @@ async function run() {
 
   assert.ok(machineControl, "headless runtime exposes Machine Control");
   assert.deepStrictEqual(Object.keys(machineControl).sort(), ["halt", "run", "step"]);
+  assert.strictEqual(halt, machineControl.halt,
+    "the legacy headless halt helper delegates to the shared Machine Control command");
   machineControl.run();
   assert.strictEqual(evalIn("CPU.runState"), 0,
     "headless Machine Control requests guest RUN");
