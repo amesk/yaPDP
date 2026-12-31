@@ -104,16 +104,16 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (LP11 READY presentation polling extracted; full CI #1194 green)  
+**Last reconciled:** 2026-12-31 (QuickBoot state-link restore quiescence fixed and accepted; full CI #1199 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified implementation head:** `d597d04254b8dd2ea00a1fd884364286bc8ee674` (full CI #1194 green).  
-**Latest completed CI:** [run #1194](https://github.com/amesk/yaPDP/actions/runs/52933324675), head `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
+**Verified code head:** `2d63629dbc60c65a95810f666ee96658a8154ec6` (full CI #1199 green; subsequent commits in this handoff are documentation-only).  
+**Latest completed CI:** [run #1199](https://github.com/amesk/yaPDP/actions/runs/52962686805), head `2d63629dbc60c65a95810f666ee96658a8154ec6`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
-The foundational runtime scheduling work, minimal guest Machine Control, and the Panel API are implemented and covered by the accepted full CI run above. The Panel API stage is **accepted**; it is no longer waiting for E2E.
+The foundational runtime scheduling work, minimal guest Machine Control, Panel API, Console/Terminal output and Text Input paths, LP11 READY presentation lifecycle, and QuickBoot state-link quiescence correction are accepted by full CI. The latest state-link correction is a narrow application orchestration fix; it does not constitute a new Snapshot Service or a redesign of Machine Control.
 
 The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary detents from serialized panel state in `restorePanelState()`; reset-panel behavior continues to read the controller's operator-state snapshot. That correction was subsequently covered by successful CI, and the current branch head is now fully green in CI #1094.
 
@@ -131,11 +131,12 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete for identified production input/output paths** | Physical keyboard, VT textarea, Canvas Ctrl+V, Model 33, MobileInput, StepEngine and PaperTape paths classified; all user-facing Paste entry points use shared Text Input services. Raw-byte StepEngine and PaperTape paths remain separate. See `docs/WORKER-MIGRATION-AUDIT.md` §§11.11–11.21. |
 | LP11 READY presentation polling | **Extracted from device; accepted** | `src/lp11-presentation-adapter.js` owns the 120 ms READY LED / `NavActivity` polling and explicit disposal; LP11 device no longer creates a DOM timer. Full CI #1194 passed. See audit §11.23. |
+| QuickBoot state-link restore quiescence | **Fixed and accepted** | `applyStateLink()` halts the existing guest synchronously before asynchronous snapshot fetch. A resolved pre-apply refusal restores the previous run state; a successful restore keeps the run state from the snapshot. Unit + powered-on E2E coverage; full CI #1199. See audit §11.24. |
 | Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
-| Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
-| Application-level Machine Control | **Not started** | Define host pause, power, reset, boot/reboot and operator orchestration separately from guest `run/step/halt`. |
+| Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. The QuickBoot state-link path now quiesces the old guest before async fetch, but the runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
+| Application-level Machine Control | **Existing operations; composition audit in progress** | POWER/OFF/LOCK, BOOT/REBOOT, host pause, panel CONT/START and guest `run/step/halt` already exist. Do not duplicate them. State-link restore had a missing quiescence boundary, now fixed; continue auditing cross-path ordering and failure semantics. |
 | Storage boundary | **Not started as an architecture boundary** | Existing providers exist; audit ownership and consumers before moving or wrapping anything. |
 | Transport-neutral runtime assembly | **Not started** | Reuse headless assembly as evidence; define explicit clock, scheduler, I/O and host capabilities without a second machine implementation. |
 | Worker protocol / browser Worker host | **Not started** | Blocked on runtime-facing contracts and transport-neutral assembly. |
@@ -167,50 +168,34 @@ Selected commit references (short SHAs; see branch history for full IDs):
 | Console/Terminal characterization documentation | `df24e08`, `96144b6`, `8cc7a76`, `01358cd` | Update design proposal and handoff with DL11/browser routing, StepEngine/bridge characterization, hook ownership, and a candidate queued-delivery model. |
 | Console output observer implementation | `dfa36c8`, `d0e3d5e`, `2db1b3b`, `dfe94e7`, `0baa81e`, `635f3bf`, `a75fd3e`, `6aea565`, `9ab90c7`, `df33a09`, `9cd22e1` | Add independent FIFO observer delivery for all serial units, migrate StepEngine, preserve the synchronous legacy slot, isolate renderer/observer failures, and expose/test observer teardown. |
 | Latest roadmap reconciliation | `bc9a256`, `f8e8932`, `9b80fb9`, `7ebeb7a`, `ee68170`, `f1a7efa`, `96144b6`, `0b8dad8`, `6e55904` | Status/handoff and CI tracking documentation; no runtime behavior change. |
+| QuickBoot state-link quiescence | `167fdaf`, `957b9af`, `2d63629` | Powered-on E2E exposed that the prior guest was not halted during async state fetch; QuickBoot now quiesces before fetch and unit tests cover refusal/success restore semantics. |
 
 ### 5.4 Latest CI record
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1125 |
-| Run ID | `52685917351` |
-| Head SHA | `5706eec0d71931e016b89e9d7ff9ca3f84e43502` |
+| Workflow | CI #1199 |
+| Run ID | `52962686805` |
+| Verified code HEAD | `2d63629dbc60c65a95810f666ee96658a8154ec6` |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-GitHub job status was independently checked: all three jobs completed successfully. CI #1105 validates the StepEngine console characterization test in addition to the previously accepted DL11/browser-routing coverage. Node 20, Node 22 and the complete sequential E2E suite are green. Subsequent documentation commits record these results and do not change runtime code.
-
+GitHub Actions jobs were independently checked: both unit-test jobs and the complete sequential E2E job completed successfully. This run validates the QuickBoot state-link quiescence fix and its unit/E2E coverage. Later handoff-only commits do not change runtime code.
 ### 5.5 Exact next task
 
-**Console/Terminal Text Input and Paste migration: complete and accepted (2026-12-31).** All identified production user-facing Paste entry points are migrated: VT-family native textarea, Canvas Ctrl+V, Model 33 and MobileInput. MobileInput paste bypasses physical keystroke delivery and preserves the Ctrl latch. Model 33 OFF/LOCAL/LINE and uppercase policy are captured at operation start. The VT/Canvas paths retain captured terminal dialect and IE15 RUS/LAT/N2 policy. StepEngine and PaperTape AUTO remain raw-byte/reader paths.
+**QuickBoot state-link quiescence: complete and accepted (2026-12-31).** A powered-on deep-link E2E test held the state-file response while the page initialized. It exposed that the old guest was not synchronously halted before the asynchronous SnapshotStore.loadFromUrl() operation began. QuickBoot now moves the current CPU to HALT before the asynchronous fetch/preparation window.
 
-**Full CI #1187:** [run 52923498863](https://github.com/amesk/yaPDP/actions/runs/52923498863), implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`; Node 20, Node 22 and complete E2E all passed.
+- On a resolved pre-apply refusal (result.ok === false), the previous CPU run state is restored because CPU/RAM were not changed by the refused restore.
+- On successful restore, the snapshot's restored run state remains authoritative and is not overwritten by the old state.
+- A rejected/exceptional path that may have partially applied state deliberately remains halted; do not resume blindly without proving the mutation boundary.
+- Unit coverage: tests/quickboot-state-quiescence.test.js covers synchronous halt, refusal restoration and successful snapshot-state preservation.
+- E2E coverage: tests/e2e-state-deeplink.js exercises a powered-on machine with the state response deliberately delayed.
 
-**Next source-audit task:** classify remaining timers by ownership before migrating anything. Separate guest-visible device deadlines (machine time and scheduler context) from host presentation polling, storage flush cadence, CPU-loop wakeups and UDA50 callback-order deferrals. Do not move UDA50's 1 ms deferrals into the guest deadline queue without proving that they represent hardware time. The initial findings are recorded in `docs/WORKER-MIGRATION-AUDIT.md` §11.22.
+**Full CI #1199:** [run 52962686805](https://github.com/amesk/yaPDP/actions/runs/52962686805), code HEAD `2d63629dbc60c65a95810f666ee96658a8154ec6`; Node 20, Node 22 and complete E2E all passed.
 
-The StepEngine/PaperTape AUTO/reset-clear integration review is now characterized on code head `d832da6` and accepted by full CI #1105.
-
-Accepted findings:
-- `tests/step-engine-console-contract.test.js` pins adapter-owned observer installation, prompt-driven `waitFor`, output marks, phase-aware matching, `clearOutput()` absolute-position behavior, idempotent disposal, the old-host fallback and the legacy property alias.
-- The production browser bridge's `setOutputHook(fn)` replaces one mutable callback and returns the previous callback. The `?bridge=1` property aliases that same slot. Neither is a subscription registry.
-- StepEngine is a page-lifetime singleton shared by QuickBoot and SnapshotStore. Individual scenarios do not dispose its observer; the explicit disposer is reserved for a future host teardown/embedding lifetime. No current in-page teardown owner exists.
-- Browser routing isolates renderer and legacy-hook failures before queued adapter observers and activity indication. Units 1/2 publish to their own unit-filtered observer stream; the legacy hook remains unit-0-only.
-- PaperTape AUTO depends on `onDrained` firing when the final queued byte has entered RBUF, before guest RBUF read. It is not a guest-consumption acknowledgement.
-- `StepEngine.clearConsole()` clears presentation and punch-output surfaces, not the ASR input tape. QuickBoot separately stops the reader when entering its working state. LP11/printer output remains a separate subsystem and must not be routed through DL11.
-
-The original pre-implementation renderer/observer coupling finding is superseded by the accepted queued observer lane described in `docs/CONSOLE-TERMINAL-API.md` and the implementation follow-up in `§11.9` of this audit.
-
-Before coding, specify and test the ownership model:
-1. Define an adapter-owned output observer registration and explicit disposal lifetime for StepEngine; it must not occupy the legacy single slot.
-2. Preserve `setOutputHook()` replacement/return semantics and the legacy property as a compatibility lane. Do not silently convert either into a subscription API.
-3. Define deterministic ordering and per-consumer exception isolation so renderer failure cannot suppress prompt observation or activity indication.
-4. Decide synchronous versus queued/batched delivery. Synchronous arbitrary callbacks can extend the guest output path; queued delivery changes timing. The contract must state what is guaranteed for adapter observers and legacy tooling callbacks.
-5. Preserve the current unit-0-only prompt-observation scope unless a concrete consumer requires otherwise.
-6. Add dedicated unit tests for the new ownership/fan-out entity and production integration tests for StepEngine, renderer failure, ordering, legacy compatibility and disposal.
-
-Only after this contract is reviewed and accepted should the minimal browser Console Adapter be implemented. Preserve public globals, `?bridge=1`, QuickBoot/snapshot, tape AUTO and LP11 behavior. Do not begin Worker protocol, Three.js terminal/paper rendering, generic event bus, or terminal/paper model extraction. Audio Engine listening acceptance remains a separate outstanding validation item.
+**Next exact task:** add a focused test for a rejected state-load promise / exceptional restore path and pin the fail-closed HALT behavior, including the user-visible failure handling. Then continue the application-level Machine Control composition audit: compare browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START ordering. Reuse existing operations; add no parallel control service unless that audit proves a real missing boundary.
 
 ## 6. Remaining architecture work after the current gate
 
