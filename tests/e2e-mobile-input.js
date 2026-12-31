@@ -232,12 +232,13 @@ async function installByteSpy(page) {
         if (!bridge || bridge.__kbSpied) return;
         const orig = bridge.dlReceiveQueue.bind(bridge);
         bridge.__kbSpied = true;
-        bridge.dlReceiveQueue = function (unit, bytes) {
+        bridge.dlReceiveQueue = function (unit, bytes, owner) {
             window.__kbBytes.push({
                 unit: unit,
-                bytes: Array.prototype.slice.call(bytes || [])
+                bytes: Array.prototype.slice.call(bytes || []),
+                hasOwner: !!owner
             });
-            return orig(unit, bytes);
+            return orig(unit, bytes, owner);
         };
     });
 }
@@ -327,6 +328,46 @@ async function main() {
         check("the on-screen keyboard delivers its bytes to DL11 unit 0",
             JSON.stringify(consoleBytes) === "[65,66,13]",
             JSON.stringify(consoleBytes));
+
+        // The mobile bridge's native paste event is Text Input, not physical
+        // key simulation. It must use the shared owner-aware, pause-aware path
+        // and must not consume the CTRL latch.
+        await page.evaluate(() => { window.__kbBytes = []; MobileInput.setCtrlLatch(true); });
+        const mobilePasteEvent = await page.evaluate(() => {
+            const canvas = document.getElementById("vt52-console-screen");
+            const bridge = canvas && canvas.__yapdpMobileBridge;
+            if (!bridge || !bridge.element) return { found: false };
+            const event = new Event("paste", { bubbles: true, cancelable: true });
+            Object.defineProperty(event, "clipboardData", {
+                value: { getData: () => "M" }
+            });
+            const dispatched = bridge.element.dispatchEvent(event);
+            return {
+                found: true,
+                defaultPrevented: event.defaultPrevented,
+                dispatchResult: dispatched,
+                latchPreserved: MobileInput.isCtrlLatched()
+            };
+        });
+        const pasteDeadline = Date.now() + 5000;
+        let mobilePasteCalls = [];
+        while (Date.now() < pasteDeadline) {
+            mobilePasteCalls = await page.evaluate(() => window.__kbBytes);
+            if (mobilePasteCalls.length) break;
+            await sleep(20);
+        }
+        check("mobile bridge paste is prevented and preserves the Ctrl latch",
+            mobilePasteEvent.found === true &&
+            mobilePasteEvent.defaultPrevented === true &&
+            mobilePasteEvent.latchPreserved === true,
+            JSON.stringify(mobilePasteEvent));
+        check("mobile bridge paste uses owner-aware Text Input delivery",
+            mobilePasteCalls.length === 1 &&
+            mobilePasteCalls[0].unit === 0 &&
+            mobilePasteCalls[0].bytes.join(",") === "77" &&
+            mobilePasteCalls[0].hasOwner === true,
+            JSON.stringify(mobilePasteCalls));
+        await page.evaluate(() => MobileInput.setCtrlLatch(false));
 
         // The bridge is per terminal: TT1's tube focuses TT1's bridge, and its
         // bytes go to unit 1 — the console must not see them.
