@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-31 (Media ownership audit documented; branch HEAD `33c70666ad6828c56db29d4d6c8fd3557e42c06a`; CI for this documentation commit pending).
+**Last reconciled:** 2026-12-31 (SnapshotStore and QuickBoot media-transition characterization accepted; branch HEAD `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`; full CI #1222 green).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (Audio Engine host-pause gap found and corrected; full CI for the new change pending)  
+**Last reconciled:** 2026-12-31 (Media lifecycle characterization accepted; full CI #1222 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified code head:** `40059bcb6a3e6a0489d107a4b90cbaa466414697` (full CI #1204 green).  
-**Latest completed CI:** [run #1204](https://github.com/amesk/yaPDP/actions/runs/52975314707), head `40059bcb6a3e6a0489d107a4b90cbaa466414697`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
+**Verified code head:** `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (full CI #1222 green).  
+**Latest completed CI:** [run #1222](https://github.com/amesk/yaPDP/actions/runs/53025663582), head `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`: Node 20 unit tests, Node 22 unit tests and the complete sequential E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
@@ -134,7 +134,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | QuickBoot state-link restore quiescence | **Fixed and accepted** | `applyStateLink()` halts the existing guest synchronously before asynchronous snapshot fetch. A resolved pre-apply refusal restores the previous run state; a successful restore keeps the run state from the snapshot. Unit + powered-on E2E coverage, including rejected-Promise fail-closed behavior and visible network failure; full CI #1201. See audit §11.24. |
 | Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Host-pause behavior corrected; full CI green; basic browser sound confirmed** | Existing engine/producer migration plus `5cdbdaa`, `b95b782`, `0625cac`, `0d38c61`; host pause stops active disk spindle sources and resume reconciles desired motors. CI #1213 passed on PR head `185d1f40f8ea57c300499ff432cdcdc6d43078a5` (merge ref `748afab5c8496dda81473a6b003478b2ea95a8ae`). User confirmed browser audio works; the reported silence was caused by the browser being muted. Detailed timbre/balance review remains optional follow-up, not a blocker for architecture work. See `docs/AUDIO-ENGINE.md` and audit §11.26. |
-| Media Manager contract | **Ownership audit complete; contract not started** | MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore ownership plus assignment/eject/delete/restore ordering documented in audit §11.27. Next: complete call-site matrix and characterize current transitions before deciding whether a narrow DriveMediaCoordinator is warranted. |
+| Media Manager / drive-binding contract | **Ownership audit and primary transition characterization complete; shared coordinator decision pending** | MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore ownership plus assignment/eject/delete/restore ordering documented in audit §11.27. SnapshotStore restore and QuickBoot binding/invalidation order now have focused tests; compare their invariants with Storage assignment before deciding whether a narrow DriveMediaCoordinator is warranted. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. The QuickBoot state-link path now quiesces the old guest before async fetch, but the runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
 | Application-level Machine Control | **Composition audit complete for current browser/headless paths** | Existing POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume, panel CONT/START and guest `run/step/halt` paths were traced. No parallel service is justified. Headless `halt()` now aliases the shared `machineControl.halt()` contract rather than assigning CPU state directly. Existing characterization tests cover power/reset and reboot ordering; full CI #1204. See audit §11.25. |
 | Storage boundary | **Not started as an architecture boundary** | Existing providers exist; audit ownership and consumers before moving or wrapping anything. |
@@ -174,21 +174,22 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1213 |
-| Run ID | `52997412704` |
-| PR head | `185d1f40f8ea57c300499ff432cdcdc6d43078a5` (`test(audio): cover restored paused session bootstrap`) |
-| CI merge ref | `748afab5c8496dda81473a6b003478b2ea95a8ae` |
+| Workflow | CI #1222 |
+| Run ID | `53025663582` |
+| PR head | `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (`test: provide snapshot storage context in restore ordering`) |
 | Node 20 unit tests | **Passed** |
 | Node 22 unit tests | **Passed** |
 | E2E — every suite, sequentially | **Passed** |
 | Overall | **Success** |
 
-The three GitHub Actions jobs were independently inspected and completed successfully. This validates the audio spindle host-pause lifecycle and restored-paused bootstrap ordering. The subsequent documentation-only media audit commit is the current branch head; its own CI run is pending.
+The three GitHub Actions jobs were independently inspected and completed successfully. This run includes the SnapshotStore restore-ordering test and QuickBoot media-binding-order test, as well as the full existing E2E suite. Earlier superseded runs were cancelled by newer commits and are not counted as acceptance.
 ### 5.5 Exact next task
 
 **Media ownership audit: complete (2026-12-31).** Audit §11.27 now records the existing ownership and ordering across MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore. The audit found distinct layers rather than a missing block-I/O or persistence abstraction. The only plausible new seam is a narrow host-side drive-binding transition coordinator; do not create a broad Media Manager without evidence.
 
-**Next exact task:** finish a call-site matrix for all MountMap mutations, DataLoader mount/unmount operations and drive-cache invalidation hooks. Add focused characterization tests for assignment, reassignment, detach, eject, delete preconditions and snapshot/QuickBoot restore ordering against current production paths. Use the tests to determine whether a common binding-transition coordinator is genuinely missing. Do not change media semantics before this characterization.
+**Characterization completed:** the matrix in audit §11.27 now includes SnapshotStore restore and QuickBoot transition tests. `tests/snapshotstore.test.js` verifies compatibility preflight before MountMap replacement, provider/media setup, device/overlay restoration, drive-mechanics reconciliation and guest resume ordering. `tests/quickboot-media-order.test.js` verifies MountMap mutation and persistence, provider registration, controller-cache invalidation and Storage refresh; paper-tape and missing scenarios do not mutate disk bindings.
+
+**Next exact task:** compare the already-characterized Storage `applyAssignment()` path with QuickBoot `mountScenarioMedium()` and SnapshotStore `applyStateMountMap()` at the application boundary. Extract the actual shared invariants (if any), identify intentional differences (async `ensureMounted`, replace-not-merge restore, lazy provider registration), and decide whether a small host-side `DriveMediaCoordinator` would remove real duplicated policy or merely add another wrapper. Do not implement it until that decision is supported by source-level evidence and a focused design note. Preserve all media semantics and public compatibility.
 
 Preserve these invariants: assignment vs resident bytes vs provider registration vs guest access vs persistent write overlay are distinct; eject is not unassignment; delete requires detach; a present snapshot mount table replaces local bindings while a legacy absent field leaves them untouched; state restore preflights compatibility before applying bindings. Keep all existing state formats and public JS compatibility surfaces unchanged.
 
