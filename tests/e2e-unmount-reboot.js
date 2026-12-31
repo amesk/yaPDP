@@ -511,6 +511,33 @@ async function main() {
         h.check("Delete asks for confirmation",
             await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
             JSON.stringify(await machineState(page)));
+
+        // The confirmation is a delayed operator action. If the image is
+        // assigned after the dialog opens, confirming must re-check the live
+        // binding instead of deleting a medium that is now in a drive.
+        h.check("the image can be assigned while confirmation is open",
+            (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("a stale delete confirmation cannot erase a newly assigned image",
+            st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.deleteDialogShown === false,
+            JSON.stringify(st));
+
+        h.check("the image can be detached after stale confirmation is refused",
+            (await unmount(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        await selectMounted(page, LOCAL_IMAGE);
+        st = await machineState(page);
+        h.check("Delete is offered again after the image is detached",
+            st.deleteEnabled === true && st.mountMap[LOCAL_DRIVE] === undefined,
+            JSON.stringify(st));
+        await page.evaluate(() => document.getElementById("mounted-delete").click());
+        h.check("a fresh Delete confirmation opens after detach",
+            await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
+            JSON.stringify(await machineState(page)));
         await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
         h.check("the deleted image leaves the library",
             await h.waitFor(async () => {
