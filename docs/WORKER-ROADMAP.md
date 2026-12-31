@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (Paste/Text Input migration accepted by full CI #1187)  
+**Last reconciled:** 2026-12-31 (LP11 READY presentation polling extracted; full CI #1194 green)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified implementation head:** `8eaa662fe244eb496c8d60cacb1252acba3bc031` (full CI #1187 green; documentation reconciliation follows in this commit series).  
-**Latest completed CI:** [run #1135](https://github.com/amesk/yaPDP/actions/runs/52715423677), head `7348cdadb3c4caa792cd346c02304e07293b89ab`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed. CI #1134's cross-realm `TypeError` assertion failure was corrected in `7705486`.
+**Verified implementation head:** `d597d04254b8dd2ea00a1fd884364286bc8ee674` (full CI #1194 green).  
+**Latest completed CI:** [run #1194](https://github.com/amesk/yaPDP/actions/runs/52933324675), head `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit tests, Node 22 unit tests and the complete E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
@@ -130,7 +130,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Panel read API | **Complete** | Defensive `getState()` / `getTelemetry()`; production DOM renderer consumes these APIs. Full CI #1088 passed. |
 | Panel subscriptions | **Deferred intentionally** | No independent push consumer currently justifies `subscribe()`; CPU-pass publication remains the cadence. Revisit only against a concrete consumer. |
 | Console / Terminal source audit | **Complete for identified production input/output paths** | Physical keyboard, VT textarea, Canvas Ctrl+V, Model 33, MobileInput, StepEngine and PaperTape paths classified; all user-facing Paste entry points use shared Text Input services. Raw-byte StepEngine and PaperTape paths remain separate. See `docs/WORKER-MIGRATION-AUDIT.md` §§11.11–11.21. |
-| Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
+| LP11 READY presentation polling | **Extracted from device; accepted** | `src/lp11-presentation-adapter.js` owns the 120 ms READY LED / `NavActivity` polling and explicit disposal; LP11 device no longer creates a DOM timer. Full CI #1194 passed. See audit §11.23. |\n| Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Implementation complete; acceptance pending** | `c14b98b`, `32c401a`, `e19e5bb`; shared host AudioContext, named buses, lifecycle, cached assets/loops and migrated producers; focused unit/routing tests and `docs/AUDIO-ENGINE.md`. Remaining: listening/behavioral acceptance, not initial design or implementation. |
 | Media Manager contract | **Not started** | Existing `DiskService`, media registry and `drive-mechanics.js` provide infrastructure, not yet a complete Manager contract. Audit ownership and media identity before designing a facade. |
 | Snapshot Service boundary | **Not started as a distinct service** | Legacy snapshot/state-format implementation exists. Runtime capture/restore transaction boundary is not extracted; preserve existing formats and compatibility. |
@@ -515,3 +515,29 @@ Focused tests cover MobileInput paste routing, fallback behavior and Ctrl-latch 
 **Next architecture stage:** perform a fresh audit of remaining Worker boundaries rather than extending Paste further. Candidate next work is classification/migration of remaining peripheral timers and host scheduling responsibilities; choose the smallest concrete gap from source evidence. Audio Engine still needs behavioral/listening acceptance. Media Manager, Snapshot Service, Storage boundary, application-level orchestration, transport-neutral runtime assembly and Worker protocol remain distinct later stages.
 
 PR #252 must remain open until the user explicitly approves merging.
+
+## Latest handoff — LP11 presentation timer extraction accepted (2026-12-31)
+
+**Verified branch / PR HEAD:** `d597d04254b8dd2ea00a1fd884364286bc8ee674`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1194:** [run 52933324675](https://github.com/amesk/yaPDP/actions/runs/52933324675) — Node 20 unit, Node 22 unit and every E2E suite all **passed**.
+
+### Accepted LP11 change
+
+- The LP11 device no longer starts or owns the browser READY polling timer; `_startReadyTick()`, `readyTick()` and `_readyTimer` were removed from the device.
+- New DOM-free `src/lp11-presentation-adapter.js` owns the 120 ms polling lifecycle, samples printer busy state, updates the READY LED only on transitions and publishes `NavActivity`.
+- Browser composition creates and starts the adapter after LP11 construction and exposes an explicit disposer for future machine replacement/teardown.
+- Dedicated `tests/lp11-presentation-adapter.test.js` covers cadence, idempotent start/dispose, single sampling, transition-only LED updates, absent DOM targets and teardown. LP11 device tests guard against reintroducing timer ownership.
+- Guest printer DONE/interrupt behavior remains driven by the existing printer callback; this extraction moves only presentation telemetry.
+
+### Next stage: application-level Machine Control audit
+
+Do not implement another Machine Control facade. The guest `run/step/halt` contract and the POWER/OFF/LOCK, RESET, BOOT/REBOOT paths already exist. Audit their composition and ownership in the production browser path:
+
+1. Trace host pause/resume, power/lock/off, reset, boot/reboot, front-panel CONT/START and guest run/step/halt from UI entry points to runtime/device effects.
+2. Identify duplicated state, bypass paths and places where presentation code directly performs machine orchestration.
+3. Compare browser and headless behavior, including reset/boot ordering and host-pause independence.
+4. Add characterization tests for any uncovered contract before proposing a boundary change. Every new entity still requires dedicated unit tests.
+5. Make the smallest evidence-backed correction only if the audit finds a real ownership defect; otherwise record the existing boundary and move on.
+
+Acceptance requires focused tests plus full Node 20, Node 22 and E2E CI. Do not start Media Manager/Snapshot extraction in parallel with this audit, and do not merge PR #252 without explicit approval.
