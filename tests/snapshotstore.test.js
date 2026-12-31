@@ -1309,6 +1309,19 @@ async function run() {
       "an asynchronous overlay capture failure must release the capture halt");
     console.log("PASS test 23: exportBytes restores guest run state after sync/async failure");
   }
+  // ---- Test 24: capture() restores run state if memory capture throws synchronously ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.StateFormat.memoryToBytes = () => {
+      throw new Error("memory capture failed");
+    };
+    await assert.rejects(async () => SS.save("sync memory failure"), /memory capture failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+      "a synchronous memory-capture failure must release the stop-the-world halt");
+    console.log("PASS test 24: capture() restores guest run state after synchronous memory failure");
+  }
   console.log("\nAll SnapshotStore tests passed.");
 }
 
