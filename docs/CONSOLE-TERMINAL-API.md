@@ -352,3 +352,19 @@ The native paste event on the VT-family terminal textareas is now connected to t
 **Not included:** canvas Ctrl+V, Model 33 paste and MobileInput `insertFromPaste` remain separate migrations. StepEngine raw-byte input and PaperTape AUTO are unchanged.
 
 Next: migrate canvas Ctrl+V through the same adapter's asynchronous `read(readText, request)` entry point, ensuring context capture occurs before invoking `navigator.clipboard.readText()` and a pause during the read cannot result in delivery after Resume.
+
+
+## 4.10 Complete production Text Input paste routing
+
+All identified user-facing clipboard Paste entry points now route through the shared page-lifetime Text Input services:
+
+- VT-family native textarea paste uses the shared clipboard adapter and PasteCoordinator.
+- Canvas Ctrl+V captures operation context before starting the asynchronous Clipboard API read; pause aborts the operation, and late clipboard resolution cannot deliver or replay bytes.
+- Model 33 paste snapshots CCU mode and Upper-Case-Only policy. OFF rejects; LOCAL writes to local paper; LINE uses DL11 unit 0. It does not invoke physical keyboard side effects.
+- MobileInput handles native `paste` and the `insertFromPaste` fallback through `onPasteText`, not `onBytes`. This preserves the physical Ctrl-latch and avoids treating clipboard text as simulated keystrokes. The production callback supplies the bridge's logical unit and current terminal dialect to the shared adapter.
+
+MobileInput module tests cover native paste, fallback when `InputEvent.data` is empty, Ctrl-latch preservation and the unchanged ordinary physical-key path. Browser adapter source guards and mobile-input E2E coverage verify shared-service routing and owner-aware DL11 delivery.
+
+**Full CI acceptance:** [CI #1187](https://github.com/amesk/yaPDP/actions/runs/52923498863), run ID `52923498863`, verified branch/PR HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`: Node 20 unit tests **passed**, Node 22 unit tests **passed**, complete E2E **passed**.
+
+StepEngine scenario bytes and PaperTape AUTO remain separate raw-byte/reader contracts. They must not be routed through this Text Input path.
