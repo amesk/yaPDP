@@ -1598,6 +1598,7 @@ var SnapshotStore = (() => {
         var wasRunning = prevRunState === STATE_RUN;
         if (wasRunning) CPU.runState = STATE_HALT;
 
+        try {
         var devices = (typeof iopage !== "undefined" &&
             typeof iopage.snapshotDevices === "function")
             ? iopage.snapshotDevices() : null;
@@ -1642,6 +1643,13 @@ var SnapshotStore = (() => {
         var overlayPromise = (typeof DiskStore !== "undefined" &&
             typeof DiskStore.captureOverlay === "function")
             ? DiskStore.captureOverlay() : Promise.resolve({});
+        } catch (err) {
+            // Unlike capture(), exportBytes gathers several host/device snapshots
+            // synchronously before it creates its Promise chain. A producer that
+            // throws here must not strand a previously running guest in HALT.
+            if (wasRunning) CPU.runState = prevRunState;
+            return Promise.reject(err);
+        }
 
         return overlayPromise.then(function (overlay) {
             return captureImageFingerprintsAsync().then(function (fps) {
