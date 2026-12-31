@@ -718,3 +718,21 @@ The remaining concrete timer ownership leak identified in §11.22 has been corre
 **Full CI acceptance:** [run #1194](https://github.com/amesk/yaPDP/actions/runs/52933324675), run ID `52933324675`, exact HEAD `d597d04254b8dd2ea00a1fd884364286bc8ee674`: Node 20 unit, Node 22 unit and every E2E suite all passed.
 
 **Next audit:** application-level Machine Control orchestration. Audit the existing POWER/OFF/LOCK, RESET, BOOT/REBOOT, host pause/resume, front-panel CONT/START and guest `run/step/halt` call paths as one composition/ownership problem. The primitive paths already exist; do not duplicate or redesign them without a source-backed defect. Compare browser and headless behavior, characterize uncovered ordering/interlock contracts, and only then decide whether a narrow adapter/boundary is warranted.
+### 11.24 QuickBoot state-link restore quiescence (2026-12-31)
+
+A powered-on state-link scenario exposed a real orchestration gap: applyStateLink() started the asynchronous SnapshotStore.loadFromUrl() operation without first halting the existing guest. The initial delayed-response E2E observed the CPU in WAIT rather than HALT while the state file was withheld. WAIT is not a safe restore barrier: the old guest can still be awakened and execute while the replacement state is fetched/prepared.
+
+**Implementation**
+
+- src/quickboot.js now captures the prior numeric CPU run state and sets CPU.runState = STATE_HALT synchronously immediately before starting the async state load.
+- If the load resolves with result.ok === false, the code restores the previous run state. This is the known pre-apply refusal path.
+- On successful restore, the snapshot-installed run state remains authoritative; the pre-restore run state is not written back.
+- Promise rejection/exception paths do not blindly resume the old guest, because the failure may occur after partial CPU/RAM mutation. Leaving the CPU halted is the fail-closed policy until a stronger transactional apply boundary is established.
+- tests/quickboot-state-quiescence.test.js verifies synchronous quiescence, restoration after a resolved refusal, and preservation of the snapshot's run state after success.
+- tests/e2e-state-deeplink.js covers a powered-on initial configuration and holds the state-file response to verify that the guest is halted during the fetch window.
+
+**Commits:** 167fdaf (powered-on delayed-response E2E characterization), 957b9af (production quiescence fix), 2d63629 (unit tests).
+
+**Full CI acceptance:** [CI #1199](https://github.com/amesk/yaPDP/actions/runs/52962686805), run ID 52962686805, exact code HEAD 2d63629dbc60c65a95810f666ee96658a8154ec6: Node 20 unit, Node 22 unit and all E2E suites passed.
+
+**Next:** add focused rejected-promise/exception-path coverage to pin the fail-closed HALT behavior and visible failure handling. Then continue the application-level Machine Control composition audit across browser and headless POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume and panel CONT/START. Existing primitive operations are already implemented; do not duplicate them.
