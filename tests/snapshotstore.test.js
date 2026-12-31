@@ -1184,6 +1184,108 @@ async function run() {
     console.log("PASS test 21: desktop states come from the resource dir, nothing else");
   }
 
+
+  // ---- Test 22: restore orders binding/provider/media reconciliation before resume
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const events = [];
+    let bindings = { rk0: "previous.dsk", rl0: "keep.dsk" };
+    sb.MountMap = {
+      applySnapshot(table) {
+        events.push("mountmap.apply");
+        // Production MountMap.applySnapshot is replace-not-merge.
+        bindings = Object.assign({}, table || {});
+      },
+      save() { events.push("mountmap.save"); },
+      list() { return Object.assign({}, bindings); },
+    };
+    sb.window.__yapdpMountProvider = (url) => events.push("provider:" + url);
+    sb.window.__yapdpSyncDriveMotors = () => {
+      events.push("drive-motors.sync");
+      assert.strictEqual(sb.CPU.memory[20], (20 * 7) & 0xffff,
+        "drive mechanics are reconciled only after restored RAM is present");
+    };
+    const originalFingerprintOf = sb.DiskStore.fingerprintOf.bind(sb.DiskStore);
+    sb.DiskStore.fingerprintOf = (url) => {
+      events.push("image-compatibility:" + url);
+      return originalFingerprintOf(url);
+    };
+    const originalRestoreCPU = sb.StateFormat.restoreCPU;
+    sb.StateFormat.restoreCPU = function () {
+      events.push("cpu.restore");
+      return originalRestoreCPU.apply(this, arguments);
+    };
+    const originalRestoreDevices = sb.iopage.restoreDevices.bind(sb.iopage);
+    sb.iopage.restoreDevices = (state) => {
+      events.push("devices.restore");
+      return originalRestoreDevices(state);
+    };
+    const originalClearAll = sb.DiskStore.clearAll.bind(sb.DiskStore);
+    sb.DiskStore.clearAll = () => {
+      events.push("overlay.clear");
+      return originalClearAll();
+    };
+    sb.DiskStore.restoreOverlay = () => {
+      events.push("overlay.restore");
+      return Promise.resolve();
+    };
+
+    const snap = await SS.save("restore ordering");
+    const fingerprint = "a".repeat(64);
+    sb.DataLoader.mount("rk0.dsk", new Uint8Array([1, 2, 3]), "local");
+    sb.DiskStore.setFingerprint("rk0.dsk", fingerprint);
+    snap.mounted = ["rk0.dsk"];
+    snap.imageFingerprints = { "rk0.dsk": fingerprint };
+    snap.mountmap = { rk1: "state-rk1.dsk" };
+    snap.cpu.runState = 0;
+    sb.CPU.memory[20] = 0;
+
+    let runState = sb.CPU.runState;
+    Object.defineProperty(sb.CPU, "runState", {
+      configurable: true,
+      get() { return runState; },
+      set(value) {
+        events.push("cpu.runState:" + value);
+        runState = value;
+      },
+    });
+
+    const ok = await SS.restore(snap);
+    assert.strictEqual(ok, true, "the compatible snapshot restores");
+    assert.deepStrictEqual(bindings, { rk1: "state-rk1.dsk" },
+      "a present snapshot table replaces prior drive assignments");
+
+    const at = (name) => {
+      const index = events.indexOf(name);
+      assert.notStrictEqual(index, -1, "missing event: " + name + " in " + events.join(", "));
+      return index;
+    };
+    assert.ok(at("image-compatibility:rk0.dsk") < at("mountmap.apply"),
+      "image identity preflight precedes any binding mutation");
+    assert.ok(at("mountmap.apply") < at("mountmap.save"),
+      "the replacement binding is persisted after application");
+    assert.ok(at("mountmap.save") < at("provider:state-rk1.dsk"),
+      "providers for snapshot-bound drives are registered after the table is applied");
+    assert.ok(at("provider:state-rk1.dsk") < at("cpu.restore"),
+      "the state drive table is established before device state is restored");
+    assert.ok(at("cpu.restore") < at("devices.restore"),
+      "device registers restore after CPU state");
+    assert.ok(at("devices.restore") < at("overlay.clear"),
+      "old disk overlays are cleared after device/RAM restore");
+    assert.ok(at("overlay.clear") < at("provider:rk0.dsk"),
+      "mounted media providers are registered after the stale overlay is cleared");
+    assert.ok(at("provider:rk0.dsk") < at("drive-motors.sync"),
+      "drive mechanics reconcile after media providers are ready");
+    assert.ok(at("drive-motors.sync") < at("overlay.restore"),
+      "the snapshot overlay is applied after media reconciliation");
+    assert.ok(at("overlay.restore") < at("cpu.runState:0"),
+      "the restored guest is released only after overlay restoration");
+    assert.strictEqual(sb.CPU.memory[20], (20 * 7) & 0xffff,
+      "RAM is restored before the guest resumes");
+    console.log("PASS test 22: restore orders compatibility, bindings, media and resume");
+  }
+
   console.log("\nAll SnapshotStore tests passed.");
 }
 
