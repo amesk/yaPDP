@@ -945,6 +945,23 @@ var QuickBoot = (function () {
         // leave the machine deaf, which is the trap this gate was built to
         // avoid in the first place.
         showPreparing("Restoring the machine state\u2026", null, false, null);
+        // A shared state replaces the live machine. Stop the old guest before
+        // the network request: it may otherwise continue executing (or wake
+        // from WAIT) while the snapshot is being fetched and prepared.
+        var previousRunState = null;
+        if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined" &&
+            typeof CPU.runState === "number") {
+            previousRunState = CPU.runState;
+            CPU.runState = STATE_HALT;
+        }
+        function resumePreviousRunState() {
+            // A refused state has not touched CPU/RAM. Restore the prior guest
+            // mode, but do not override a deliberate operator state change.
+            if (previousRunState !== null && typeof CPU !== "undefined" &&
+                CPU.runState === STATE_HALT) {
+                CPU.runState = previousRunState;
+            }
+        }
         SnapshotStore.loadFromUrl(url, {
             // Clear the deep link as soon as the state has actually been applied,
             // before the preview's Play!/OK gate and scenario steps. A reload while
@@ -1046,6 +1063,7 @@ var QuickBoot = (function () {
                 if (!_hasSteps) hidePreparing();
                 return;
             }
+            resumePreviousRunState();
             hidePreparing();
             showStateFailure(result || { url: url });
         }, function () {
