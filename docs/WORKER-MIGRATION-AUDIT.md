@@ -788,3 +788,34 @@ The Audio Engine source/producer audit found one concrete mismatch against the c
 **CI:** full CI for these changes is pending. CI #1204 remains the last accepted baseline, not evidence for the new code.
 
 **Remaining acceptance:** human listening checks are still required for timbre, balance, overlap and the real-world impression of disk, panel, terminal, Model 33 and LP11 sounds. Automated fake-Web-Audio tests establish routing and lifecycle semantics, not audible quality. No audio redesign or sound-profile tuning is justified until listening identifies a concrete mismatch.
+
+
+### 11.27 Media ownership and mount lifecycle audit (2026-12-31)
+
+The current source does not have one Media Manager. It has several useful, already-tested lower-level seams, while application-level mount/assignment orchestration is split between the Storage UI, browser composition, QuickBoot and SnapshotStore. This section records observed ownership; it does not propose moving persistence or block I/O into a new monolith.
+
+**Current ownership**
+
+- `MountMap` (`src/mountmap.js`) owns logical drive → image URL bindings and default-name fallback. Its core table operations are DOM-free, but browser startup auto-loads it from localStorage. Snapshot application has explicit replace-not-merge semantics; an absent field in a legacy state leaves the local table untouched, while a present empty table clears overrides.
+- `DataLoader` (`src/dataloader.js`) owns in-memory decompressed image bytes and a source hint per URL. Mounting also registers the canonical image fingerprint with DiskStore. It is not the persistent image library and is not the block provider.
+- `dragdrop.js` owns the user image library/catalog, IndexedDB image bytes, import/hash sequencing, image deletion, Storage UI and Drive Assignments UI. It directly composes MountMap, DataLoader, DiskStore and browser-machine compatibility hooks. The file is a UI/application coordinator, not a device/runtime module.
+- `browser-machine.js` owns the lazy provider factory and attaches providers to `machine.disk`. The provider resolves current DataLoader bytes or lazy network media, overlays DiskStore writes, and records guest writes. The same composition root owns drive control-block invalidation, physical drive mechanics reconciliation, and the 1 s transfer of dirty DiskService blocks into provider write-back.
+- `DiskService` (`src/devices/disk-service.js`) owns block cache, guest block I/O, async provider reads/writes and per-drive dirty-block bookkeeping. It knows provider operations, not file pickers, IndexedDB catalogs or UI assignments.
+- `DiskStore` owns the persistent guest-write overlay, image fingerprints, overlay restore and its own 30 s IndexedDB flush. This is distinct from the 1 s DiskService-cache → provider write-back step; these are two stages, not duplicate timers. Both page-hide paths matter, and their current registration order must be preserved unless separately characterized.
+- `QuickBoot` changes the drive binding for a scenario and calls the browser invalidation seam so a controller cannot keep using a cached previous URL.
+- `SnapshotStore` captures image source/fingerprint/version metadata and MountMap bindings. Restore performs image compatibility preflight before applying a present state binding table, registers providers for bound URLs, loads the state media, and reconciles drive mechanics before the restored guest resumes. Keep the serialized state format unchanged.
+
+**Observed operation ordering / invariants**
+
+1. Drive assignment first awaits `ensureMounted(url)` (which may legitimately leave streamed network media to the lazy provider), then changes and persists MountMap, then invalidates the affected controller control blocks through `__yapdpForgetDriveMounts`. A changed binding without invalidation can leave a controller serving its old cached URL.
+2. Ejecting an image from the in-memory machine is intentionally not unassignment: `removeMounted(url)` removes DataLoader bytes while retaining the drive binding and the persistent library copy. A future read may fetch the image again; it must not silently fall back to a different default image.
+3. Unassignment is a binding operation: the Storage UI removes the relevant MountMap entry and invalidates the affected drive. It is distinct from ejecting bytes and from deleting the image.
+4. Image deletion is destructive and is UI-disabled while the image is assigned. It clears the DiskStore overlay and image-library bytes, then removes DataLoader/catalog/ownership state and any binding that names the URL. Preserve the explicit detach-before-delete rule; any future coordinator must enforce it at the operation boundary, not rely only on a disabled button.
+5. Snapshot restore is not an ordinary assignment: it replaces the complete table only when the snapshot actually carries that field, and only after compatibility checks. It must not be collapsed into a merge or a sequence of user-facing UI assignments.
+6. Drive media identity, DataLoader byte residency, provider registration, controller control-block cache, first guest access and DiskStore overlay are separate state dimensions. Do not use any one of them as a proxy for all the others.
+
+**Architecture conclusion**
+
+The lower-level boundaries are real and should remain: MountMap (binding), DataLoader (resident bytes), DiskService (block I/O/cache), DiskStore (persistent guest overlay), and the user image catalog (host persistence/UI). The gap is the application-level orchestration that coordinates a drive-binding transition and its invalidation across these owners. A future narrow `DriveMediaCoordinator` may be justified, but a general Media Manager that absorbs image-library UI, storage providers, DiskService or snapshot codecs is not.
+
+**Exact next task:** complete a call-site matrix for all MountMap mutations, DataLoader mount/unmount operations and drive-cache invalidation hooks, including QuickBoot and SnapshotStore. Add focused characterization tests for assignment, reassignment, detach, eject, delete preconditions and restore ordering against the current production paths. Use those tests to decide whether one shared binding-transition coordinator is genuinely missing. Do not implement a facade or change media semantics before this characterization. Preserve legacy state formats, lazy network loading, image fingerprints, dirty-overlay behavior and the current distinction between eject, unassign and delete.
