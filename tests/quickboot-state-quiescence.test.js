@@ -105,6 +105,28 @@ async function testSuccessfulRestoreOwnsRunMode() {
         "success must not overwrite the restored guest's run mode");
 }
 
+
+async function testPostRestoreFailureDoesNotResumeOldGuest() {
+    const h = harness(0); // previous guest was RUN
+    h.sandbox.applyStateLink("states/example.state.zst");
+    assert.strictEqual(h.cpu.runState, 3);
+
+    // SnapshotStore has completed restore and the snapshot itself requested
+    // HALT. The later QuickBoot preview/image workflow then fails.
+    const options = h.calls.find(c => c.type === "load").options;
+    options.onApplied();
+    h.cpu.runState = 3;
+    h.resolve({ ok: false, reason: "network",
+        detail: "preview image failed after restore" });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.strictEqual(h.cpu.runState, 3,
+        "a post-restore preview failure must not resume the old guest over the restored state");
+    assert.ok(h.calls.some(c => c.type === "failure"),
+        "the post-restore workflow failure must still be reported");
+}
+
 async function testRejectedRestoreFailsClosed() {
     const h = harness(0); // previous guest was RUN
     h.sandbox.applyStateLink("states/interrupted.state.zst");
@@ -129,6 +151,7 @@ async function testRejectedRestoreFailsClosed() {
     await testRefusalRestoresPreviousMode();
     await testSuccessfulRestoreOwnsRunMode();
     await testRejectedRestoreFailsClosed();
+    await testPostRestoreFailureDoesNotResumeOldGuest();
     console.log("quickboot state quiescence: all checks passed");
 })().catch(function (error) {
     console.error(error);
