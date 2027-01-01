@@ -864,3 +864,21 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 **Full CI acceptance:** [CI #1233](https://github.com/amesk/yaPDP/actions/runs/53053091332), run ID `53053091332`, exact HEAD `0d86b66b319202b1d7e5184b761fe3d81d28e60f`: Node 20 unit, Node 22 unit and every sequential E2E suite all passed.
 
 **Remaining audit:** enumerate all production entry points to `restore()`, `restoreApply()` and `loadFromUrl()`. For each, distinguish the asynchronous image-preflight interval (before live mutation) from the restore mutation interval (now centrally halted), and characterize cancellation/refusal behavior. Then audit capture-side consistency and define the minimum snapshot barrier before extracting a service. Do not change serialized formats or add rollback without evidence.
+
+### 11.29 Snapshot restore caller quiescence (2027-01-01)
+
+**Production entry paths traced**
+
+- QuickBoot state-link restore: the old guest is quiesced before the asynchronous state fetch. Compatibility refusal may later yield to the operator; that decision interval is intentionally separate from live mutation.
+- Startup pending-state loading: runs during startup with the guest halted before state images are loaded.
+- Operator-supplied image retry (`acceptSuppliedImage()` in `src/snapshots.js`): previously mounted replacement bytes into `DataLoader` before the central `restoreApply()` HALT barrier. This allowed the old guest to run against changed media during the gap. The function now forces `STATE_HALT` before `DataLoader.mount()`. A successful retry restores the snapshot's run state only after the restore transaction completes; a refused or failed retry remains halted.
+- Direct `restore()` calls converge on `restoreApply()`; the first-live-mutation HALT barrier remains centralized there. The operator-supplied-image path is now protected before its earlier media mutation as well.
+
+**Regression coverage**
+
+- `tests/snapshot-supplied-image-quiescence.test.js` checks that the CPU is halted at the instant `DataLoader.mount()` receives replacement bytes, that successful restore can establish the snapshot run state, and that a rejected retry does not resume the old guest.
+- `tests/snapshotstore.test.js` Tests 23–25 cover synchronous capture/export error recovery and fail-closed behavior after partial restore mutation.
+
+**Full CI #1235:** [run 53061448301](https://github.com/amesk/yaPDP/actions/runs/53061448301), exact HEAD `90d25712b55692017dcd0505f8f67a01349e803f`: Node 20 unit, Node 22 unit and all E2E suites passed.
+
+**Remaining Snapshot Service work:** audit capture consistency across CPU, RAM, devices and media; determine whether the existing CPU HALT interval spans every data read, including asynchronous stages, and add tests for the actual consistency contract before extracting a service. Keep serialized formats unchanged and persistence/codecs host-side.
