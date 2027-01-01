@@ -336,9 +336,14 @@ var SnapshotStore = (() => {
     // source captured below. Legacy/headless test hosts without these optional
     // adapter seams retain their previous behavior.
     function prepareCapture() {
-        var settle = (typeof iopage !== "undefined" &&
-            typeof iopage.quiesceDiskIO === "function")
-            ? iopage.quiesceDiskIO() : Promise.resolve();
+        var settle;
+        try {
+            settle = (typeof iopage !== "undefined" &&
+                typeof iopage.quiesceDiskIO === "function")
+                ? iopage.quiesceDiskIO() : Promise.resolve();
+        } catch (err) {
+            return Promise.reject(err);
+        }
         return Promise.resolve(settle).then(function () {
             if (typeof iopage !== "undefined" &&
                 typeof iopage.flushDirtyDisks === "function") {

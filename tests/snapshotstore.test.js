@@ -1535,7 +1535,7 @@ async function run() {
       "the test reaches a failure after the snapshot's live binding table was applied");
     assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
       "a failure after partial application must leave the guest halted");
-    console.log("PASS test 26: partial restore failure remains halted");
+    console.log("PASS test 27: partial restore failure remains halted");
   }
 
   console.log("\nAll SnapshotStore tests passed.");
