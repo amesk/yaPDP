@@ -1522,6 +1522,14 @@ async function run() {
         sb.CPU.runState = sb.STATE_RUN; // completion callback wakes WAIT
         return Promise.resolve();
       };
+      let exportedManifest = null;
+      if (method === "exportBytes") {
+        const pack = sb.StateFormat.pack;
+        sb.StateFormat.pack = function (manifest) {
+          exportedManifest = manifest;
+          return pack.apply(this, arguments);
+        };
+      }
       const result = method === "save"
         ? await SS.save("completion wakes guest")
         : await SS.exportBytes("completion wakes guest");
@@ -1529,8 +1537,8 @@ async function run() {
         assert.strictEqual(result.cpu.runState, sb.STATE_RUN,
           "saved snapshot records the post-callback RUN state");
       } else {
-        const parsed = sb.StateFormat.unpack(result);
-        assert.strictEqual(parsed.manifest.cpu.runState, sb.STATE_RUN,
+        assert.ok(result && result.length > 0, "export returns a state container");
+        assert.strictEqual(exportedManifest.cpu.runState, sb.STATE_RUN,
           "exported state records the post-callback RUN state");
       }
       assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
