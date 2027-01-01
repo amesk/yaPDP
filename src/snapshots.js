@@ -1656,7 +1656,7 @@ var SnapshotStore = (() => {
                 if (typeof DataLoader !== "undefined" && typeof DataLoader.get === "function") {
                     mounted.forEach(function (url) {
                         var bytes = DataLoader.get(url);
-                        if (bytes && bytes.length) embeddedSources[url] = bytes;
+                        if (bytes && bytes.length) embeddedSources[url] = new Uint8Array(bytes);
                     });
                 }
 
