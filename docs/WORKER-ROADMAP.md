@@ -610,3 +610,23 @@ Finish the Snapshot Service boundary audit on the capture side: establish whethe
 Continue the capture consistency audit beyond disk overlay: trace asynchronous memory compression, embedded media/resource capture, tape-reader and terminal/device snapshot state, and any host callbacks that can mutate captured state during the capture lease. Distinguish guest-time quiescence from host-side persistence and UI activity. Add focused tests for any demonstrated race before changing implementation. Preserve serialized snapshot formats; do not introduce rollback or broad service extraction without evidence.
 
 PR #252 remains open; do not merge without explicit user approval.
+
+
+### Latest handoff — embedded snapshot media boundary (2027-01-01)
+
+**Verified code HEAD:** `c8adcf0b83a6c8aa083ca1a5fa5b37a9bc132ee3`  
+**PR:** #252, open and unmerged.  
+**Full CI #1262:** [run 53142827720](https://github.com/amesk/yaPDP/actions/runs/53142827720) — Node 20 unit, Node 22 unit, and every E2E suite passed.
+
+The capture audit found one concrete consistency gap in `SnapshotStore.exportBytes()`: embedded media was retained as a mutable `DataLoader` byte-array reference while asynchronous overlay/version packaging was pending. A host-side mutation of that array could therefore change the bytes later embedded in the snapshot, after the snapshot's other metadata had already been sampled.
+
+- Added a regression in `tests/snapshotstore.test.js`: mutate the original mounted image buffer while export is waiting on asynchronous overlay work; the exported embedded resource must retain the bytes present at the capture boundary.
+- Fixed `src/snapshots.js`: embedded resource bytes are copied immediately when collected (`new Uint8Array(bytes)`), before asynchronous packaging.
+- The fix preserves the serialized snapshot shape and resource keys; it only makes the captured byte content immutable with respect to later mutations of the DataLoader buffer.
+- Full CI #1262 passed on the exact code HEAD above.
+
+Other audited capture inputs: tape-reader timers are pause-aware and its snapshot records timer remainder and logical position; paper tape snapshots synchronously copy their buffer; G60 printer pacing timers are pause-aware and its snapshot copies queued/printed state; VT52 snapshots synchronously collect each terminal state; DiskStore resident cache bytes are copied at the overlay boundary, with IndexedDB reads only for cache-missing blocks. No additional confirmed race was found in these paths during this pass.
+
+### Exact next task
+
+Finish the Snapshot Service boundary audit by checking whether any remaining host-side UI/import/delete operation can mutate the source media identity or metadata while an export is in progress, and inspect remaining VT100/terminal snapshot paths if they are distinct from the already-audited VT52 path. Add focused characterization only where a real mutable boundary exists. Then reconcile the Snapshot Service extraction boundary against the now-characterized capture/restore lifecycle. Preserve serialized formats and keep PR #252 open until explicit merge approval.
