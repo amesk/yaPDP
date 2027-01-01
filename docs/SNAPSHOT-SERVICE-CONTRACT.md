@@ -71,6 +71,12 @@ Any error or rejection after the first live mutation is **fail-closed**: leave t
 
 A cancellation before the mutation barrier is equivalent to a preflight refusal. Once live mutation starts, cancellation must not resume the guest; it is treated as a post-mutation failure and remains HALTed. The current facade does not expose a general AbortSignal contract, so extraction must not claim cancellation support that does not exist.
 
+### QuickBoot post-restore continuation
+
+`SnapshotStore.loadFromUrl()` includes work after the state has already been applied: it may load the boot/preview image and then notify the caller. The QuickBoot state-link path must distinguish restore refusal/failure from a failure in that later preview workflow. Its `onApplied` callback marks the point at which the snapshot owns the CPU run state. Before that point, a failed operation may restore the caller's previous run state according to the existing policy; after that point, a preview/image failure must be reported without resuming the pre-restore guest state.
+
+Regression coverage: `tests/quickboot-state-quiescence.test.js` — a post-restore preview failure must not resume the old guest. Production fix: `src/quickboot.js` tracks `stateApplied` and only invokes the previous-run-state recovery before snapshot application.
+
 ## 4. Current caller map
 
 | Entry point / caller | Current behavior and required contract |
