@@ -1315,6 +1315,15 @@ async function run() {
       return new Promise((resolve) => { finishOverlay = resolve; });
     };
 
+    let bindings = { rk0: "before.dsk" };
+    sb.MountMap = { list() { return Object.assign({}, bindings); } };
+    let mounted = ["rk0.dsk"];
+    sb.DataLoader.list = () => mounted.slice();
+    sb.CPU.registerVal[0] = 0x1234;
+    sb.CPU.memory[20] = 0x2345;
+    sb.iopage._devices["17777560"].rcsr = 0x55;
+    sb.Config.set({ consoleType: "vt100" });
+
     const pending = SS.save("WAIT capture barrier");
     assert.strictEqual(sb.EmulationControl.isPaused(), true,
       "save acquires a host-pause lease synchronously");
@@ -1325,16 +1334,52 @@ async function run() {
       "capture reaches asynchronous disk-overlay phase");
     assert.strictEqual(sb.EmulationControl.isPaused(), true,
       "host remains paused while disk overlay is captured");
+    // Simulate operator-facing state changes during asynchronous storage work.
+    // The saved snapshot must retain the synchronous capture-boundary values.
+    sb.CPU.registerVal[0] = 0x9999;
+    sb.CPU.memory[20] = 0x8888;
+    sb.iopage._devices["17777560"].rcsr = 0x66;
+    bindings = { rk0: "after.dsk" };
+    mounted = ["rk1.dsk"];
+    sb.Config.set({ consoleType: "vt52" });
     finishOverlay({});
     const saved = await pending;
     assert.strictEqual(saved.cpu.runState, sb.STATE_WAIT,
       "the snapshot preserves WAIT");
+    assert.strictEqual(saved.cpu.registerVal.d[0], 0x1234,
+      "CPU registers are captured before asynchronous compression");
+    assert.strictEqual(saved.devices["17777560"].rcsr, 0x55,
+      "device registers are captured at the same synchronous boundary");
+    assert.deepStrictEqual(saved.mountmap, { rk0: "before.dsk" },
+      "drive bindings are captured before asynchronous overlay reads");
+    assert.deepStrictEqual(saved.mounted, ["rk0.dsk"],
+      "the mounted-media list is captured at the boundary");
+    assert.strictEqual(saved.config.consoleType, "vt100",
+      "machine profile is captured at the boundary");
+    const savedDs = new DecompressionStream("gzip");
+    const savedWriter = savedDs.writable.getWriter();
+    savedWriter.write(new Uint8Array(saved.memory.data));
+    savedWriter.close();
+    const savedRaw = await new Response(savedDs.readable).arrayBuffer();
+    const savedWords = sb.StateFormat.bytesToMemory(new Uint8Array(savedRaw));
+    assert.strictEqual(savedWords[20], 0x2345,
+      "RAM is captured from the same boundary as the CPU/device projection");
     assert.strictEqual(sb.EmulationControl.isPaused(), false,
       "the temporary pause lease is released after save");
 
     const exportSb = buildSandbox();
     const exportSS = loadSnapshotStore(exportSb);
     exportSb.CPU.runState = exportSb.STATE_WAIT;
+    let exportBindings = { rk0: "export-before.dsk" };
+    exportSb.MountMap = { list() { return Object.assign({}, exportBindings); } };
+    let exportMounted = ["rk0.dsk"];
+    exportSb.DataLoader.list = () => exportMounted.slice();
+    const originalDisk = new Uint8Array([1, 2, 3, 4]);
+    exportSb.DataLoader.mount("rk0.dsk", originalDisk);
+    exportSb.CPU.registerVal[0] = 0x1357;
+    exportSb.CPU.memory[21] = 0x2468;
+    exportSb.iopage._devices["17777560"].rcsr = 0x44;
+    exportSb.Config.set({ consoleType: "vt100" });
     let finishExportOverlay;
     exportSb.DiskStore.captureOverlay = () =>
       new Promise((resolve) => { finishExportOverlay = resolve; });
@@ -1345,9 +1390,40 @@ async function run() {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
       "export remains paused through asynchronous overlay capture");
+    exportSb.CPU.registerVal[0] = 0x9999;
+    exportSb.CPU.memory[21] = 0x8888;
+    exportSb.iopage._devices["17777560"].rcsr = 0x66;
+    exportBindings = { rk0: "export-after.dsk" };
+    exportMounted = ["rk1.dsk"];
+    exportSb.DataLoader.mount("rk0.dsk", new Uint8Array([9, 9, 9, 9]));
+    exportSb.Config.set({ consoleType: "vt52" });
     finishExportOverlay({});
     const bytes = await exporting;
     assert.ok(bytes && bytes.length > 0);
+    const imported = await exportSS.importState(new Uint8Array(bytes));
+    assert.strictEqual(imported.ok, true, "the exported boundary snapshot can be imported");
+    const exportedSnap = exportSb.indexedDB._store.get(imported.id);
+    assert.strictEqual(exportedSnap.cpu.registerVal.d[0], 0x1357,
+      "export captures CPU registers before async packaging");
+    assert.strictEqual(exportedSnap.devices["17777560"].rcsr, 0x44,
+      "export captures device registers before async packaging");
+    assert.deepStrictEqual(exportedSnap.mountmap, { rk0: "export-before.dsk" },
+      "export captures drive bindings before async packaging");
+    assert.deepStrictEqual(exportedSnap.mounted, ["rk0.dsk"],
+      "export captures mounted-media identity before async packaging");
+    assert.strictEqual(exportedSnap.profile.consoleType, "vt100",
+      "export captures the machine profile before async packaging");
+    assert.deepStrictEqual(Array.from(new Uint8Array(exportedSnap.embeddedResources["rk0.dsk"])),
+      Array.from(originalDisk),
+      "embedded media bytes come from the captured DataLoader reference");
+    const exportDs = new DecompressionStream("gzip");
+    const exportWriter = exportDs.writable.getWriter();
+    exportWriter.write(new Uint8Array(exportedSnap.memory.data));
+    exportWriter.close();
+    const exportRaw = await new Response(exportDs.readable).arrayBuffer();
+    const exportWords = exportSb.StateFormat.bytesToMemory(new Uint8Array(exportRaw));
+    assert.strictEqual(exportWords[21], 0x2468,
+      "export RAM is copied before asynchronous media packaging");
     assert.strictEqual(exportSb.EmulationControl.isPaused(), false,
       "export releases its lease after packing");
     console.log("PASS test 23: capture/export hold transient host pause through async work");
