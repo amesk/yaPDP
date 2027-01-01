@@ -843,11 +843,9 @@ var SnapshotStore = (() => {
         return restoreApply(snap);
     }
 
-    function restoreApply(snap) {
-        // Load and identify the snapshot's images BEFORE touching CPU/RAM.
-        // The current machine may not have these images loaded yet (notably
-        // for a shared ?state= URL), so checking first would see "unknown" and
-        // incorrectly accept a snapshot whose disk payload has changed.
+    // Resolve all required media and verify identity before the service
+    // establishes its first-live-mutation HALT barrier.
+    function preflightSnapshotRestore(snap) {
         if (snap.embeddedResources && typeof snap.embeddedResources === "object") {
             var embeddedRefs = {};
             var resourceBytes = {};
@@ -860,43 +858,27 @@ var SnapshotStore = (() => {
                 return Promise.resolve(false);
             }
         }
-        // The user's own images (drag & drop) are re-mounted from IndexedDB
-        // asynchronously at startup. Judging the state before they are back
-        // would compare it against the bundled image of the same name and
-        // refuse a state that is perfectly restorable. Wait, but never hang:
-        // the readiness seam bounds itself.
         var imagesReady = (typeof window !== "undefined" &&
             window.__yapdpImagesReady &&
             typeof window.__yapdpImagesReady.whenReady === "function")
             ? window.__yapdpImagesReady.whenReady() : Promise.resolve();
-        var mutationStarted = false;
-        return imagesReady.then(function () {
-            // The state may need bytes this machine already has under another
-            // name (a dropped copy). Adopt them BEFORE the network is asked:
-            // fetching the published image would replace the very bytes the
-            // state was taken on.
+        return Promise.resolve(imagesReady).then(function () {
             adoptLocalImages(snap);
             return loadStateImages(snap.mounted, snap.imageVersions, snap.imageFingerprints);
         }).then(function () {
-            // Refuse before touching CPU/RAM: a snapshot whose disks changed
-            // under it cannot be restored consistently, and a half-applied
-            // restore (new RAM on an old disk) is worse than no restore at all.
             var bad = incompatibleImages(snap);
             if (bad.length > 0) {
                 showIncompatibleImageDialog(snap, bad);
                 return false;
             }
-            // Which image each drive holds is part of the machine, so it is
-            // applied after the image check (a refusal keeps the local table)
-            // and before restoreDevices()/the first I/O, where the controllers
-            // resolve their url.
-            // All preflight work is complete. From the first live-machine
-            // mutation onward, keep the guest quiescent until the entire restore
-            // succeeds. Any rejection after this point is deliberately fail-closed:
-            // a partially applied snapshot must never resume the old or new guest.
-            var previousRunState = CPU.runState;
-            mutationStarted = true;
-            CPU.runState = STATE_HALT;
+            return true;
+        });
+    }
+
+    // Runtime, memory, device, media and persistence mutations. The service
+    // sets HALT before entering this function and does not release runState
+    // until the complete machine-state sequence resolves.
+    function applySnapshotMachineState(snap) {
             applyStateMountMap(snap.mountmap);
             restoreCPU(snap.cpu);
             return restoreMemory(snap.memory).then(function () {
@@ -929,19 +911,14 @@ var SnapshotStore = (() => {
                     return DiskStore.restoreOverlay(snap.overlay);
                 }
             }).then(function () {
-                // Resume the CPU only after RAM is back in place: running with
-                    // the old memory contents (boot code / garbage) and the restored
-                    // PC traps instantly, and a trap inside a trap overflows the
-                    // stack. runState was deferred by restoreCPU() for this reason;
-                    // the trap() recursion guard makes this safe even if the restored
-                    // image is mid-garbage.
-                    if (snap.cpu && typeof snap.cpu.runState === "number") {
-                        CPU.runState = snap.cpu.runState;
-                    } else {
-                        // Older/minimal snapshots without a run-state field retain
-                        // the caller's prior mode, but only after full restoration.
-                        CPU.runState = previousRunState;
-                    }
+            });
+        });
+    }
+
+    // Presentation callbacks intentionally run after the saved runState is
+    // restored, matching the established restore order. They remain inside
+    // SnapshotService's fail-closed catch.
+    function restoreSnapshotPresentation(snap) {
                     // The front panel comes back with the machine: POWER LOCK
                     // key, rotary switches and rockers. A state written before
                     // panel capture has no block — panelPowerOn() then powers a
@@ -1044,17 +1021,22 @@ var SnapshotStore = (() => {
                         typeof window.yapdpExportList.refreshMountedList === "function") {
                         window.yapdpExportList.refreshMountedList();
                     }
-                    return true;
-                });
-            });
-        }).catch(function (err) {
-            // The restore is deliberately non-atomic. Once the first live
-            // mutation has begun, every failure path (including synchronous
-            // presentation callbacks after CPU run-state restoration) must
-            // leave the partially restored machine stopped.
-            if (mutationStarted) CPU.runState = STATE_HALT;
-            throw err;
-        });
+        return true;
+    }
+
+    function restoreApply(snap) {
+        return SnapshotService.restoreLiveState({
+            preflight: preflightSnapshotRestore,
+            getRunState: function () { return CPU.runState; },
+            setRunState: function (state) { CPU.runState = state; },
+            haltState: STATE_HALT,
+            resolveRunState: function (state, previousRunState) {
+                return state.cpu && typeof state.cpu.runState === "number"
+                    ? state.cpu.runState : previousRunState;
+            },
+            applyMachineState: applySnapshotMachineState,
+            restorePresentation: restoreSnapshotPresentation
+        }, snap);
     }
 
     // Images a THIN state cannot fetch back: the bytes are local (drag & drop
