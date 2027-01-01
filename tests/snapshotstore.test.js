@@ -192,6 +192,22 @@ function buildSandbox() {
     TextEncoder, TextDecoder,
     STATE_HALT: 3,
     STATE_RUN: 0,
+    STATE_WAIT: 2,
+    EmulationControl: {
+      _leases: 0,
+      _userPaused: false,
+      isPaused() { return this._userPaused || this._leases > 0; },
+      acquirePause() {
+        this._leases++;
+        let released = false;
+        return () => {
+          if (released) return false;
+          released = true;
+          this._leases--;
+          return true;
+        };
+      },
+    },
     CPU: cpu,
     DataLoader: {
       _resources: new Map(),
@@ -1287,7 +1303,57 @@ async function run() {
     console.log("PASS test 22: restore orders compatibility, bindings, media and resume");
   }
 
-  // ---- Test 23: exportBytes restores the guest after capture failures ----
+  // ---- Test 23: capture leases freeze WAIT across asynchronous work ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_WAIT;
+    let finishOverlay;
+    let overlayStarted = false;
+    sb.DiskStore.captureOverlay = () => {
+      overlayStarted = true;
+      return new Promise((resolve) => { finishOverlay = resolve; });
+    };
+
+    const pending = SS.save("WAIT capture barrier");
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "save acquires a host-pause lease synchronously");
+    assert.strictEqual(sb.CPU.runState, sb.STATE_WAIT,
+      "capture does not rewrite guest-visible WAIT");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.strictEqual(overlayStarted, true,
+      "capture reaches asynchronous disk-overlay phase");
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "host remains paused while disk overlay is captured");
+    finishOverlay({});
+    const saved = await pending;
+    assert.strictEqual(saved.cpu.runState, sb.STATE_WAIT,
+      "the snapshot preserves WAIT");
+    assert.strictEqual(sb.EmulationControl.isPaused(), false,
+      "the temporary pause lease is released after save");
+
+    const exportSb = buildSandbox();
+    const exportSS = loadSnapshotStore(exportSb);
+    exportSb.CPU.runState = exportSb.STATE_WAIT;
+    let finishExportOverlay;
+    exportSb.DiskStore.captureOverlay = () =>
+      new Promise((resolve) => { finishExportOverlay = resolve; });
+    const exporting = exportSS.exportBytes("WAIT export");
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
+      "exportBytes acquires the same host-pause barrier");
+    assert.strictEqual(exportSb.CPU.runState, exportSb.STATE_WAIT);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
+      "export remains paused through asynchronous overlay capture");
+    finishExportOverlay({});
+    const bytes = await exporting;
+    assert.ok(bytes && bytes.length > 0);
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), false,
+      "export releases its lease after packing");
+    console.log("PASS test 23: capture/export hold transient host pause through async work");
+  }
+
+  // ---- Test 24: exportBytes restores the guest after capture failures ----
   {
     const sb = buildSandbox();
     const SS = loadSnapshotStore(sb);
@@ -1307,7 +1373,7 @@ async function run() {
     await assert.rejects(asyncSS.exportBytes("async failure"), /overlay capture failed/);
     assert.strictEqual(asyncSb.CPU.runState, asyncSb.STATE_RUN,
       "an asynchronous overlay capture failure must release the capture halt");
-    console.log("PASS test 23: exportBytes restores guest run state after sync/async failure");
+    console.log("PASS test 24: exportBytes restores guest run state after sync/async failure");
   }
   // ---- Test 24: capture() restores run state if memory capture throws synchronously ----
   {
@@ -1322,7 +1388,7 @@ async function run() {
       "a synchronous memory-capture failure must release the stop-the-world halt");
     console.log("PASS test 24: capture() restores guest run state after synchronous memory failure");
   }
-  // ---- Test 25: a post-mutation restore failure remains safely halted ----
+  // ---- Test 26: a post-mutation restore failure remains safely halted ----
   {
     const sb = buildSandbox();
     const SS = loadSnapshotStore(sb);
@@ -1345,7 +1411,7 @@ async function run() {
       "the test reaches a failure after the snapshot's live binding table was applied");
     assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
       "a failure after partial application must leave the guest halted");
-    console.log("PASS test 25: partial restore failure remains halted");
+    console.log("PASS test 26: partial restore failure remains halted");
   }
 
   console.log("\nAll SnapshotStore tests passed.");

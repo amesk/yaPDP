@@ -298,6 +298,38 @@ var SnapshotStore = (() => {
         return null;
     }
 
+    // Snapshot capture spans asynchronous compression and disk-overlay reads.
+    // A guest in WAIT can still receive a device deadline/completion and wake
+    // into RUN during that window, so changing runState alone is not a barrier.
+    // A transient host-pause lease freezes scheduler passes and pause-aware
+    // device timers without rewriting guest-visible RUN/WAIT/HALT state.
+    function beginCapturePause() {
+        var previousRunState = CPU.runState;
+        if (typeof EmulationControl !== "undefined" && EmulationControl &&
+            typeof EmulationControl.acquirePause === "function") {
+            var release = EmulationControl.acquirePause();
+            return {
+                previousRunState: previousRunState,
+                release: typeof release === "function" ? release : function () {}
+            };
+        }
+        if (typeof EmulationControl !== "undefined" && EmulationControl &&
+            typeof EmulationControl.isPaused === "function" &&
+            EmulationControl.isPaused()) {
+            return { previousRunState: previousRunState, release: function () {} };
+        }
+        if (previousRunState !== STATE_HALT) CPU.runState = STATE_HALT;
+        var released = false;
+        return {
+            previousRunState: previousRunState,
+            release: function () {
+                if (released) return;
+                released = true;
+                CPU.runState = previousRunState;
+            }
+        };
+    }
+
     function capture(name, steps, stepsMessage) {
         // Stop-the-world: freeze the CPU for the duration of the capture so
         // RAM, device registers and the disk overlay all come from the same
@@ -308,9 +340,8 @@ var SnapshotStore = (() => {
         // (mixed generations) — observed as "bad free count" / "file system
         // full" corruption in 2.11 BSD after save+restore. The captured
         // runState is overridden to RUN so the restored machine continues.
-        var prevRunState = CPU.runState;
-        var wasRunning = prevRunState === STATE_RUN;
-        if (wasRunning) CPU.runState = STATE_HALT;
+        var capturePause = beginCapturePause();
+        var prevRunState = capturePause.previousRunState;
         var memoryPromise;
         try {
             memoryPromise = captureMemory();
@@ -318,7 +349,7 @@ var SnapshotStore = (() => {
             // captureMemory() may fail synchronously (for example while reading
             // RAM or constructing the platform compressor), before its Promise
             // chain and rejection handler exist.
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             return Promise.reject(err);
         }
         return memoryPromise.then(function (mem) {
@@ -416,18 +447,17 @@ var SnapshotStore = (() => {
                     cpuBytes: 0,
                     memBytes: mem.data.byteLength || 0
                 };
-                // The CPU was frozen for the capture, so the recorded
-                // runState is HALT; the restored machine must RUN on.
-                if (wasRunning) snap.cpu.runState = STATE_RUN;
+                // The host-pause lease freezes virtual time without changing
+                // guest RUN/WAIT/HALT. The fallback host may temporarily use
+                // HALT, so persist the state from the start of capture.
+                snap.cpu.runState = prevRunState;
                 return snap;
             });
         }).then(function (snap) {
-            // Resume the live machine (the CPU loop re-schedules itself, so
-            // flipping runState back is enough).
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             return snap;
         }, function (err) {
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             throw err;
         });
     }
@@ -1614,9 +1644,8 @@ var SnapshotStore = (() => {
         opts = opts || {};
         // Build the same manifest the file tools build, so a state taken here
         // and one taken by tools/export-state.js are the same kind of thing.
-        var prevRunState = CPU.runState;
-        var wasRunning = prevRunState === STATE_RUN;
-        if (wasRunning) CPU.runState = STATE_HALT;
+        var capturePause = beginCapturePause();
+        var prevRunState = capturePause.previousRunState;
 
         try {
         var devices = (typeof iopage !== "undefined" &&
@@ -1667,7 +1696,7 @@ var SnapshotStore = (() => {
             // Unlike capture(), exportBytes gathers several host/device snapshots
             // synchronously before it creates its Promise chain. A producer that
             // throws here must not strand a previously running guest in HALT.
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             return Promise.reject(err);
         }
 
@@ -1704,12 +1733,9 @@ var SnapshotStore = (() => {
                 // preview must stay byte-identical to what this function
                 // produced before the option existed.
                 if (opts.screenshot) manifest.screenshot = opts.screenshot;
-                // The CPU was frozen for the capture (stop-the-world, above), so
-                // the recorded runState is HALT. A state is a machine that was
-                // RUNNING — recording HALT would make every restored guest sit
-                // dead with a loaded memory (measured: BASIC-11 restored, runState
-                // 3, nothing happened). Same correction capture() makes.
-                if (wasRunning) manifest.cpu.runState = STATE_RUN;
+                // Host pause preserves guest-visible state. The fallback HALT
+                // barrier must serialize the state from capture start.
+                manifest.cpu.runState = prevRunState;
                 return captureImageVersions(fps).then(function (versions) {
                     manifest.imageVersions = versions;
                     return collectEmbeddedResources(manifest.mounted, versions, null, false, true).then(function (resources) {
@@ -1730,10 +1756,10 @@ var SnapshotStore = (() => {
                 });
             });
         }).then(function (bytes) {
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             return bytes;
         }, function (err) {
-            if (wasRunning) CPU.runState = prevRunState;
+            capturePause.release();
             throw err;
         });
     }

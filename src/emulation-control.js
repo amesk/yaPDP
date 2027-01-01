@@ -11,11 +11,14 @@
 
     var STORAGE_KEY = "yapdp.emulation-paused";
     var handlers = Object.create(null);
+    var userPaused = false;
+    var pauseLeases = 0;
     var paused = false;
 
     try {
-        paused = !!(root.sessionStorage &&
+        userPaused = !!(root.sessionStorage &&
             root.sessionStorage.getItem(STORAGE_KEY) === "1");
+        paused = userPaused;
     } catch (e) {
         // Storage can be unavailable in privacy-restricted browser contexts.
     }
@@ -50,24 +53,46 @@
     function persistState() {
         try {
             if (!root.sessionStorage) return;
-            if (paused) root.sessionStorage.setItem(STORAGE_KEY, "1");
+            if (userPaused) root.sessionStorage.setItem(STORAGE_KEY, "1");
             else root.sessionStorage.removeItem(STORAGE_KEY);
         } catch (e) {
             // Pausing still works when sessionStorage is unavailable.
         }
     }
 
-    function setPaused(next) {
-        next = !!next;
+    function syncEffectivePause() {
+        var next = userPaused || pauseLeases > 0;
         if (paused === next) return false;
         paused = next;
-        persistState();
-
         Object.keys(handlers).forEach(function (name) {
             safelyCall(handlers[name], paused ? "pause" : "resume");
         });
         notifyState();
         return true;
+    }
+
+    function setPaused(next) {
+        next = !!next;
+        if (userPaused === next) return false;
+        userPaused = next;
+        persistState();
+        syncEffectivePause();
+        return true;
+    }
+
+    // Temporary capture/maintenance pauses do not overwrite the operator's
+    // persisted preference. Nested leases compose with user pause requests.
+    function acquirePause() {
+        pauseLeases++;
+        syncEffectivePause();
+        var released = false;
+        return function () {
+            if (released) return false;
+            released = true;
+            if (pauseLeases > 0) pauseLeases--;
+            syncEffectivePause();
+            return true;
+        };
     }
 
     function register(name, handler) {
@@ -86,7 +111,8 @@
         isPaused: function () { return paused; },
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
-        toggle: function () { return setPaused(!paused); },
+        toggle: function () { return setPaused(!userPaused); },
+        acquirePause: acquirePause,
         register: register
     };
 })(typeof window !== "undefined" ? window : globalThis);
