@@ -947,3 +947,34 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 - Keep compression/serialization, IndexedDB, media loading and browser persistence as host-side adapters. Keep the existing SnapshotStore facade and serialized format compatible.
 
 **Next task:** specify the host-independent Snapshot Service contract and map all current SnapshotStore callers before extracting implementation. Contract must cover dependencies, capture preparation, immutable payload ownership, restore preflight, mutation barrier, failure/cancellation semantics and run-state release. Validate against existing tests first; no format change or broad refactor in the contract step. PR #252 remains open and unmerged pending explicit approval.
+
+
+### 11.33 Snapshot Service contract draft and caller quiescence map (2027-01-01)
+
+**Contract:** `docs/SNAPSHOT-SERVICE-CONTRACT.md`, introduced by commit `b52ba43f4604614a7c99766d022e4249faf92f2b`.
+
+The proposed boundary assigns capture/restore ordering, quiescence, immutable payload ownership, mutation barriers and failure semantics to a host-independent service. Runtime, media loading, DiskStore/IndexedDB, codecs, persistence, presentation and UI/policy remain injected host adapters. `SnapshotStore` remains the compatibility facade; serialized snapshot/container formats are unchanged.
+
+**Capture contract characterized from production code**
+- `capture()` and `exportBytes()` acquire the temporary pause lease, drain disk provider continuations and CPU-context callbacks, flush dirty DiskService blocks, then sample the run state and synchronously capture machine/presentation state.
+- Mutable RAM/media/overlay inputs must be owned before asynchronous compression, overlay packaging and version identity work. Embedded DataLoader media is copied immediately; DiskStore freezes membership/fingerprints/cache bytes and reads cache-missing blocks in one readonly transaction.
+- `save()` persists only after capture resolves (the lease is already released); live `exportBytes()` holds the lease through resource packaging and compression. Exporting an already stored snapshot is not a live capture.
+- Pause lease release is required on success and all covered synchronous/asynchronous failure paths.
+
+**Restore caller map**
+- `restore()` performs version policy then delegates to `restoreApply()`. `restoreApply()` stages embedded/external media and validates image compatibility before the first CPU/RAM/device/MountMap mutation.
+- QuickBoot `applyStateLink()` halts before network fetch/preparation and conditionally restores the previous run state after a pre-mutation refusal/failure.
+- Startup pending-state handling halts before async record lookup/config preparation; a device-set mismatch reloads before applying.
+- `loadFromUrl()` fetches/decodes the state, may apply its config profile or reload for a changed device set, then flows through `applyStateBytes()` to the same restore barrier.
+- `acceptSuppliedImage()` now halts before replacing DataLoader bytes and retries the refused restore.
+- A direct `restore(snap)` call does not halt at entry: the old guest may continue during asynchronous media preflight. The central HALT barrier is mandatory immediately before the first live-machine mutation. This is a caller contract difference, not an atomic rollback guarantee.
+- Snapshot import stores a decoded record; it is not itself a live restore. Stored-snapshot export is not a live capture.
+
+**Restore finalization nuance**
+The current implementation restores CPU run state after RAM/devices/media/overlay and drive-mechanics reconciliation, then performs the remaining synchronous panel/tape/terminal/printer/page presentation restoration in the same Promise continuation before yielding back to the event loop. Extraction must preserve this ordering or deliberately change it only with focused scheduler-order tests; do not describe the CPU release as occurring after an asynchronous presentation phase.
+
+**Verification baseline**
+- Full CI #1268, run `53161643344`, exact HEAD `df399fe7b9d53e9495bfab14c67026e2eddc24e7`: Node 20, Node 22 and all E2E suites passed.
+- Contract and handoff documentation commits after that run require a new full CI check on the final branch HEAD.
+
+**Next:** review the proposed contract against these exact call paths and existing tests, settle any mismatches and define the smallest service/adapter seam before implementation. Keep the hardcopy textarea-to-Terminal-Core work separate. PR #252 remains open pending explicit merge approval.
