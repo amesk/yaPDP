@@ -1363,7 +1363,7 @@ async function run() {
     };
     await assert.rejects(SS.exportBytes("sync failure"), /device snapshot failed/);
     assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
-      "a synchronous peripheral snapshot failure must release the capture halt");
+      "a synchronous peripheral snapshot failure must release the temporary pause");
 
     const asyncSb = buildSandbox();
     const asyncSS = loadSnapshotStore(asyncSb);
@@ -1372,10 +1372,10 @@ async function run() {
       Promise.reject(new Error("overlay capture failed"));
     await assert.rejects(asyncSS.exportBytes("async failure"), /overlay capture failed/);
     assert.strictEqual(asyncSb.CPU.runState, asyncSb.STATE_RUN,
-      "an asynchronous overlay capture failure must release the capture halt");
+      "an asynchronous overlay capture failure must release the temporary pause");
     console.log("PASS test 24: exportBytes restores guest run state after sync/async failure");
   }
-  // ---- Test 24: capture() restores run state if memory capture throws synchronously ----
+  // ---- Test 25: capture() releases its pause lease if memory capture throws synchronously ----
   {
     const sb = buildSandbox();
     const SS = loadSnapshotStore(sb);
@@ -1385,8 +1385,8 @@ async function run() {
     };
     await assert.rejects(async () => SS.save("sync memory failure"), /memory capture failed/);
     assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
-      "a synchronous memory-capture failure must release the stop-the-world halt");
-    console.log("PASS test 24: capture() restores guest run state after synchronous memory failure");
+      "a synchronous memory-capture failure must release the temporary pause");
+    console.log("PASS test 25: capture() releases its pause lease after synchronous memory failure");
   }
   // ---- Test 26: a post-mutation restore failure remains safely halted ----
   {

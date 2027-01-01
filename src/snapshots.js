@@ -331,15 +331,11 @@ var SnapshotStore = (() => {
     }
 
     function capture(name, steps, stepsMessage) {
-        // Stop-the-world: freeze the CPU for the duration of the capture so
-        // RAM, device registers and the disk overlay all come from the same
-        // instant. Without this the asynchronous gzip compression lets the
-        // guest keep running between the RAM capture (T0) and the device/
-        // overlay capture (T1); a snapshot whose RAM predates its disk makes
-        // the restored guest overwrite newer disk blocks with older metadata
-        // (mixed generations) — observed as "bad free count" / "file system
-        // full" corruption in 2.11 BSD after save+restore. The captured
-        // runState is overridden to RUN so the restored machine continues.
+        // Freeze host virtual time for the complete capture transaction.
+        // This covers RUN and WAIT: a WAIT guest can still receive a deadline
+        // or async completion and wake into RUN while RAM compression is in
+        // flight. The transient lease also pauses host-owned reader/printer/
+        // terminal timers without changing the guest-visible run state.
         var capturePause = beginCapturePause();
         var prevRunState = capturePause.previousRunState;
         var memoryPromise;
@@ -1644,6 +1640,8 @@ var SnapshotStore = (() => {
         opts = opts || {};
         // Build the same manifest the file tools build, so a state taken here
         // and one taken by tools/export-state.js are the same kind of thing.
+        // The transient host-pause lease remains held through overlay reads,
+        // media packaging and outer compression.
         var capturePause = beginCapturePause();
         var prevRunState = capturePause.previousRunState;
 
@@ -1693,9 +1691,8 @@ var SnapshotStore = (() => {
             typeof DiskStore.captureOverlay === "function")
             ? DiskStore.captureOverlay() : Promise.resolve({});
         } catch (err) {
-            // Unlike capture(), exportBytes gathers several host/device snapshots
-            // synchronously before it creates its Promise chain. A producer that
-            // throws here must not strand a previously running guest in HALT.
+            // exportBytes gathers host/device snapshots synchronously before
+            // creating its Promise chain; always release the transient lease.
             capturePause.release();
             return Promise.reject(err);
         }
