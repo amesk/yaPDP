@@ -1512,7 +1512,33 @@ async function run() {
     }
     console.log("PASS test 26: capture/export quiesce disk callbacks and flush dirty blocks first");
   }
-  // ---- Test 27: disk-barrier setup failures release the capture lease ----
+  // ---- Test 27: a drained device completion determines the captured run state ----
+  {
+    for (const method of ["save", "exportBytes"]) {
+      const sb = buildSandbox();
+      const SS = loadSnapshotStore(sb);
+      sb.CPU.runState = sb.STATE_WAIT;
+      sb.iopage.quiesceDiskIO = () => {
+        sb.CPU.runState = sb.STATE_RUN; // completion callback wakes WAIT
+        return Promise.resolve();
+      };
+      const result = method === "save"
+        ? await SS.save("completion wakes guest")
+        : await SS.exportBytes("completion wakes guest");
+      if (method === "save") {
+        assert.strictEqual(result.cpu.runState, sb.STATE_RUN,
+          "saved snapshot records the post-callback RUN state");
+      } else {
+        const parsed = sb.StateFormat.unpack(result);
+        assert.strictEqual(parsed.manifest.cpu.runState, sb.STATE_RUN,
+          "exported state records the post-callback RUN state");
+      }
+      assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+        method + " leaves the guest in the state established by the completion");
+    }
+    console.log("PASS test 27: capture records run state after draining disk completions");
+  }
+  // ---- Test 28: disk-barrier setup failures release the capture lease ----
   {
     const syncSb = buildSandbox();
     const syncSS = loadSnapshotStore(syncSb);
@@ -1535,7 +1561,7 @@ async function run() {
       /dirty disk flush failed/);
     assert.strictEqual(asyncSb.EmulationControl.isPaused(), false,
       "an asynchronous dirty-disk flush failure releases the capture lease");
-    console.log("PASS test 27: capture lease is released after disk-barrier setup failures");
+    console.log("PASS test 28: capture lease is released after disk-barrier setup failures");
   }
   // ---- Test 28: a post-mutation restore failure remains safely halted ----
   {
@@ -1560,7 +1586,7 @@ async function run() {
       "the test reaches a failure after the snapshot's live binding table was applied");
     assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
       "a failure after partial application must leave the guest halted");
-    console.log("PASS test 28: partial restore failure remains halted");
+    console.log("PASS test 29: partial restore failure remains halted");
   }
 
   console.log("\nAll SnapshotStore tests passed.");

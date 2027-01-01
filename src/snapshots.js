@@ -357,6 +357,10 @@ var SnapshotStore = (() => {
         var prevRunState = capturePause.previousRunState;
 
         return prepareCapture().then(function () {
+            // Draining a pending device completion can wake the guest from
+            // WAIT. The snapshot must record the run state after that callback,
+            // not the pre-drain state captured when the pause lease was taken.
+            prevRunState = CPU.runState;
             var memoryPromise, overlayPromise, imageVersionsPromise;
             var snap;
             try {
@@ -1634,6 +1638,9 @@ var SnapshotStore = (() => {
         var prevRunState = capturePause.previousRunState;
 
         return prepareCapture().then(function () {
+            // A drained completion may have changed WAIT to RUN; capture the
+            // state at the actual quiescent boundary.
+            prevRunState = CPU.runState;
             var mounted, imageFingerprints, cpu, memoryWords, embeddedSources;
             var devices, punchtape, readertape, vt52, teletypepaper;
             var panel, profile, mountmap, page, overlayPromise, imageVersionsPromise;
