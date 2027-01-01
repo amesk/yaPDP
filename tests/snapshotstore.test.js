@@ -1469,7 +1469,50 @@ async function run() {
       "a synchronous memory-capture failure must release the temporary pause");
     console.log("PASS test 25: capture() releases its pause lease after synchronous memory failure");
   }
-  // ---- Test 26: a post-mutation restore failure remains safely halted ----
+  // ---- Test 26: capture waits for disk callbacks and dirty-block handoff ----
+  {
+    for (const method of ["save", "exportBytes"]) {
+      const sb = buildSandbox();
+      const SS = loadSnapshotStore(sb);
+      sb.CPU.runState = sb.STATE_RUN;
+      const order = [];
+      let releaseQuiesce;
+      let releaseFlush;
+      sb.iopage.quiesceDiskIO = () => {
+        order.push("quiesce:start");
+        return new Promise((resolve) => { releaseQuiesce = () => {
+          order.push("quiesce:done"); resolve();
+        }; });
+      };
+      sb.iopage.flushDirtyDisks = () => {
+        order.push("flush:start");
+        return new Promise((resolve) => { releaseFlush = () => {
+          order.push("flush:done"); resolve();
+        }; });
+      };
+      sb.iopage.snapshotDevices = () => {
+        order.push("snapshot:devices");
+        return {};
+      };
+      const pending = method === "save" ? SS.save("disk quiescence") : SS.exportBytes("disk quiescence");
+      assert.deepStrictEqual(order, ["quiesce:start"],
+        method + " must not read device state before disk callbacks settle");
+      releaseQuiesce();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.deepStrictEqual(order, ["quiesce:start", "quiesce:done", "flush:start"],
+        method + " must hand dirty blocks to DiskStore before snapshot projection");
+      releaseFlush();
+      await pending;
+      assert.deepStrictEqual(order, [
+        "quiesce:start", "quiesce:done", "flush:start", "flush:done", "snapshot:devices"
+      ], method + " captures devices only after the complete disk barrier");
+      assert.strictEqual(sb.EmulationControl.isPaused(), false,
+        method + " releases the pause lease after the capture");
+    }
+    console.log("PASS test 26: capture/export quiesce disk callbacks and flush dirty blocks first");
+  }
+  // ---- Test 27: a post-mutation restore failure remains safely halted ----
   {
     const sb = buildSandbox();
     const SS = loadSnapshotStore(sb);

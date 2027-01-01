@@ -330,98 +330,112 @@ var SnapshotStore = (() => {
         };
     }
 
+    // Snapshot capture must first settle disk provider continuations and
+    // dispatch their CPU-context callbacks while the host-pause lease is held.
+    // Then move DiskService dirty blocks into DiskStore, which is the overlay
+    // source captured below. Legacy/headless test hosts without these optional
+    // adapter seams retain their previous behavior.
+    function prepareCapture() {
+        var settle = (typeof iopage !== "undefined" &&
+            typeof iopage.quiesceDiskIO === "function")
+            ? iopage.quiesceDiskIO() : Promise.resolve();
+        return Promise.resolve(settle).then(function () {
+            if (typeof iopage !== "undefined" &&
+                typeof iopage.flushDirtyDisks === "function") {
+                return iopage.flushDirtyDisks();
+            }
+        });
+    }
+
     function capture(name, steps, stepsMessage) {
-        // Acquire the barrier before reading ANY state. The snapshot's RAM,
-        // CPU, devices, media bindings and operator state must describe one
-        // instant; asynchronous compression/IDB reads happen only afterwards.
         var capturePause = beginCapturePause();
         var prevRunState = capturePause.previousRunState;
-        var memoryPromise, overlayPromise, imageVersionsPromise;
-        var snap;
-        try {
-            var mounted = captureMounted();
-            var imageFingerprints = captureImageFingerprints(mounted);
-            var capturedAt = Date.now();
-            var cpu = captureCPU();
-            if (cpu) cpu.runState = prevRunState;
 
-            var devices = null;
-            if (typeof iopage !== "undefined" && typeof iopage.snapshotDevices === "function") {
-                devices = iopage.snapshotDevices();
-            }
-            var punchtape = null;
-            if (typeof window !== "undefined" && window.paperTape &&
-                typeof window.paperTape.snapshot === "function") {
-                punchtape = window.paperTape.snapshot();
-            }
-            var readertape = null;
-            if (typeof window !== "undefined" && window.tapeReader &&
-                typeof window.tapeReader.snapshot === "function") {
-                readertape = window.tapeReader.snapshot();
-            }
-            var vt52 = null;
-            if (typeof window !== "undefined" && window.vt52SnapshotAll &&
-                typeof window.vt52SnapshotAll === "function") {
-                vt52 = window.vt52SnapshotAll();
-            }
-            var teletypepaper = null;
-            if (typeof window !== "undefined" && window.g60printer &&
-                typeof window.g60printer.snapshot === "function") {
-                teletypepaper = window.g60printer.snapshot();
+        return prepareCapture().then(function () {
+            var memoryPromise, overlayPromise, imageVersionsPromise;
+            var snap;
+            try {
+                var mounted = captureMounted();
+                var imageFingerprints = captureImageFingerprints(mounted);
+                var capturedAt = Date.now();
+                var cpu = captureCPU();
+                if (cpu) cpu.runState = prevRunState;
+
+                var devices = null;
+                if (typeof iopage !== "undefined" && typeof iopage.snapshotDevices === "function") {
+                    devices = iopage.snapshotDevices();
+                }
+                var punchtape = null;
+                if (typeof window !== "undefined" && window.paperTape &&
+                    typeof window.paperTape.snapshot === "function") {
+                    punchtape = window.paperTape.snapshot();
+                }
+                var readertape = null;
+                if (typeof window !== "undefined" && window.tapeReader &&
+                    typeof window.tapeReader.snapshot === "function") {
+                    readertape = window.tapeReader.snapshot();
+                }
+                var vt52 = null;
+                if (typeof window !== "undefined" && window.vt52SnapshotAll &&
+                    typeof window.vt52SnapshotAll === "function") {
+                    vt52 = window.vt52SnapshotAll();
+                }
+                var teletypepaper = null;
+                if (typeof window !== "undefined" && window.g60printer &&
+                    typeof window.g60printer.snapshot === "function") {
+                    teletypepaper = window.g60printer.snapshot();
+                }
+
+                snap = {
+                    id: "snap-" + capturedAt,
+                    name: name || defaultName(),
+                    createdAt: capturedAt,
+                    schemaVersion: SCHEMA_VERSION,
+                    yaPDPVersion: currentYaPDPVersion(),
+                    imageFingerprints: imageFingerprints,
+                    imageVersions: {},
+                    imageSources: captureImageSources(mounted),
+                    mountmap: captureMountMap(),
+                    cpu: cpu,
+                    memory: null,
+                    mounted: mounted,
+                    config: captureConfig(),
+                    panel: capturePanelState(),
+                    asrMode: (typeof window !== "undefined" &&
+                        (window.ttyMode === "off" || window.ttyMode === "local"))
+                        ? window.ttyMode : "line",
+                    asrPunch: (typeof window !== "undefined" &&
+                        typeof window.getTtyPunchState === "function")
+                        ? window.getTtyPunchState() : { enabled: false, relHeld: false },
+                    page: capturePage(),
+                    devices: devices,
+                    punchtape: punchtape,
+                    readertape: readertape,
+                    vt52: vt52,
+                    teletypepaper: teletypepaper,
+                    overlay: {},
+                    steps: steps || null,
+                    stepsMessage: stepsMessage || null,
+                    cpuBytes: 0,
+                    memBytes: 0
+                };
+
+                memoryPromise = captureMemory();
+                overlayPromise = (typeof DiskStore !== "undefined" &&
+                    typeof DiskStore.captureOverlay === "function")
+                    ? DiskStore.captureOverlay() : Promise.resolve({});
+                imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
+            } catch (err) {
+                return Promise.reject(err);
             }
 
-            snap = {
-                id: "snap-" + capturedAt,
-                name: name || defaultName(),
-                createdAt: capturedAt,
-                schemaVersion: SCHEMA_VERSION,
-                yaPDPVersion: currentYaPDPVersion(),
-                imageFingerprints: imageFingerprints,
-                imageVersions: {},
-                imageSources: captureImageSources(mounted),
-                mountmap: captureMountMap(),
-                cpu: cpu,
-                memory: null,
-                mounted: mounted,
-                config: captureConfig(),
-                panel: capturePanelState(),
-                asrMode: (typeof window !== "undefined" &&
-                    (window.ttyMode === "off" || window.ttyMode === "local"))
-                    ? window.ttyMode : "line",
-                asrPunch: (typeof window !== "undefined" &&
-                    typeof window.getTtyPunchState === "function")
-                    ? window.getTtyPunchState() : { enabled: false, relHeld: false },
-                page: capturePage(),
-                devices: devices,
-                punchtape: punchtape,
-                readertape: readertape,
-                vt52: vt52,
-                teletypepaper: teletypepaper,
-                overlay: {},
-                steps: steps || null,
-                stepsMessage: stepsMessage || null,
-                cpuBytes: 0,
-                memBytes: 0
-            };
-
-            // All three potentially asynchronous operations start only after
-            // the synchronous state projection above has been captured.
-            memoryPromise = captureMemory();
-            overlayPromise = (typeof DiskStore !== "undefined" &&
-                typeof DiskStore.captureOverlay === "function")
-                ? DiskStore.captureOverlay() : Promise.resolve({});
-            imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
-        } catch (err) {
-            capturePause.release();
-            return Promise.reject(err);
-        }
-
-        return Promise.all([memoryPromise, overlayPromise, imageVersionsPromise]).then(function (parts) {
-            snap.memory = parts[0];
-            snap.overlay = parts[1];
-            snap.imageVersions = parts[2];
-            snap.memBytes = snap.memory.data.byteLength || 0;
-            return snap;
+            return Promise.all([memoryPromise, overlayPromise, imageVersionsPromise]).then(function (parts) {
+                snap.memory = parts[0];
+                snap.overlay = parts[1];
+                snap.imageVersions = parts[2];
+                snap.memBytes = snap.memory.data.byteLength || 0;
+                return snap;
+            });
         }).then(function (result) {
             capturePause.release();
             return result;
@@ -1613,94 +1627,93 @@ var SnapshotStore = (() => {
         opts = opts || {};
         var capturePause = beginCapturePause();
         var prevRunState = capturePause.previousRunState;
-        var mounted, imageFingerprints, cpu, memoryWords, embeddedSources;
-        var devices, punchtape, readertape, vt52, teletypepaper;
-        var panel, profile, mountmap, page, overlayPromise, imageVersionsPromise;
-        var capturedAt = new Date().toISOString();
 
-        try {
-            // Capture the complete synchronous machine/operator projection
-            // before the first await. The disk byte references are stable:
-            // DataLoader.mount replaces map entries; it does not mutate them.
-            mounted = captureMounted();
-            imageFingerprints = captureImageFingerprints(mounted);
-            cpu = captureCPU();
-            if (cpu) cpu.runState = prevRunState;
-            memoryWords = new Uint16Array(CPU.memory);
-            embeddedSources = {};
-            if (typeof DataLoader !== "undefined" && typeof DataLoader.get === "function") {
-                mounted.forEach(function (url) {
-                    var bytes = DataLoader.get(url);
-                    if (bytes && bytes.length) embeddedSources[url] = bytes;
-                });
+        return prepareCapture().then(function () {
+            var mounted, imageFingerprints, cpu, memoryWords, embeddedSources;
+            var devices, punchtape, readertape, vt52, teletypepaper;
+            var panel, profile, mountmap, page, overlayPromise, imageVersionsPromise;
+            var capturedAt = new Date().toISOString();
+
+            try {
+                mounted = captureMounted();
+                imageFingerprints = captureImageFingerprints(mounted);
+                cpu = captureCPU();
+                if (cpu) cpu.runState = prevRunState;
+                memoryWords = new Uint16Array(CPU.memory);
+                embeddedSources = {};
+                if (typeof DataLoader !== "undefined" && typeof DataLoader.get === "function") {
+                    mounted.forEach(function (url) {
+                        var bytes = DataLoader.get(url);
+                        if (bytes && bytes.length) embeddedSources[url] = bytes;
+                    });
+                }
+
+                devices = (typeof iopage !== "undefined" &&
+                    typeof iopage.snapshotDevices === "function")
+                    ? iopage.snapshotDevices() : null;
+                punchtape = (typeof window !== "undefined" && window.paperTape &&
+                    typeof window.paperTape.snapshot === "function")
+                    ? window.paperTape.snapshot() : null;
+                readertape = (typeof window !== "undefined" && window.tapeReader &&
+                    typeof window.tapeReader.snapshot === "function")
+                    ? window.tapeReader.snapshot() : null;
+                vt52 = (typeof window !== "undefined" && window.vt52SnapshotAll &&
+                    typeof window.vt52SnapshotAll === "function")
+                    ? window.vt52SnapshotAll() : null;
+                teletypepaper = (typeof window !== "undefined" && window.g60printer &&
+                    typeof window.g60printer.snapshot === "function")
+                    ? window.g60printer.snapshot() : null;
+                panel = capturePanelState();
+                profile = captureConfig();
+                mountmap = captureMountMap();
+                page = capturePage();
+
+                overlayPromise = (typeof DiskStore !== "undefined" &&
+                    typeof DiskStore.captureOverlay === "function")
+                    ? DiskStore.captureOverlay() : Promise.resolve({});
+                imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
+            } catch (err) {
+                return Promise.reject(err);
             }
 
-            devices = (typeof iopage !== "undefined" &&
-                typeof iopage.snapshotDevices === "function")
-                ? iopage.snapshotDevices() : null;
-            punchtape = (typeof window !== "undefined" && window.paperTape &&
-                typeof window.paperTape.snapshot === "function")
-                ? window.paperTape.snapshot() : null;
-            readertape = (typeof window !== "undefined" && window.tapeReader &&
-                typeof window.tapeReader.snapshot === "function")
-                ? window.tapeReader.snapshot() : null;
-            vt52 = (typeof window !== "undefined" && window.vt52SnapshotAll &&
-                typeof window.vt52SnapshotAll === "function")
-                ? window.vt52SnapshotAll() : null;
-            teletypepaper = (typeof window !== "undefined" && window.g60printer &&
-                typeof window.g60printer.snapshot === "function")
-                ? window.g60printer.snapshot() : null;
-            panel = capturePanelState();
-            profile = captureConfig();
-            mountmap = captureMountMap();
-            page = capturePage();
-
-            overlayPromise = (typeof DiskStore !== "undefined" &&
-                typeof DiskStore.captureOverlay === "function")
-                ? DiskStore.captureOverlay() : Promise.resolve({});
-            imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
-        } catch (err) {
-            capturePause.release();
-            return Promise.reject(err);
-        }
-
-        return Promise.all([overlayPromise, imageVersionsPromise]).then(function (parts) {
-            var overlay = parts[0];
-            var versions = parts[1];
-            var manifest = {
-                schemaVersion: SCHEMA_VERSION,
-                yaPDPVersion: currentYaPDPVersion(),
-                base: null,
-                device: name || "live",
-                label: opts.label || name || "live machine",
-                createdAt: capturedAt,
-                profile: profile,
-                imageFingerprints: imageFingerprints,
-                imageVersions: versions,
-                cpu: cpu,
-                devices: devices,
-                punchtape: punchtape,
-                readertape: readertape,
-                vt52: vt52,
-                teletypepaper: teletypepaper,
-                panel: panel,
-                mounted: mounted,
-                mountmap: mountmap,
-                overlay: serializeOverlay(overlay),
-                page: page,
-                steps: null,
-                stepsMessage: opts.description || null,
-            };
-            if (opts.screenshot) manifest.screenshot = opts.screenshot;
-            return collectEmbeddedResources(mounted, versions, embeddedSources, false, true).then(function (resources) {
-                manifest.embeddedImages = resources.embeddedImages;
-                var packed = StateFormat.pack(manifest, memoryWords, resources.blobs,
-                    { digests: StateFormat.knownBlobDigests(manifest.imageFingerprints,
-                        resources.embeddedImages) });
-                return gzipCompress(packed).then(function (bytes) {
-                    return bytes;
-                }, function () {
-                    return packed;
+            return Promise.all([overlayPromise, imageVersionsPromise]).then(function (parts) {
+                var overlay = parts[0];
+                var versions = parts[1];
+                var manifest = {
+                    schemaVersion: SCHEMA_VERSION,
+                    yaPDPVersion: currentYaPDPVersion(),
+                    base: null,
+                    device: name || "live",
+                    label: opts.label || name || "live machine",
+                    createdAt: capturedAt,
+                    profile: profile,
+                    imageFingerprints: imageFingerprints,
+                    imageVersions: versions,
+                    cpu: cpu,
+                    devices: devices,
+                    punchtape: punchtape,
+                    readertape: readertape,
+                    vt52: vt52,
+                    teletypepaper: teletypepaper,
+                    panel: panel,
+                    mounted: mounted,
+                    mountmap: mountmap,
+                    overlay: serializeOverlay(overlay),
+                    page: page,
+                    steps: null,
+                    stepsMessage: opts.description || null,
+                };
+                if (opts.screenshot) manifest.screenshot = opts.screenshot;
+                return collectEmbeddedResources(mounted, versions, embeddedSources, false, true).then(function (resources) {
+                    manifest.embeddedImages = resources.embeddedImages;
+                    var packed = StateFormat.pack(manifest, memoryWords, resources.blobs,
+                        { digests: StateFormat.knownBlobDigests(manifest.imageFingerprints,
+                            resources.embeddedImages) });
+                    return gzipCompress(packed).then(function (bytes) {
+                        return bytes;
+                    }, function () {
+                        return packed;
+                    });
                 });
             });
         }).then(function (bytes) {

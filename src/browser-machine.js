@@ -1330,6 +1330,32 @@
                 item.fn.apply(null, item.args);
             }
         },
+        // Freeze the callback side of disk I/O while SnapshotStore holds its
+        // host-pause lease. A provider read only queues a CPU-context callback;
+        // the callback may itself start another cache miss, so repeat until
+        // both the DiskService continuation set and callback queue are empty.
+        quiesceDiskIO: async function () {
+            while (true) {
+                await machine.disk.waitForIdle();
+                iopage.processPendingCallbacks();
+                if (machine.disk.pendingIOCount() === 0 && pendingCallbacks.length === 0) {
+                    return;
+                }
+            }
+        },
+        // Move every dirty DiskService cache block through its provider into
+        // DiskStore before SnapshotStore captures the persistent overlay.
+        flushDirtyDisks: function () {
+            var drives = machine.disk.drives || {};
+            var pending = [];
+            Object.keys(drives).forEach(function (url) {
+                var drive = drives[url];
+                if (drive && drive.dirty && drive.dirty.size > 0) {
+                    pending.push(machine.disk.flushDrive(url));
+                }
+            });
+            return Promise.all(pending).then(function () {});
+        },
         processPendingTimers: function () {
             // Due device deadlines run here, in CPU context. drain() returns
             // immediately without reading the clock while the queue is empty.
