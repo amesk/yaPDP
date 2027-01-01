@@ -353,14 +353,14 @@ var SnapshotStore = (() => {
     }
 
     function capture(name, steps, stepsMessage) {
-        var capturePause = beginCapturePause();
-        var prevRunState = capturePause.previousRunState;
-
-        return prepareCapture().then(function () {
+        return SnapshotService.captureLiveState({
+            acquirePause: function () { return beginCapturePause().release; },
+            prepareCapture: prepareCapture,
+            capture: function () {
             // Draining a pending device completion can wake the guest from
             // WAIT. The snapshot must record the run state after that callback,
             // not the pre-drain state captured when the pause lease was taken.
-            prevRunState = CPU.runState;
+            var prevRunState = CPU.runState;
             var memoryPromise, overlayPromise, imageVersionsPromise;
             var snap;
             try {
@@ -445,12 +445,7 @@ var SnapshotStore = (() => {
                 snap.memBytes = snap.memory.data.byteLength || 0;
                 return snap;
             });
-        }).then(function (result) {
-            capturePause.release();
-            return result;
-        }, function (err) {
-            capturePause.release();
-            throw err;
+            }
         });
     }
 
@@ -1643,13 +1638,13 @@ var SnapshotStore = (() => {
     // Machine-state dialog's Export path is untouched.
     function exportBytes(name, opts) {
         opts = opts || {};
-        var capturePause = beginCapturePause();
-        var prevRunState = capturePause.previousRunState;
-
-        return prepareCapture().then(function () {
+        return SnapshotService.captureLiveState({
+            acquirePause: function () { return beginCapturePause().release; },
+            prepareCapture: prepareCapture,
+            capture: function () {
             // A drained completion may have changed WAIT to RUN; capture the
             // state at the actual quiescent boundary.
-            prevRunState = CPU.runState;
+            var prevRunState = CPU.runState;
             var mounted, imageFingerprints, cpu, memoryWords, embeddedSources;
             var devices, punchtape, readertape, vt52, teletypepaper;
             var panel, profile, mountmap, page, overlayPromise, imageVersionsPromise;
@@ -1737,12 +1732,7 @@ var SnapshotStore = (() => {
                     });
                 });
             });
-        }).then(function (bytes) {
-            capturePause.release();
-            return bytes;
-        }, function (err) {
-            capturePause.release();
-            throw err;
+            }
         });
     }
 
