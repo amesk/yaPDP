@@ -113,6 +113,7 @@
     var timer = null;     // START-mode feed timer
     var timerDueAt = 0;   // wall-clock deadline for the START timer
     var pausedStartRemaining = null;
+    var restoredStartWaitMs = null;
     var lastFeed = 0;     // timestamp of the last fed byte (AUTO pacing)
     var pendingAuto = false; // an AUTO feed is owed (pacing delay running)
     var autoTimer = null; // AUTO pacing timer (separate from START motor timer)
@@ -437,10 +438,12 @@
             autoTimer = null;
             autoDueAt = 0;
             pendingAuto = false;
-            pausedStartRemaining = null;
+            var firstStartDelay = restoredStartWaitMs;
+            restoredStartWaitMs = null;
+            pausedStartRemaining = readerEmulationPaused ? firstStartDelay : null;
             pausedAutoRemaining = null;
             restoredAutoWaiting = false;
-            startTimer();
+            startTimer(firstStartDelay);
         } else if (mode === 'auto') {
             stopTimer();
             if (readerEmulationPaused) {
@@ -459,7 +462,10 @@
             }
             if (window.ttyMode === 'local') {
                 restoredAutoWaiting = false;
-                startTimer(); // LOCAL: no DL11 handshake — printer-paced
+                var firstLocalDelay = restoredStartWaitMs;
+                restoredStartWaitMs = null;
+                pausedStartRemaining = readerEmulationPaused ? firstLocalDelay : null;
+                startTimer(firstLocalDelay); // LOCAL: no DL11 handshake — printer-paced
             } else if (restoredAutoWaiting) {
                 // The saved DL11 may still contain the previously fed byte.
                 // Wait for its drain notification instead of feeding a duplicate.
@@ -564,6 +570,12 @@
             bytes: Array.prototype.slice.call(tapeBytes),
             pos: pos,
             mode: window.ttyReaderMode || 'stop',
+            startWaitMs: (window.ttyReaderMode === 'start' ||
+                (window.ttyReaderMode === 'auto' && window.ttyMode === 'local'))
+                ? (readerEmulationPaused && pausedStartRemaining !== null
+                    ? pausedStartRemaining
+                    : (timer !== null ? Math.max(0, timerDueAt - Date.now()) : 0))
+                : 0,
             xoffPaused: typeof window.getTtyReaderXoffPaused === 'function'
                 ? window.getTtyReaderXoffPaused() : false,
             pendingAuto: pendingAuto,
@@ -597,6 +609,8 @@
         lastFeed = typeof snap.elapsedSinceLastFeed === 'number'
             ? Date.now() - Math.max(0, snap.elapsedSinceLastFeed) : 0;
         pendingAuto = snap.pendingAuto === true;
+        restoredStartWaitMs = typeof snap.startWaitMs === 'number'
+            ? Math.max(0, snap.startWaitMs) : null;
         autoDueAt = pendingAuto
             ? Date.now() + Math.max(0, Number(snap.autoWaitMs) || 0) : 0;
         restoredAutoWaiting = mode === 'auto' && window.ttyMode !== 'local' &&

@@ -184,6 +184,8 @@ function loadReaderTimerHarness() {
   h.handlers["tape-reader"].pause();
   assert.strictEqual(h.timers.size, 0, "host pause cancels START feed timer");
   assert.strictEqual(h.reader.snapshot().pos, 0, "no byte is consumed while paused");
+  assert.strictEqual(h.reader.snapshot().startWaitMs, startRemaining - 40,
+    "the snapshot preserves the remaining START interval while paused");
   h.advance(1000);
   h.handlers["tape-reader"].resume();
   const resumedStart = Array.from(h.timers.values())[0];
@@ -191,6 +193,14 @@ function loadReaderTimerHarness() {
     "START resumes with the saved remaining delay");
   h.fireNext();
   assert.strictEqual(h.reader.snapshot().pos, 1, "START feeds after its remaining delay");
+
+  const restored = loadReaderTimerHarness();
+  restored.reader.restore({
+    bytes: [0x61, 0x62], pos: 0, mode: "start",
+    startWaitMs: 37, pendingAuto: false
+  });
+  assert.strictEqual(Array.from(restored.timers.values())[0].due - restored.now(), 37,
+    "restoring a snapshot preserves the remaining START interval");
 
   const a = loadReaderTimerHarness();
   a.reader.loadBytes(new Uint8Array([0x51, 0x52, 0x53]));
