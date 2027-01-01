@@ -38,6 +38,17 @@ async function testCaptureHoldsLeaseAcrossPrepareAndFinalization() {
     assert.strictEqual(events[events.length - 1], "pause.release");
 }
 
+async function testCaptureRejectsMissingPauseLease() {
+    const events = [];
+    await assert.rejects(SnapshotService.captureLiveState({
+        acquirePause() { events.push("pause.acquire"); return null; },
+        prepareCapture() { events.push("prepare"); },
+        capture() { events.push("capture"); },
+    }), /must return a release function/);
+    assert.deepStrictEqual(events, ["pause.acquire"],
+        "capture must not proceed without an owned pause lease");
+}
+
 async function testCaptureReleasesExactlyOnceOnEveryFailurePath() {
     for (const failure of ["prepare-sync", "prepare-async", "capture-sync", "capture-async"]) {
         let releases = 0;
@@ -156,6 +167,7 @@ async function testPreflightFailureDoesNotEnterFailClosedMutationPath() {
 
 async function run() {
     await testCaptureHoldsLeaseAcrossPrepareAndFinalization();
+    await testCaptureRejectsMissingPauseLease();
     await testCaptureReleasesExactlyOnceOnEveryFailurePath();
     await testRestorePreflightRefusalDoesNotMutateOrHalt();
     await testRestoreOrdersBarrierMutationReleaseAndPresentation();
