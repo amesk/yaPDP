@@ -229,6 +229,15 @@ function loadReaderTimerHarness() {
     "AUTO resumes with the saved remaining pacing delay");
   a.fireNext();
   assert.strictEqual(a.reader.snapshot().pos, 2, "AUTO feeds after the remaining delay");
+  const immediate = loadReaderTimerHarness();
+  immediate.reader.loadBytes(new Uint8Array([0x31, 0x32]));
+  immediate.handlers["tape-reader"].pause();
+  immediate.reader.setMode("auto");
+  assert.strictEqual(immediate.reader.snapshot().pos, 0,
+    "AUTO engagement while paused does not feed");
+  immediate.handlers["tape-reader"].resume();
+  assert.strictEqual(immediate.reader.snapshot().pos, 1,
+    "an immediate AUTO byte is delivered on resume without an extra motor delay");
   console.log("OK  reader START/AUTO timers preserve their remaining delay across host pause");
 }
 

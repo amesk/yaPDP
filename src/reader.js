@@ -375,10 +375,17 @@
             pendingAuto && !restoredAutoWaiting) {
             var remaining = pausedAutoRemaining === null ? 0 : pausedAutoRemaining;
             pausedAutoRemaining = null;
-            // Shift lastFeed so time spent host-paused does not consume the
-            // remaining reader-motor pacing interval.
-            lastFeed = Date.now() - Math.max(0, currentDelay() - remaining);
-            autoFeed();
+            if (remaining <= 0) {
+                // A due/immediate AUTO byte is released as soon as virtual
+                // time resumes; do not turn a zero remainder into a full delay.
+                pendingAuto = false;
+                if (canFeedNow()) feedByte();
+            } else {
+                // Shift lastFeed so time spent host-paused does not consume the
+                // remaining reader-motor pacing interval.
+                lastFeed = Date.now() - Math.max(0, currentDelay() - remaining);
+                autoFeed();
+            }
         }
         pausedStartRemaining = null;
         pausedAutoRemaining = null;
