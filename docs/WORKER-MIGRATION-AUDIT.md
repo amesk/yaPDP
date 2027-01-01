@@ -924,3 +924,26 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 - No further confirmed race was found in these paths in this audit pass.
 
 **Remaining audit:** inspect host-side image import/delete and source identity/version metadata during an in-progress export; inspect VT100/other terminal snapshots not covered by VT52; then reconcile the Snapshot Service extraction boundary against the characterized capture and restore lifecycle. Preserve serialized formats. PR #252 remains open and unmerged pending explicit approval.
+
+
+### 11.32 IndexedDB overlay snapshot consistency and terminal presentation dependency (2027-01-01)
+
+**Full CI #1266:** [run 53150285825](https://github.com/amesk/yaPDP/actions/runs/53150285825), exact code HEAD `ed0c09faa9b9d3230accdbe4c942a80131365950`: Node 20 unit, Node 22 unit and every E2E suite passed.
+
+**DiskStore IndexedDB race**
+- `captureOverlay()` previously awaited missing blocks one by one, each potentially using a separate IndexedDB read transaction. A concurrent `clear(url)` could commit between reads and leave the captured overlay containing only a subset of the blocks that existed at capture start.
+- Added a multi-block regression for a clear racing with capture.
+- The implementation now freezes membership, fingerprints and cache-resident bytes synchronously, then reads all cache-missing blocks in one readonly IndexedDB transaction. This gives the IndexedDB portion one consistent transaction view relative to readwrite clears.
+- Returned block bytes are copied; serialized snapshot structure is unchanged.
+
+**Terminal boundary**
+- VT100 derives from VT52 and is included through the shared registered-terminal snapshot collector.
+- `TerminalCore.snapshot()` synchronously captures logical terminal state.
+- Hardcopy mode still reads/writes its text and scroll state directly through a DOM `textarea`. This is an architectural presentation dependency, not a race found under the capture pause lease. It must be addressed separately by moving hardcopy state into Terminal Core and leaving textarea as a view/adapter.
+
+**Snapshot Service extraction seam**
+- Capture orchestration must preserve the temporary pause lease, I/O drain and dirty-provider flush before sampling, immutable media/overlay capture boundaries, and cleanup on every failure path.
+- Restore orchestration must preserve compatibility preflight, optional replace-not-merge MountMap application, first-live-mutation HALT barrier, fail-closed behavior after partial mutation, media/provider/overlay restoration, drive-mechanics reconciliation and CPU run-state release only after success.
+- Keep compression/serialization, IndexedDB, media loading and browser persistence as host-side adapters. Keep the existing SnapshotStore facade and serialized format compatible.
+
+**Next task:** specify the host-independent Snapshot Service contract and map all current SnapshotStore callers before extracting implementation. Contract must cover dependencies, capture preparation, immutable payload ownership, restore preflight, mutation barrier, failure/cancellation semantics and run-state release. Validate against existing tests first; no format change or broad refactor in the contract step. PR #252 remains open and unmerged pending explicit approval.
