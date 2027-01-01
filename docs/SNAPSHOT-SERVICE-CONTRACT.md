@@ -1,7 +1,7 @@
 # Snapshot Service contract (proposed)
 
-Date: 2027-01-01  
-Scope: architectural contract for extracting snapshot orchestration from `src/snapshots.js`. This document describes the behavior already characterized by the current implementation and the compatibility requirements for a future extraction. It does not authorize a format change or an immediate broad refactor.
+Date: 2027-01-02  
+Scope: contract and implementation record for the initial extraction of snapshot orchestration from `src/snapshots.js`. The first host-independent sequencing module is now implemented in `src/snapshot-service.js`; the browser-facing `SnapshotStore` facade and host adapters remain in `src/snapshots.js`. This does not authorize a format change or a broad persistence/UI refactor.
 
 ## 1. Boundary and ownership
 
@@ -184,3 +184,26 @@ This table is the implementation map for the first extraction. It deliberately d
 - Restore preflight is allowed to prepare media caches, but MountMap replacement and all live runtime changes remain behind one explicit mutation barrier.
 - The current presentation restore sequence runs synchronously in the same Promise continuation after CPU run-state restoration. The service must preserve that exact sequence and keep the outer fail-closed catch active until it has completed.
 - The first extraction should not move the helper implementations wholesale. It should move sequencing into a new module and pass narrow callbacks for effects; adapter implementations can remain in `snapshots.js` initially.
+
+
+## 10. Initial orchestration extraction — implemented (2027-01-02)
+
+The first minimal extraction is implemented. `src/snapshot-service.js` is loaded before `src/snapshots.js` by `pdp11.html` and exposes two operations through a small UMD/CommonJS wrapper:
+
+- `captureLiveState(ports)`: validates `acquirePause`, `prepareCapture` and `capture`; acquires the pause lease synchronously; invokes `prepareCapture` synchronously (so synchronous setup errors are observed at the original call boundary); awaits preparation and then the path-specific capture/finalizer; releases the lease exactly once on success or covered synchronous/asynchronous failure.
+- `restoreLiveState(ports, snapshot)`: validates the semantic ports and `haltState`; runs preflight before reading/changing CPU run state; a result other than literal `true` is a refusal and returns `false`; on acceptance it samples the previous run state, crosses the HALT barrier, awaits machine-state application, resolves and assigns the restored run state, then invokes synchronous presentation restoration. Any error after the mutation barrier reasserts HALT; preflight refusal/failure does not enter that fail-closed mutation path.
+
+**Facade wiring and ownership**
+
+- `SnapshotStore.capture()` and live `exportBytes()` both call `captureLiveState()`. Their finalizers remain separate and continue to own their existing record/container formats, memory compression, overlay/resource packaging and image-version work.
+- `restoreApply()` calls `restoreLiveState()` with adapters for media preflight, CPU run-state access, machine/media/overlay mutation and presentation restoration. `restore()`, compatibility policy, transport/decoding, QuickBoot/startup quiescence, operator-supplied-image workflow and post-restore caller work remain outside the service.
+- The service module itself contains no DOM, IndexedDB, fetch, storage, compression or UI operations. Those effects remain behind callbacks in the browser facade.
+- Snapshot schema, state-container format, public `SnapshotStore` entry points and caller-specific preflight quiescence were not intentionally changed. Restore remains non-atomic; no rollback was added.
+
+**Focused regression coverage**
+
+`tests/snapshot-service.test.js` is registered in `tools/run-tests.js` and covers: lease lifetime across async preparation/finalization; exactly-once release on synchronous/asynchronous preparation and capture failures; preflight refusal without mutation; restore barrier/order and historical run-state-before-presentation ordering; fail-closed machine and late presentation errors; and preflight failure preserving the prior run state. Existing snapshot and E2E tests remain enabled. Isolated VM harnesses load the actual service module rather than stubbing its behavior.
+
+**Full CI #1296:** [run 53202808869](https://github.com/amesk/yaPDP/actions/runs/53202808869), exact HEAD `21e887a4a5f67d318c9930f79da84b1aed7cfc53`: Node 20 unit tests, Node 22 unit tests and every E2E suite all passed.
+
+**Next exact task:** perform a focused integration audit of the extracted boundary against all production page entry points and the `capture()` / `exportBytes()` / `restoreApply()` call sites. Confirm every page that loads `snapshots.js` also loads `snapshot-service.js` first, and add/adjust tests only for a demonstrated gap. Do not expand the service into codecs, IndexedDB, media loading, persistence or UI. PR #252 remains open and unmerged pending explicit user approval.
