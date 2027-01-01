@@ -47,10 +47,24 @@ async function run() {
     // Start a real DiskService cache miss while the guest is in WAIT.
     const transfer = machine.disk.io(controlBlock, OP_READ, 0, 0, 2, null);
     await started;
+    assert.strictEqual(typeof machine.disk.waitForIdle, "function",
+        "DiskService exposes a barrier for outstanding provider continuations");
+    assert.strictEqual(machine.disk.pendingIOCount(), 1,
+        "the provider cache miss is visible as pending I/O");
+    let becameIdle = false;
+    const idle = machine.disk.waitForIdle().then(() => { becameIdle = true; });
+    await Promise.resolve();
+    assert.strictEqual(becameIdle, false,
+        "waitForIdle does not resolve while the provider read is outstanding");
     assert.strictEqual(cpu.runState, 2, "guest remains in WAIT during provider I/O");
     assert.strictEqual(pending.length, 0, "no completion exists before the provider resolves");
 
     releaseRead(new Uint8Array([0x34, 0x12]));
+    await idle;
+    assert.strictEqual(machine.disk.pendingIOCount(), 0,
+        "the cache-miss continuation leaves the pending set after callback enqueue");
+    assert.strictEqual(pending.length, 1,
+        "waitForIdle resolves only after the CPU-context continuation is queued");
     await transfer;
     // The async cache-miss continuation is now queued for CPU-context
     // execution. It must not mutate guest memory or the RK11 controller yet.

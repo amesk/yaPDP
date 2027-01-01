@@ -69,6 +69,12 @@
         constructor(host = {}) {
             this.host = host;
             this.drives = {}; // url -> { provider, cache: [], dirty: Set }
+            // Provider reads may finish while the CPU is host-paused. Track
+            // the complete cache-miss continuation through callback enqueue,
+            // not just provider.readBlock(), so waitForIdle() cannot resolve
+            // in the microtask gap before the CPU callback becomes visible.
+            this.pendingIO = new Set();
+            this.idleWaiters = [];
         }
 
         /** mountDrive(url, provider) — attach a block provider. */
@@ -156,6 +162,36 @@
             }
             drive.dirty.clear();
             await Promise.all(pending);
+        }
+
+        /**
+         * waitForIdle() — resolve after every outstanding cache-miss
+         * continuation has enqueued its CPU-context callback. It does not
+         * dispatch callbacks; the host must drain those before taking a
+         * machine snapshot. New I/O started by a drained callback is observed
+         * by the next waitForIdle() call.
+         */
+        waitForIdle() {
+            if (this.pendingIO.size === 0) return Promise.resolve();
+            return new Promise((resolve) => this.idleWaiters.push(resolve));
+        }
+
+        _trackPendingIO(promise) {
+            this.pendingIO.add(promise);
+            promise.then(() => this._settlePendingIO(promise),
+                () => this._settlePendingIO(promise));
+        }
+
+        _settlePendingIO(promise) {
+            this.pendingIO.delete(promise);
+            if (this.pendingIO.size !== 0) return;
+            const waiters = this.idleWaiters.splice(0);
+            waiters.forEach((resolve) => resolve());
+        }
+
+        /** pendingIOCount() — in-flight cache-miss continuations. */
+        pendingIOCount() {
+            return this.pendingIO.size;
         }
 
         /** dirtyBlockCount(url) — for diagnostics/tests. */
@@ -294,16 +330,17 @@
 
             // --- Cache miss path ---
             if (count > 0) {
-                try {
-                    await this._loadBlock(controlBlock, block);
+                const continuation = this._loadBlock(controlBlock, block).then(() => {
                     if (host.scheduleCallback) {
                         host.scheduleCallback(this.io.bind(this), controlBlock, operation, position, address, count, options, activityToken);
                     }
-                } catch (err) {
+                }, () => {
                     if (host.scheduleCallback) {
                         host.scheduleCallback(controlBlock.callback, controlBlock, 9, position, address, count, options); // Network/fetch error
                     }
-                }
+                });
+                this._trackPendingIO(continuation);
+                await continuation;
                 return;
             }
 
