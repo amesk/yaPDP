@@ -740,3 +740,13 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - No production code was changed in this step. This is a boundary proposal, not authorization for a broad extraction.
 - Important preserved nuance: direct `restore(snap)` may allow the old guest to run during asynchronous media preflight; QuickBoot and startup callers quiesce earlier. The central HALT barrier remains immediately before the first live mutation.
 - Exact next task: review the proposed port list against each current helper and caller; identify which helpers are orchestration versus host adapters, and check whether capture's path-specific finalizers can use the same lease wrapper without changing release timing. Then add focused service-boundary tests and extract only the orchestration. Keep all existing facade signatures, formats and E2E coverage. Do not merge PR #252 without explicit approval.
+
+
+## Snapshot Service source mapping (2027-01-01)
+
+- Reviewed current `src/snapshots.js` capture, export, restore, transport and supplied-image paths against the proposed service seam.
+- Added §9 to `docs/SNAPSHOT-SERVICE-CONTRACT.md`, mapping each current helper to service orchestration, runtime/media/persistence/presentation ports, or facade/caller policy.
+- Key boundary: move sequencing, not helper implementations wholesale. `capture()` and `exportBytes()` share the capture lease and owned-state boundary but retain distinct facade finalizers. `restoreApply()` is the restore orchestration candidate; decoding, transport, compatibility dialogs and operator workflows remain outside.
+- Mutable memory/media/overlay payloads must be owned before asynchronous finalization. Restore preflight may stage media but cannot mutate live machine state before the HALT barrier. The outer fail-closed catch remains active through synchronous presentation restoration.
+- Mapping commit: `c597bb8030ca95ba020a2b0b36d9636b1ace41ec` (`docs: map Snapshot Service ports to production helpers`).
+- Next exact task: implement the smallest pure orchestration module with injected ports and service-level tests. Start with capture lease lifetime/release semantics and restore preflight/barrier/order/failure semantics; keep the existing `SnapshotStore` facade wired to current adapters. Do not move codecs, IndexedDB, UI, or media fetching. CI for the mapping commit must be checked before further changes.
