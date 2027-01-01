@@ -750,3 +750,15 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Mutable memory/media/overlay payloads must be owned before asynchronous finalization. Restore preflight may stage media but cannot mutate live machine state before the HALT barrier. The outer fail-closed catch remains active through synchronous presentation restoration.
 - Mapping commit: `c597bb8030ca95ba020a2b0b36d9636b1ace41ec` (`docs: map Snapshot Service ports to production helpers`).
 - Next exact task: implement the smallest pure orchestration module with injected ports and service-level tests. Start with capture lease lifetime/release semantics and restore preflight/barrier/order/failure semantics; keep the existing `SnapshotStore` facade wired to current adapters. Do not move codecs, IndexedDB, UI, or media fetching. CI for the mapping commit must be checked before further changes.
+
+
+## Latest handoff — initial Snapshot Service extraction implemented (2027-01-02)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Exact implementation HEAD: `21e887a4a5f67d318c9930f79da84b1aed7cfc53`.
+- Added `src/snapshot-service.js`, a host-independent sequencing module with capture-lease and restore-barrier operations. `src/snapshots.js` retains the browser-facing `SnapshotStore` facade and supplies host adapters.
+- `capture()` and live `exportBytes()` now share only the capture lease/preparation wrapper; their finalizers and serialized outputs remain separate. `restoreApply()` delegates sequencing to the service; version policy, media preflight implementation, transport/codecs, persistence and UI remain in the facade/adapters.
+- Added `tests/snapshot-service.test.js` to the canonical runner. Four isolated snapshot VM harnesses were updated to load the real service module; `pdp11.html` loads it before `snapshots.js`.
+- Full CI #1296: [run 53202808869](https://github.com/amesk/yaPDP/actions/runs/53202808869) — Node 20 unit, Node 22 unit and every E2E suite all **passed** on the exact HEAD above.
+
+**Next exact task:** audit production entry points for `snapshots.js` and verify that each loads `snapshot-service.js` first; then check the three facade integrations against the characterized ordering and Promise/result behavior. Keep the service narrow. Do not move codecs, IndexedDB, media loading, persistence or UI. Preserve serialized formats. PR #252 remains unmerged until explicit user approval.
