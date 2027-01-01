@@ -79,6 +79,59 @@ function loadReaderModule() {
   return sandbox.window.tapeReader;
 }
 
+function loadReaderTimerHarness() {
+  let now = 10000;
+  let nextId = 1;
+  const timers = new Map();
+  const handlers = {};
+  const root = {
+    ttyReaderCanFeed: true,
+    ttyReaderMode: "stop",
+    ttyMode: "line",
+    EmulationControl: {
+      isPaused: () => !!root._paused,
+      register(name, handler) {
+        handlers[name] = handler;
+        if (root._paused) handler.pause();
+        else if (handler["resume-if-needed"]) handler["resume-if-needed"]();
+      },
+    },
+    setTimeout(fn, delay) {
+      const id = nextId++;
+      timers.set(id, { fn, due: now + delay, delay });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+  };
+  root.window = root;
+  const sandbox = {
+    window: root,
+    document: undefined,
+    fzstd: undefined,
+    Config: { get: () => ({ teletypeSpeed: "authentic" }) },
+    Uint8Array, ArrayBuffer, TextDecoder,
+    Date: { now: () => now },
+    setTimeout: root.setTimeout,
+    clearTimeout: root.clearTimeout,
+    console,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(SOURCE_PATH, "utf8"), sandbox);
+  function fireNext() {
+    const next = Array.from(timers.entries()).sort((a, b) => a[1].due - b[1].due)[0];
+    if (!next) throw new Error("no timer is scheduled");
+    timers.delete(next[0]);
+    now = Math.max(now, next[1].due);
+    next[1].fn();
+  }
+  return {
+    reader: root.tapeReader, root, handlers, timers,
+    now: () => now,
+    advance: (ms) => { now += ms; },
+    fireNext,
+  };
+}
+
 // ------------------------------------------------------------------
 // 1. Pure bytesFromFile() behaviour
 // ------------------------------------------------------------------
@@ -118,7 +171,51 @@ function loadReaderModule() {
 }
 
 // ------------------------------------------------------------------
-// 2. Structural checks on the production sources
+// 2. Host-pause behaviour: START and AUTO preserve their remaining delay.
+// ------------------------------------------------------------------
+{
+  const h = loadReaderTimerHarness();
+  h.reader.loadBytes(new Uint8Array([0x41, 0x42, 0x43]));
+  h.reader.setMode("start");
+  const startTimer = Array.from(h.timers.values())[0];
+  assert.ok(startTimer, "START arms its motor timer");
+  const startRemaining = startTimer.due - h.now();
+  h.advance(40);
+  h.handlers["tape-reader"].pause();
+  assert.strictEqual(h.timers.size, 0, "host pause cancels START feed timer");
+  assert.strictEqual(h.reader.snapshot().pos, 0, "no byte is consumed while paused");
+  h.advance(1000);
+  h.handlers["tape-reader"].resume();
+  const resumedStart = Array.from(h.timers.values())[0];
+  assert.strictEqual(resumedStart.due - h.now(), startRemaining - 40,
+    "START resumes with the saved remaining delay");
+  h.fireNext();
+  assert.strictEqual(h.reader.snapshot().pos, 1, "START feeds after its remaining delay");
+
+  const a = loadReaderTimerHarness();
+  a.reader.loadBytes(new Uint8Array([0x51, 0x52, 0x53]));
+  a.reader.setMode("auto");
+  assert.strictEqual(a.reader.snapshot().pos, 1, "AUTO sends its first byte on engagement");
+  a.root.onConsoleInputDrained();
+  const autoTimer = Array.from(a.timers.values())[0];
+  assert.ok(autoTimer, "AUTO arms its pacing timer after input drain");
+  const autoRemaining = autoTimer.due - a.now();
+  a.advance(35);
+  a.handlers["tape-reader"].pause();
+  assert.strictEqual(a.timers.size, 0, "host pause cancels AUTO pacing timer");
+  assert.strictEqual(a.reader.snapshot().pos, 1, "AUTO does not feed while paused");
+  a.advance(900);
+  a.handlers["tape-reader"].resume();
+  const resumedAuto = Array.from(a.timers.values())[0];
+  assert.strictEqual(resumedAuto.due - a.now(), autoRemaining - 35,
+    "AUTO resumes with the saved remaining pacing delay");
+  a.fireNext();
+  assert.strictEqual(a.reader.snapshot().pos, 2, "AUTO feeds after the remaining delay");
+  console.log("OK  reader START/AUTO timers preserve their remaining delay across host pause");
+}
+
+// ------------------------------------------------------------------
+// 3. Structural checks on the production sources
 // ------------------------------------------------------------------
 {
   const html = fs.readFileSync(HTML_PATH, "utf8");
@@ -223,6 +320,8 @@ function loadReaderModule() {
   // reader.js itself: the AUTO signal listener is exposed, and the tape is
   // kicked through the punch tape's shared motion model, so both hanging tapes
   // swing alike.
+  assert.ok(src.includes('register("tape-reader"'),
+    "reader START/AUTO timers subscribe to host pause/resume");
   assert.ok(src.includes("window.onConsoleInputDrained = onDrained"),
     "reader.js exposes the drained listener");
   assert.ok(/window\.paperTape\.tapeKick\(\s*body,\s*1\s*\)/.test(
@@ -232,7 +331,7 @@ function loadReaderModule() {
 }
 
 // ------------------------------------------------------------------
-// 3. Optional browser behaviour probe (needs the dev server on :1170)
+// 4. Optional browser behaviour probe (needs the dev server on :1170)
 // ------------------------------------------------------------------
 async function browserProbe() {
   const puppeteer = require("puppeteer");
