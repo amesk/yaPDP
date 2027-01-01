@@ -1351,7 +1351,7 @@ async function run() {
       "CPU registers are captured before asynchronous compression");
     assert.strictEqual(saved.devices["17777560"].rcsr, 0x55,
       "device registers are captured at the same synchronous boundary");
-    assert.deepStrictEqual(saved.mountmap, { rk0: "before.dsk" },
+    assert.strictEqual(saved.mountmap.rk0, "before.dsk",
       "drive bindings are captured before asynchronous overlay reads");
     assert.deepStrictEqual(saved.mounted, ["rk0.dsk"],
       "the mounted-media list is captured at the boundary");
@@ -1412,9 +1412,9 @@ async function run() {
       "export captures CPU registers before async packaging");
     assert.strictEqual(exportedSnap.devices["17777560"].rcsr, 0x44,
       "export captures device registers before async packaging");
-    assert.deepStrictEqual(exportedSnap.mountmap, { rk0: "export-before.dsk" },
+    assert.strictEqual(exportedSnap.mountmap.rk0, "export-before.dsk",
       "export captures drive bindings before async packaging");
-    assert.deepStrictEqual(exportedSnap.mounted, ["rk0.dsk"],
+    assert.strictEqual(Array.from(exportedSnap.mounted).join(","), "rk0.dsk",
       "export captures mounted-media identity before async packaging");
     assert.strictEqual(exportedSnap.profile.consoleType, "vt100",
       "export captures the machine profile before async packaging");

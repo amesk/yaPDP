@@ -176,6 +176,7 @@ function loadReaderTimerHarness() {
 {
   const h = loadReaderTimerHarness();
   h.reader.loadBytes(new Uint8Array([0x41, 0x42, 0x43]));
+  h.root.ttyReaderMode = "start";
   h.reader.setMode("start");
   const startTimer = Array.from(h.timers.values())[0];
   assert.ok(startTimer, "START arms its motor timer");
@@ -204,6 +205,7 @@ function loadReaderTimerHarness() {
 
   const a = loadReaderTimerHarness();
   a.reader.loadBytes(new Uint8Array([0x51, 0x52, 0x53]));
+  a.root.ttyReaderMode = "auto";
   a.reader.setMode("auto");
   assert.strictEqual(a.reader.snapshot().pos, 1, "AUTO sends its first byte on engagement");
   a.root.onConsoleInputDrained();
@@ -232,6 +234,7 @@ function loadReaderTimerHarness() {
   const immediate = loadReaderTimerHarness();
   immediate.reader.loadBytes(new Uint8Array([0x31, 0x32]));
   immediate.handlers["tape-reader"].pause();
+  immediate.root.ttyReaderMode = "auto";
   immediate.reader.setMode("auto");
   assert.strictEqual(immediate.reader.snapshot().pos, 0,
     "AUTO engagement while paused does not feed");
