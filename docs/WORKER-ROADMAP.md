@@ -587,3 +587,26 @@ Full CI #1235, run ID `53061448301`, exact HEAD `90d25712b55692017dcd0505f8f67a0
 ### Exact next task
 
 Finish the Snapshot Service boundary audit on the capture side: establish whether CPU/RAM/device/media data are captured from one coherent machine instant; trace synchronous and asynchronous capture stages, their failure paths and the run-state restoration contract; identify whether the current HALT interval actually covers all data reads or whether a narrower capture barrier is needed. Add focused tests before changing implementation. Preserve serialized snapshot formats and keep codecs/persistence host-side.
+
+
+## Latest handoff — Snapshot capture quiescence and DiskStore overlay boundary (2027-01-01)
+
+**Verified PR HEAD:** `6e174ba1a54237630f65d8051e67811284794547`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1258:** [run 53134079766](https://github.com/amesk/yaPDP/actions/runs/53134079766) — Node 20 unit, Node 22 unit and every E2E suite all **passed** on this exact HEAD.
+
+### Capture-side consistency work
+
+- `capture()` and `exportBytes()` acquire a temporary `EmulationControl` pause lease and keep it through asynchronous capture preparation and overlay capture. The lease is separate from the persisted operator pause preference.
+- Capture preparation drains pending disk I/O and its CPU callbacks, then flushes dirty DiskService blocks through the mounted providers before taking the CPU/RAM/device/media snapshot and DiskStore overlay.
+- The captured CPU run state is sampled after the disk callback drain, because a completed disk operation may wake a CPU from WAIT to RUN.
+- DiskService write-back is tracked as in-flight work. Concurrent flushes of one drive share a Promise; dirty versions ensure a newer write to a block is not cleared by completion of an older write; failed writes retain dirty state for retry.
+- Added deterministic coverage for the capture barrier and in-flight write-back in `tests/snapshotstore.test.js` and `tests/disk-callback-wait.test.js`.
+- Audited `DiskStore.captureOverlay()`: resident cache blocks are copied synchronously at the capture boundary; IndexedDB is read asynchronously only for blocks absent from the in-memory cache. The IndexedDB persistence flush does not mutate the authoritative resident cache.
+- Added Test 9 in `tests/diskstore.test.js` to characterize overlay capture while an IndexedDB flush is pending, including that the captured bytes are copied at the boundary rather than read from a subsequently changed cache block.
+
+### Exact next task
+
+Continue the capture consistency audit beyond disk overlay: trace asynchronous memory compression, embedded media/resource capture, tape-reader and terminal/device snapshot state, and any host callbacks that can mutate captured state during the capture lease. Distinguish guest-time quiescence from host-side persistence and UI activity. Add focused tests for any demonstrated race before changing implementation. Preserve serialized snapshot formats; do not introduce rollback or broad service extraction without evidence.
+
+PR #252 remains open; do not merge without explicit user approval.
