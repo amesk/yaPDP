@@ -1015,3 +1015,14 @@ Correction:
 **Full CI #1278:** [run 53184471299](https://github.com/amesk/yaPDP/actions/runs/53184471299), exact implementation HEAD `4e89620c1f3c1008a96fae3ef8e3a1ad33d84e73`: Node 20, Node 22 and all E2E suites passed.
 
 PR #252 remains open/unmerged. Next: finish source-to-contract review and specify the narrow extraction seam before implementation moves.
+
+
+### 11.36 Snapshot Service: minimal extraction seam (2027-01-01)
+
+The proposed first extraction is deliberately limited to two orchestration operations: live capture under a temporary pause lease, and live restore with preflight/mutation/fail-closed ordering. `SnapshotStore` remains the browser compatibility facade. Capture finalization remains path-specific (`capture()/save()` versus `exportBytes()`); persistence, container/codec handling, embedded-resource collection, download/share policy and UI stay outside the service.
+
+The proposed injected ports cover capture lifecycle, restore preflight, ordered restore mutation, presentation restoration and synchronous fail-closed HALT. The service must not access browser globals or host APIs directly. Caller-specific preflight quiescence is preserved: QuickBoot/startup halt before preflight, direct restore may not. The central mutation barrier remains immediately before live state mutation.
+
+Documentation-only commit: `5e646a35aa01879249100570642afe494eabc4d4` (`docs: define minimal Snapshot Service extraction seam`). The preceding exact HEAD `5211580dbbdd1cdbb6af7f0365314e6bb39a7d24` passed CI #1279 in full (Node 20, Node 22, all E2E suites). CI for the new documentation commit must be checked separately.
+
+Next: map each current helper/caller to orchestration or adapter, test the proposed service boundary (including synchronous port throws, preflight refusal, exact ordering and late presentation failure), then extract only the proven orchestration. No production extraction or PR merge is implied by this audit entry.
