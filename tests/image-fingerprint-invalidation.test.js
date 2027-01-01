@@ -130,6 +130,8 @@ function buildSnapshotStoreSandbox(fingerprints, extra) {
     const sandbox = {
         console, Uint8Array, ArrayBuffer, Map, Set, Date, JSON, String, Number,
         setTimeout, Promise, Math,
+        // restoreApply builds its service port before preflight runs.
+        STATE_HALT: 0,
         indexedDB: makeFakeIndexedDB(),
         // The only DiskStore surface incompatibleImages() uses.
         DiskStore: {
