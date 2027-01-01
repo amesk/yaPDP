@@ -709,3 +709,23 @@ The previous fail-closed path covered failures during media/overlay restoration,
 `docs/SNAPSHOT-SERVICE-CONTRACT.md` records the capture boundary, caller-specific restore preflight quiescence, first-mutation HALT barrier, exact success finalization order and failure semantics. The contract now explicitly covers late synchronous presentation failures and points to Test 30. The hardcopy textarea-to-Terminal-Core split remains a separate task.
 
 **Exact next task:** continue the contract review against the production restore paths and tests, then define the smallest Snapshot Service extraction seam and its adapter contract. Do not extract implementation until the contract and caller map are internally consistent. Preserve serialized formats; keep codecs, IndexedDB, media loading and persistence host-side. PR #252 remains open pending explicit merge approval.
+
+
+## Latest handoff — QuickBoot post-restore failure boundary (2027-01-01)
+
+**Verified implementation HEAD:** `4e89620c1f3c1008a96fae3ef8e3a1ad33d84e73`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1278:** [run 53184471299](https://github.com/amesk/yaPDP/actions/runs/53184471299) — Node 20 unit, Node 22 unit and every E2E suite all passed on this exact HEAD.
+
+### QuickBoot restore/preview separation
+
+The state-link flow uses `SnapshotStore.loadFromUrl()`, which may continue with boot-image/preview work after the state has already been applied. Previously, a failure in that later work could enter the same error recovery as a refused restore and resume the pre-restore CPU run state over the newly restored machine.
+
+- Added regression coverage in `tests/quickboot-state-quiescence.test.js`: after `onApplied` marks successful state application, a subsequent preview failure must not resume the old guest.
+- `src/quickboot.js` now tracks `stateApplied`; previous-run-state recovery is only permitted before the snapshot has been applied.
+- CI #1278 verifies the change on exact HEAD `4e89620c1f3c1008a96fae3ef8e3a1ad33d84e73`.
+- Snapshot Service contract now documents this distinction between restore outcome and post-restore QuickBoot presentation/preview work.
+
+### Next exact task
+
+Complete a final source-to-contract review of the public SnapshotStore facade and its callers, especially whether post-restore notifications and preview loading are service responsibilities or caller orchestration. Then define the smallest extraction seam and its ports; do not move codecs, IndexedDB, media loading or UI policy into the host-independent service. Preserve snapshot formats and keep PR #252 open pending explicit merge approval.
