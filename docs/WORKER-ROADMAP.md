@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2026-12-31 (SnapshotStore and QuickBoot media-transition characterization accepted; implementation/test HEAD `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`; latest audit documentation commit `b913b706a31889e37b6d20d9edc43a214ab22058`; full CI #1222 green for the implementation/test HEAD; documentation CI pending).
+**Last reconciled:** 2027-01-01 (Snapshot Service contract review; late restore presentation failure fixed; full CI #1273 green on `0d970221482f2afeca586366a5a558979ff19422`; latest implementation/test HEAD recorded below).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -683,3 +683,29 @@ The proposed contract now records:
 **Exact next task:** review `docs/SNAPSHOT-SERVICE-CONTRACT.md` line-by-line against the current `src/snapshots.js` paths and focused tests. Resolve any mismatches (especially restore success finalization order, preflight media side effects, and caller-owned quiescence), then define the smallest extraction seam and its adapter contract. Do not move implementation until that review is complete. After extraction planning, continue to keep the hardcopy DOM/model split separate.
 
 PR #252 must remain open until explicit user approval to merge.
+
+
+## Latest handoff — late SnapshotStore restore failure closed (2027-01-01)
+
+**Verified implementation HEAD:** `0d970221482f2afeca586366a5a558979ff19422`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1273:** [run 53178167608](https://github.com/amesk/yaPDP/actions/runs/53178167608) — Node 20 unit, Node 22 unit and every E2E suite all **passed** on this exact HEAD.
+
+### Defect found during contract review
+
+The previous fail-closed path covered failures during media/overlay restoration, but not a synchronous exception in the final presentation callbacks. `restoreApply()` assigns the snapshot CPU run state after machine/media restoration and then invokes synchronous panel, paper-tape, tape-reader, terminal, printer and page restoration callbacks in the same Promise continuation. If one of those callbacks threw, the Promise rejected after the CPU had already been released from HALT.
+
+### Regression and fix
+
+- Added Test 30 in `tests/snapshotstore.test.js`: make the panel restore callback throw after the snapshot requests RUN; assert the restore rejects and CPU remains HALT.
+- Commit `832f23ecafb4f5b31c1ae365bb58fd2784394239` — `test: keep guest halted after presentation restore failure`.
+- Commit `0d970221482f2afeca586366a5a558979ff19422` — `fix: fail closed on late snapshot restore errors`.
+- `restoreApply()` now tracks whether live mutation has started and has an outer failure handler that reasserts HALT for every subsequent error, including synchronous presentation callback exceptions.
+- Preflight failures remain preflight failures: the new handler does not force HALT unless the live-mutation barrier was crossed.
+- Restore remains fail-closed but non-atomic; no rollback was added. Snapshot formats and public facade are unchanged.
+
+### Current Snapshot Service contract status
+
+`docs/SNAPSHOT-SERVICE-CONTRACT.md` records the capture boundary, caller-specific restore preflight quiescence, first-mutation HALT barrier, exact success finalization order and failure semantics. The contract now explicitly covers late synchronous presentation failures and points to Test 30. The hardcopy textarea-to-Terminal-Core split remains a separate task.
+
+**Exact next task:** continue the contract review against the production restore paths and tests, then define the smallest Snapshot Service extraction seam and its adapter contract. Do not extract implementation until the contract and caller map are internally consistent. Preserve serialized formats; keep codecs, IndexedDB, media loading and persistence host-side. PR #252 remains open pending explicit merge approval.
