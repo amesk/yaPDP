@@ -564,3 +564,26 @@ PR #252 must remain open until the user explicitly approves merging.
 Finish the Snapshot Service caller/barrier audit: enumerate every production caller of `restore()`, `restoreApply()` and `loadFromUrl()`; document whether it intentionally allows the old guest to continue during asynchronous image preflight or quiesces it at operation start; check failure/cancel paths and confirm the first-mutation HALT barrier cannot be bypassed. Then characterize capture-side consistency (CPU quiescence across synchronous and asynchronous memory/media capture) before extracting a Snapshot Service boundary. Preserve serialized formats and host-side codecs/persistence. Do not add rollback machinery absent a demonstrated requirement.
 
 PR #252 remains open; do not merge without explicit user approval.
+
+## Latest handoff — Snapshot restore entry-point quiescence (2027-01-01)
+
+**Verified PR HEAD:** `90d25712b55692017dcd0505f8f67a01349e803f`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1235:** [run 53061448301](https://github.com/amesk/yaPDP/actions/runs/53061448301) — Node 20 unit, Node 22 unit and every E2E suite all **passed**; exact HEAD matches the PR.
+
+### Restore caller audit and fix
+
+- Production restore entry paths were traced through `src/snapshots.js` and `src/quickboot.js`: QuickBoot state-link restore, startup pending-state image loading, and the operator-supplied-image retry after a compatibility refusal all converge on the SnapshotStore restore path.
+- QuickBoot state-link flow quiesces the old guest before its asynchronous state fetch. Startup pending-state loading runs during startup with the guest halted.
+- A compatibility refusal intentionally yields control to the operator before live restore mutation; the old guest can be running during that decision interval. This is distinct from the mutation phase, which is centrally halted by `restoreApply()` immediately before its first live mutation.
+- Found and fixed a gap in `acceptSuppliedImage()`: the operator-supplied replacement image was mounted into `DataLoader` before the retry's central restore barrier. The old guest could therefore execute briefly against replacement media. It now sets `CPU.runState = STATE_HALT` before `DataLoader.mount()`; successful restore alone releases the snapshot's saved run state, while refusal/failure remains fail-closed.
+- `tests/snapshot-supplied-image-quiescence.test.js` characterizes halt-before-mount, successful restoration of the snapshot run state, and remaining halted after retry failure.
+- Existing `tests/snapshotstore.test.js` Tests 23–25 continue to cover capture/export synchronous failure recovery and partial-restore fail-closed behavior.
+
+### Accepted CI
+
+Full CI #1235, run ID `53061448301`, exact HEAD `90d25712b55692017dcd0505f8f67a01349e803f`: Node 20 unit, Node 22 unit and every E2E suite passed. PR #252 remains open; do not merge without explicit user approval.
+
+### Exact next task
+
+Finish the Snapshot Service boundary audit on the capture side: establish whether CPU/RAM/device/media data are captured from one coherent machine instant; trace synchronous and asynchronous capture stages, their failure paths and the run-state restoration contract; identify whether the current HALT interval actually covers all data reads or whether a narrower capture barrier is needed. Add focused tests before changing implementation. Preserve serialized snapshot formats and keep codecs/persistence host-side.
