@@ -184,14 +184,14 @@ async function run() {
             "a newer write to the same block remains dirty after the older flush");
 
         let releaseSecondWrite;
-        flushDrive.provider.writeBlock = (block, bytes) =>
-            new Promise((resolve) => { releaseSecondWrite = () => {
-                flushCalls.push({ block, bytes: new Uint8Array(bytes) });
-                resolve();
-            }; });
+        let secondWriteBytes;
+        flushDrive.provider.writeBlock = (block, bytes) => {
+            secondWriteBytes = new Uint8Array(bytes);
+            return new Promise((resolve) => { releaseSecondWrite = resolve; });
+        };
         const secondFlush = flushMachine.disk.flushDrive("rk0.dsk");
         await Promise.resolve();
-        assert.strictEqual(flushCalls[1].bytes[0], 0x78,
+        assert.strictEqual(secondWriteBytes[0], 0x78,
             "the retry persists the newer cache contents");
         releaseSecondWrite();
         await secondFlush;
