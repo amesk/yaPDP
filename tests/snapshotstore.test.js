@@ -1376,6 +1376,7 @@ async function run() {
     let exportMounted = ["rk0.dsk"];
     exportSb.DataLoader.list = () => exportMounted.slice();
     const originalDisk = new Uint8Array([1, 2, 3, 4]);
+    const capturedDiskBytes = Array.from(originalDisk);
     exportSb.DataLoader.mount("rk0.dsk", originalDisk);
     exportSb.CPU.registerVal[0] = 0x1357;
     exportSb.CPU.memory[21] = 0x2468;
@@ -1402,6 +1403,10 @@ async function run() {
     exportMounted = ["rk1.dsk"];
     exportSb.DataLoader.mount("rk0.dsk", new Uint8Array([9, 9, 9, 9]));
     exportSb.Config.set({ consoleType: "vt52" });
+    // DataLoader exposes a mutable Uint8Array. Mutating the original buffer
+    // while export waits for asynchronous overlay/version work must not alter
+    // the bytes belonging to the already-established snapshot boundary.
+    originalDisk[0] = 0xff;
     finishExportOverlay({});
     const bytes = await exporting;
     assert.ok(bytes && bytes.length > 0);
@@ -1419,8 +1424,8 @@ async function run() {
     assert.strictEqual(exportedSnap.config.consoleType, "vt100",
       "export captures the machine profile before async packaging");
     assert.deepStrictEqual(Array.from(new Uint8Array(exportedSnap.embeddedResources["rk0.dsk"])),
-      Array.from(originalDisk),
-      "embedded media bytes come from the captured DataLoader reference");
+      capturedDiskBytes,
+      "embedded media bytes are copied at the snapshot boundary before async packaging");
     const exportDs = new DecompressionStream("gzip");
     const exportWriter = exportDs.writable.getWriter();
     exportWriter.write(new Uint8Array(exportedSnap.memory.data));
