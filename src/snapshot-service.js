@@ -48,8 +48,15 @@
             release();
         }
 
-        return Promise.resolve()
-            .then(function () { return ports.prepareCapture(); })
+        var prepared;
+        try {
+            prepared = ports.prepareCapture();
+        } catch (err) {
+            releaseOnce();
+            return Promise.reject(err);
+        }
+
+        return Promise.resolve(prepared)
             .then(function () { return ports.capture(); })
             .then(function (value) {
                 releaseOnce();
@@ -86,8 +93,13 @@
         }
 
         var mutationStarted = false;
-        return Promise.resolve()
-            .then(function () { return ports.preflight(snapshot); })
+        var preflight;
+        try {
+            preflight = ports.preflight(snapshot);
+        } catch (err) {
+            return Promise.reject(err);
+        }
+        return Promise.resolve(preflight)
             .then(function (proceed) {
                 if (proceed !== true) return false;
 
