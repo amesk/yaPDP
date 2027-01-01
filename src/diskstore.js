@@ -176,6 +176,63 @@ var DiskStore = (() => {
         });
     }
 
+    // Read every IndexedDB-backed block for one overlay capture in a SINGLE
+    // readonly transaction. A per-block sequence of transactions is not a
+    // stable snapshot: clear(url) could commit between two awaited reads and
+    // leave an export with only part of the overlay. IndexedDB gives this
+    // transaction one consistent view relative to later readwrite clears.
+    function getBlocksSnapshot(requests) {
+        if (!requests || requests.length === 0) return Promise.resolve({});
+        return openDB().then((d) => {
+            if (!d) return {};
+            return new Promise((resolve) => {
+                let tx;
+                try {
+                    tx = d.transaction(DB_STORE, "readonly");
+                } catch (err) {
+                    resolve({});
+                    return;
+                }
+                const out = {};
+                let remaining = requests.length;
+                let settled = false;
+                const finishOne = () => {
+                    remaining--;
+                    if (remaining <= 0 && !settled) {
+                        settled = true;
+                        resolve(out);
+                    }
+                };
+                tx.onerror = tx.onabort = () => {
+                    if (!settled) {
+                        settled = true;
+                        resolve(out);
+                    }
+                };
+                const store = tx.objectStore(DB_STORE);
+                requests.forEach((item) => {
+                    let req;
+                    try {
+                        req = store.get(blockKey(item.url, item.block));
+                    } catch (err) {
+                        finishOne();
+                        return;
+                    }
+                    req.onsuccess = () => {
+                        const payload = req.result;
+                        if (payload && matchOk(payload.v, item.fingerprint)) {
+                            let byUrl = out[item.url];
+                            if (!byUrl) byUrl = out[item.url] = {};
+                            byUrl[item.block] = new Uint8Array(payload.b);
+                        }
+                        finishOne();
+                    };
+                    req.onerror = finishOne;
+                });
+            });
+        });
+    }
+
     function dbDelete(key) {
         return openDB().then((d) => {
             if (!d) return Promise.resolve();
@@ -455,31 +512,53 @@ var DiskStore = (() => {
         const urls = new Set();
         pending.forEach((entry, url) => { if (entry.dirty.size > 0) urls.add(url); });
         savedIndex.forEach((set, url) => { if (set.size > 0) urls.add(url); });
-        const out = {};
+
+        // Freeze overlay membership, image identities and cache-resident bytes
+        // synchronously before any IndexedDB work can yield to the host.
+        const captures = [];
+        const idbRequests = [];
         for (const url of urls) {
             const entry = pending.get(url);
             const cb = entry ? entry.controlBlock : null;
             const wanted = new Set(savedIndex.get(url) || []);
             if (entry) entry.dirty.forEach((b) => wanted.add(b));
-            const blocks = {};
+            const capture = { url, fingerprint: fingerprintOf(url), blocks: {} };
+            captures.push(capture);
             for (const b of wanted) {
-                let bytes = null;
                 if (cb && cb.cache && cb.cache[b] !== undefined) {
-                    bytes = blockToBytes(cb.cache[b]);
+                    const bytes = blockToBytes(cb.cache[b]);
+                    if (bytes.length > 0) capture.blocks[b] = bytes;
                 } else {
-                    bytes = await getBlock(url, b); // undefined when stale
+                    idbRequests.push({
+                        url,
+                        block: b,
+                        fingerprint: capture.fingerprint
+                    });
                 }
-                // Skip blocks with zero length — they would overwrite the
-                // base image's data with nothing, causing filesystem blocks
-                // (inodes, directory entries) to appear empty after restore.
-                if (bytes !== undefined && bytes !== null && bytes.length > 0) {
-                    blocks[b] = bytes;
-                }
-            }
-            if (Object.keys(blocks).length > 0) {
-                out[url] = { v: fingerprintOf(url), blocks };
             }
         }
+
+        // All IDB-backed blocks share one readonly transaction. A concurrent
+        // clear is ordered after this transaction rather than being able to
+        // erase later blocks between sequential awaits.
+        const saved = await getBlocksSnapshot(idbRequests);
+        idbRequests.forEach((item) => {
+            const bytes = saved[item.url] && saved[item.url][item.block];
+            if (bytes && bytes.length > 0) {
+                const capture = captures.find((candidate) => candidate.url === item.url);
+                if (capture) capture.blocks[item.block] = bytes;
+            }
+        });
+
+        const out = {};
+        captures.forEach((capture) => {
+            if (Object.keys(capture.blocks).length > 0) {
+                out[capture.url] = {
+                    v: capture.fingerprint,
+                    blocks: capture.blocks
+                };
+            }
+        });
         return out;
     }
 
