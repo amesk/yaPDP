@@ -954,7 +954,7 @@ var QuickBoot = (function () {
             previousRunState = CPU.runState;
             CPU.runState = STATE_HALT;
         }
-        function resumePreviousRunState() {
+        // loadFromUrl() also awaits post-restore preview/image work. A failure\n        // there does not mean the machine restore was refused: onApplied marks\n        // the point after which the snapshot owns the CPU state.\n        var stateApplied = false;\n        function resumePreviousRunState() {
             // A refused state has not touched CPU/RAM. Restore the prior guest
             // mode, but do not override a deliberate operator state change.
             if (previousRunState !== null && typeof CPU !== "undefined" &&
