@@ -874,6 +874,7 @@ var SnapshotStore = (() => {
             window.__yapdpImagesReady &&
             typeof window.__yapdpImagesReady.whenReady === "function")
             ? window.__yapdpImagesReady.whenReady() : Promise.resolve();
+        var mutationStarted = false;
         return imagesReady.then(function () {
             // The state may need bytes this machine already has under another
             // name (a dropped copy). Adopt them BEFORE the network is asked:
@@ -899,6 +900,7 @@ var SnapshotStore = (() => {
             // succeeds. Any rejection after this point is deliberately fail-closed:
             // a partially applied snapshot must never resume the old or new guest.
             var previousRunState = CPU.runState;
+            mutationStarted = true;
             CPU.runState = STATE_HALT;
             applyStateMountMap(snap.mountmap);
             restoreCPU(snap.cpu);
@@ -1050,6 +1052,13 @@ var SnapshotStore = (() => {
                     return true;
                 });
             });
+        }).catch(function (err) {
+            // The restore is deliberately non-atomic. Once the first live
+            // mutation has begun, every failure path (including synchronous
+            // presentation callbacks after CPU run-state restoration) must
+            // leave the partially restored machine stopped.
+            if (mutationStarted) CPU.runState = STATE_HALT;
+            throw err;
         });
     }
 
