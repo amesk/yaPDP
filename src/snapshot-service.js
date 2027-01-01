@@ -39,7 +39,11 @@
         } catch (err) {
             return Promise.reject(err);
         }
-        if (typeof release !== "function") release = function () {};
+        if (typeof release !== "function") {
+            return Promise.reject(new TypeError(
+                "SnapshotService acquirePause() must return a release function"
+            ));
+        }
 
         var released = false;
         function releaseOnce() {
