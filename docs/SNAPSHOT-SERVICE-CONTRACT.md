@@ -151,3 +151,36 @@ Two details constrain the seam:
 The initial extraction should preserve existing public facade signatures and Promise outcomes. Before moving code, add service-level tests for lease cleanup (including synchronous port throws), refusal before mutation, exact restore ordering, late presentation failure, and no-resume fail-closed behavior. Then move only the orchestration; leave browser adapters and format/persistence helpers in their current modules until independently justified.
 
 This is a proposed seam, not an instruction to create a large generic framework. If a port cannot be tested independently or does not isolate a real host dependency, keep it out of the first extraction.
+
+
+## 9. Source-to-port mapping (reviewed against current `src/snapshots.js`)
+
+This table is the implementation map for the first extraction. It deliberately distinguishes orchestration from the operation behind each port.
+
+| Current helper / path | Classification | First-service treatment |
+|---|---|---|
+| `beginCapturePause()` | Host lifecycle adapter | Inject `acquireCaptureLease()`; service owns exactly-once release on success and every failure path. Keep fallback behavior in adapter. |
+| `prepareCapture()` | Host I/O adapter + orchestration precondition | Inject `prepareCaptureBoundary()` (disk I/O quiescence, callback dispatch, dirty-provider flush). Service awaits it while lease is held. |
+| `captureMounted()`, `captureImageFingerprints()`, `captureCPU()`, `captureMemory()` | Runtime/media state readers | Inject synchronous/async read operations; service owns when each is sampled. |
+| `captureConfig()`, `capturePanelState()`, `capturePage()`, terminal/tape/printer snapshot calls | Config/presentation state readers | Inject a single `capturePresentationState()`/configuration read port or narrow individual readers; keep DOM/window access in adapters. |
+| `captureMountMap()`, `captureImageSources()`, `captureImageVersions()` | Media identity and metadata adapters | Inject reads. Keep URL resolution, registry lookup and image metadata policy outside the service. |
+| `DiskStore.captureOverlay()` | Persistence adapter | Inject `captureOverlay()`; service only coordinates it with the capture boundary. |
+| `capture()` Promise orchestration | Service responsibility | Move lease acquisition, prepare/drain, post-drain run-state sampling, synchronous payload sampling, parallel async payload completion, and release-on-all-paths. |
+| `exportBytes()` capture prefix | Service responsibility | Reuse the same capture boundary and owned-payload contract; keep the different export finalizer in the facade. |
+| `restore()` version compatibility / operator confirmation | Facade policy | Keep warning/confirmation and headless default outside the service; call service only after policy permits application. |
+| `restoreApply()` | Service orchestration candidate | Move preflight-to-mutation boundary, HALT barrier, ordered runtime/media restore, final run-state release, presentation restore and fail-closed catch. |
+| `mountEmbeddedResources()`, image readiness/adoption/loading, `incompatibleImages()` | Media preflight adapters | Inject as preflight operations. They may stage host media, but must not mutate live CPU/RAM/devices/MountMap before the barrier. |
+| `applyStateMountMap()`, `restoreCPU()`, `restoreMemory()`, device restore, overlay clear/restore, `mountStateDisks()`, drive-motor sync | Runtime/media/persistence adapters | Inject semantic operations; service owns exact ordering. |
+| Panel/tape/CCU/reader/terminal/printer restore and restored-state/page/UI notifications | Presentation adapters | Inject as an ordered presentation restore operation. Preserve current order and keep browser objects outside the service. |
+| `loadFromUrl()`, `applyStateBytes()`, `applyContainer()`, `readStateContainer()`, gzip/zstd/frame codecs | Transport and serialization facade | Keep outside the service. They produce a snapshot-shaped payload and delegate to `restore()`. |
+| `acceptSuppliedImage()` | Operator/UI workflow | Keep outside; its pre-mount HALT is a caller-owned quiescence rule. |
+| QuickBoot and startup pending-state callers | Caller orchestration | Keep their earlier quiescence and callback policy outside; do not make direct restore silently change its entry semantics. |
+
+### Extraction constraints from the mapping
+
+- The service should receive already-decoded snapshot-shaped data. It must not unpack containers, decompress frames, fetch URLs, open dialogs or serialize output.
+- The capture payload must own mutable bytes before asynchronous finalization begins: RAM/memory words, embedded media, and overlay block data cannot remain aliased to mutable host buffers.
+- Capture finalizers must remain in the facade. `capture()` assembles a SnapshotStore record and its storage metadata; `exportBytes()` builds a state manifest, collects embedded resources and packs/compresses a container.
+- Restore preflight is allowed to prepare media caches, but MountMap replacement and all live runtime changes remain behind one explicit mutation barrier.
+- The current presentation restore sequence runs synchronously in the same Promise continuation after CPU run-state restoration. The service must preserve that exact sequence and keep the outer fail-closed catch active until it has completed.
+- The first extraction should not move the helper implementations wholesale. It should move sequencing into a new module and pass narrow callbacks for effects; adapter implementations can remain in `snapshots.js` initially.
