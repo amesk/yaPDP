@@ -74,6 +74,7 @@
             // not just provider.readBlock(), so waitForIdle() cannot resolve
             // in the microtask gap before the CPU callback becomes visible.
             this.pendingIO = new Set();
+            this.pendingFlushes = new Set();
             this.idleWaiters = [];
         }
 
@@ -83,6 +84,8 @@
                 provider: provider || {},
                 cache: [],
                 dirty: new Set(),
+                dirtyVersions: new Map(),
+                flushPromise: null,
             };
         }
 
@@ -108,7 +111,9 @@
 
         /** markDirty(controlBlock, block) — record a guest-written block. */
         markDirty(controlBlock, block) {
-            this._driveFor(controlBlock).dirty.add(block);
+            const drive = this._driveFor(controlBlock);
+            drive.dirty.add(block);
+            drive.dirtyVersions.set(block, (drive.dirtyVersions.get(block) || 0) + 1);
         }
 
         /**
@@ -140,28 +145,59 @@
          * flushDrive(url) — push every dirty block to the provider's
          * writeBlock (write-back). Returns a promise; resolves when done.
          */
-        async flushDrive(url) {
+        flushDrive(url) {
             const drive = this.drives[url];
-            if (!drive || drive.dirty.size === 0) return;
+            if (!drive || drive.dirty.size === 0) return Promise.resolve();
+            // Periodic host flushes and snapshot capture may overlap. Share the
+            // active flush so the snapshot waits for the real provider writes.
+            if (drive.flushPromise) return drive.flushPromise;
+
             const provider = drive.provider || {};
             if (typeof provider.writeBlock !== "function") {
                 drive.dirty.clear(); // nowhere to persist — drop the marks
-                return;
+                drive.dirtyVersions.clear();
+                return Promise.resolve();
             }
-            const pending = [];
+
+            const versions = [];
+            const writes = [];
             for (const block of drive.dirty) {
                 const cacheBlock = drive.cache[block];
+                versions.push({ block, version: drive.dirtyVersions.get(block) || 0 });
                 if (!cacheBlock) continue;
-                // Uint16Array words → little-endian bytes.
+                // Uint16Array words → little-endian bytes. Copy before the
+                // asynchronous provider call so later guest writes cannot
+                // mutate the bytes being persisted by this flush.
                 const bytes = new Uint8Array(cacheBlock.length * 2);
                 for (let w = 0; w < cacheBlock.length; w++) {
                     bytes[w * 2] = cacheBlock[w] & 0xFF;
                     bytes[w * 2 + 1] = cacheBlock[w] >>> 8;
                 }
-                pending.push(Promise.resolve(provider.writeBlock(block, bytes)));
+                writes.push(Promise.resolve().then(() => provider.writeBlock(block, bytes)));
             }
-            drive.dirty.clear();
-            await Promise.all(pending);
+
+            // Keep dirty marks until every provider write succeeds. A newer
+            // write to the same block gets a new version and must survive this
+            // flush's completion rather than being cleared with the old one.
+            const task = Promise.all(writes).then(() => {
+                versions.forEach((entry) => {
+                    if ((drive.dirtyVersions.get(entry.block) || 0) === entry.version) {
+                        drive.dirty.delete(entry.block);
+                        drive.dirtyVersions.delete(entry.block);
+                    }
+                });
+            });
+            drive.flushPromise = task;
+            this.pendingFlushes.add(task);
+            task.then(() => this._settlePendingFlush(drive, task),
+                () => this._settlePendingFlush(drive, task));
+            return task;
+        }
+
+        _settlePendingFlush(drive, task) {
+            this.pendingFlushes.delete(task);
+            if (drive.flushPromise === task) drive.flushPromise = null;
+            this._notifyIdle();
         }
 
         /**
@@ -172,7 +208,7 @@
          * by the next waitForIdle() call.
          */
         waitForIdle() {
-            if (this.pendingIO.size === 0) return Promise.resolve();
+            if (this.pendingIO.size === 0 && this.pendingFlushes.size === 0) return Promise.resolve();
             return new Promise((resolve) => this.idleWaiters.push(resolve));
         }
 
@@ -184,7 +220,11 @@
 
         _settlePendingIO(promise) {
             this.pendingIO.delete(promise);
-            if (this.pendingIO.size !== 0) return;
+            this._notifyIdle();
+        }
+
+        _notifyIdle() {
+            if (this.pendingIO.size !== 0 || this.pendingFlushes.size !== 0) return;
             const waiters = this.idleWaiters.splice(0);
             waiters.forEach((resolve) => resolve());
         }
@@ -192,6 +232,11 @@
         /** pendingIOCount() — in-flight cache-miss continuations. */
         pendingIOCount() {
             return this.pendingIO.size;
+        }
+
+        /** pendingFlushCount() — provider write-back operations in flight. */
+        pendingFlushCount() {
+            return this.pendingFlushes.size;
         }
 
         /** dirtyBlockCount(url) — for diagnostics/tests. */

@@ -140,6 +140,65 @@ async function run() {
             "the uncancelled disk continuation still performs DMA after controller reset");
     }
 
+    // A snapshot must wait for periodic provider write-back already in flight.
+    {
+        const flushCalls = [];
+        const flushCpu = { runState: 2, interruptRequested: 0 };
+        const flushHost = { cpu: flushCpu, scheduleCallback() {} };
+        const flushMachine = new Machine({}, flushHost);
+        const flushRk = new Rk11(flushMachine, "rk0", {});
+        flushMachine.addDevice(flushRk);
+        let releaseWrite;
+        flushMachine.mountDrive("rk0.dsk", {
+            writeBlock(block, bytes) {
+                flushCalls.push({ block, bytes: new Uint8Array(bytes) });
+                return new Promise((resolve) => { releaseWrite = resolve; });
+            },
+        });
+        const flushControlBlock = flushRk._controlBlockFor(0);
+        const flushDrive = flushMachine.disk.drives["rk0.dsk"];
+        flushDrive.cache[0] = new Uint16Array(131072 >>> 1);
+        flushDrive.cache[0][0] = 0x1234;
+        flushMachine.disk.markDirty(flushControlBlock, 0);
+
+        const firstFlush = flushMachine.disk.flushDrive("rk0.dsk");
+        const idle = flushMachine.disk.waitForIdle();
+        assert.strictEqual(flushMachine.disk.pendingFlushCount(), 1,
+            "provider write-back is included in the disk idle barrier");
+        assert.strictEqual(flushDrive.dirty.has(0), true,
+            "dirty state remains until provider persistence succeeds");
+        const overlappingFlush = flushMachine.disk.flushDrive("rk0.dsk");
+        await Promise.resolve();
+        assert.strictEqual(flushCalls.length, 1,
+            "overlapping periodic and snapshot flushes share one provider write");
+
+        // A second guest write while the first write-back is pending must not
+        // be erased when the older bytes finish persisting.
+        flushDrive.cache[0][0] = 0x5678;
+        flushMachine.disk.markDirty(flushControlBlock, 0);
+        releaseWrite();
+        await Promise.all([firstFlush, overlappingFlush, idle]);
+        assert.strictEqual(flushMachine.disk.pendingFlushCount(), 0,
+            "the idle barrier includes completion of provider write-back");
+        assert.strictEqual(flushDrive.dirty.has(0), true,
+            "a newer write to the same block remains dirty after the older flush");
+
+        let releaseSecondWrite;
+        flushDrive.provider.writeBlock = (block, bytes) =>
+            new Promise((resolve) => { releaseSecondWrite = () => {
+                flushCalls.push({ block, bytes: new Uint8Array(bytes) });
+                resolve();
+            }; });
+        const secondFlush = flushMachine.disk.flushDrive("rk0.dsk");
+        await Promise.resolve();
+        assert.strictEqual(flushCalls[1].bytes[0], 0x78,
+            "the retry persists the newer cache contents");
+        releaseSecondWrite();
+        await secondFlush;
+        assert.strictEqual(flushDrive.dirty.has(0), false,
+            "the latest successful write-back clears its own dirty generation");
+    }
+
     // Pin scheduler policy across the new ownership boundaries.
     const cpuSource = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
     const driverSource = fs.readFileSync(
