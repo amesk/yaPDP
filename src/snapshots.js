@@ -3160,6 +3160,13 @@ var SnapshotStore = (() => {
                 incompatStatus("The image loader is unavailable. Nothing was changed.", true);
                 return;
             }
+            // The first restore was refused before its mutation barrier and
+            // yielded QuickBoot back to the operator. The old guest may therefore
+            // be running here. Halt it BEFORE replacing the live image bytes;
+            // restore() will release it only after the supplied state is complete.
+            if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined") {
+                CPU.runState = STATE_HALT;
+            }
             DataLoader.mount(result.match.url, bytes);
             var snap = __snapIncompatSnap;
             hideIncompatibleImageDialog();
