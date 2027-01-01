@@ -67,7 +67,7 @@ Immediately before the first live-machine mutation:
 6. Release the CPU run state using the snapshot's numeric `cpu.runState`; for older/minimal snapshots without that field, use the caller's pre-mutation run state. This is after RAM/devices/media/overlay and drive-mechanics restoration.
 7. Restore the remaining synchronous panel, tape, terminal, printer and page/presentation state in the existing order in the same Promise continuation, before yielding to the event loop. The current implementation does not have an asynchronous presentation phase after CPU run-state assignment; preserve this ordering or change it only with focused scheduler-order tests.
 
-Any rejection after the first live mutation is **fail-closed**: leave the CPU in HALT. The current restore is not atomic and does not roll back partially applied RAM, devices, bindings or overlays. Do not add rollback machinery without a separately demonstrated requirement and a designed transaction model.
+Any error or rejection after the first live mutation is **fail-closed**: leave the CPU in HALT. This includes synchronous exceptions from the final presentation callbacks (panel, paper tape, tape reader, terminal, printer or page restoration), even though the current implementation temporarily assigns the restored CPU run state immediately before those callbacks. The outer restore failure handler must reassert HALT whenever mutation has started. Errors during preflight, before the mutation barrier, must not be converted into post-mutation HALT failures. The current restore is not atomic and does not roll back partially applied RAM, devices, bindings or overlays. Do not add rollback machinery without a separately demonstrated requirement and a designed transaction model.
 
 A cancellation before the mutation barrier is equivalent to a preflight refusal. Once live mutation starts, cancellation must not resume the guest; it is treated as a post-mutation failure and remains HALTed. The current facade does not expose a general AbortSignal contract, so extraction must not claim cancellation support that does not exist.
 
@@ -92,7 +92,7 @@ A cancellation before the mutation barrier is equivalent to a preflight refusal.
 
 The extraction must preserve the behavior already covered by the focused tests:
 
-- `tests/snapshotstore.test.js`: capture/export failure cleanup, restore preflight ordering, MountMap replace-not-merge/legacy-absent behavior, media/provider/overlay restoration ordering, post-mutation fail-closed behavior, immutable embedded media capture and capture pause behavior.
+- `tests/snapshotstore.test.js`: capture/export failure cleanup, restore preflight ordering, MountMap replace-not-merge/legacy-absent behavior, media/provider/overlay restoration ordering, fail-closed behavior for both overlay rejection and late synchronous presentation callback failure (Tests 25 and 30), immutable embedded media capture and capture pause behavior.
 - `tests/snapshot-supplied-image-quiescence.test.js`: halt before supplied media bytes replace the live DataLoader entry; successful retry and failed retry semantics.
 - `tests/diskstore.test.js`: resident overlay bytes are copied at the boundary; cache-missing blocks are read consistently while an IndexedDB clear races.
 - `tests/disk-callback-wait.test.js`: pending disk completion and WAIT-to-RUN sampling, dirty-block write-back and quiescence.
