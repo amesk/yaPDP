@@ -139,6 +139,7 @@ function buildSnapshotStoreSandbox(fingerprints, extra) {
     // Optional collaborators (DataLoader, window) for the source-aware paths.
     if (extra) Object.keys(extra).forEach((key) => { sandbox[key] = extra[key]; });
     vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(SNAPSHOT_SERVICE_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(FINGERPRINT_PATH, "utf8"), sandbox);
     vm.runInContext(
         extractBlock(src, "var SnapshotStore = (() => {", ")();"),
