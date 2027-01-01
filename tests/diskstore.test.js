@@ -70,29 +70,39 @@ function makeFakeIndexedDB() {
   const objectStore = {
     put(value, key) { store.set(key, value); },
     get(key) {
-      const req = { onsuccess: null, onerror: null, result: store.get(key) };
-      setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, 0);
+      const req = { onsuccess: null, onerror: null, result: this._view.get(key) };
+      const delay = indexedDB._delayGetForKey ? indexedDB._delayGetForKey(key) : 0;
+      setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, delay);
       return req;
     },
-    delete(key) { store.delete(key); },
+    delete(key) { this._view.delete(key); },
     getAllKeys() {
       const req = {
-        onsuccess: null, onerror: null, result: Array.from(store.keys()),
+        onsuccess: null, onerror: null, result: Array.from(this._view.keys()),
       };
       setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, 0);
       return req;
     },
-    clear() { store.clear(); },
+    clear() { this._view.clear(); },
     _store: store
   };
 
   const fakeDB = {
     objectStoreNames: { contains: () => true },
     createObjectStore: () => objectStore,
-    transaction: () => {
+    transaction: (_name, mode) => {
       const tx = { oncomplete: null, onerror: null };
+      const view = mode === "readonly" ? new Map(store) : store;
+      const txStore = Object.create(objectStore);
+      txStore._view = view;
+      // Writes from a readwrite transaction must target the shared store.
+      if (mode !== "readonly") {
+        txStore.put = (value, key) => store.set(key, value);
+        txStore.delete = (key) => store.delete(key);
+        txStore.clear = () => store.clear();
+      }
       setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
-      tx.objectStore = () => objectStore;
+      tx.objectStore = () => txStore;
       return tx;
     }
   };
@@ -113,6 +123,7 @@ function makeFakeIndexedDB() {
     },
     _store: store,
   };
+  indexedDB._delayGetForKey = null;
   return indexedDB;
 }
 
@@ -413,6 +424,44 @@ async function run() {
     await flushing;
     assert.strictEqual(flushSettled, true, "the independent IndexedDB flush eventually settles");
     console.log("PASS test 9: captureOverlay copies authoritative cache bytes during an IDB flush");
+  }
+
+  // ---- Test 10: captureOverlay is stable against concurrent image deletion ----
+  {
+    const sb = buildSandbox();
+    const idb = sb.indexedDB;
+    const url = "rk3.dsk";
+    const bytes0 = new Uint8Array([0x10, 0x11, 0x12, 0x13]);
+    const bytes1 = new Uint8Array([0x20, 0x21, 0x22, 0x23]);
+    idb._store.set(url + "::0", { v: null, b: bytes0.buffer, t: 1 });
+    idb._store.set(url + "::1", { v: null, b: bytes1.buffer, t: 1 });
+    idb._store.set(url + "::meta", { v: null, blocks: [0, 1], t: 1 });
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    // Delay the first block read. A concurrent delete can complete while
+    // captureOverlay is awaiting that read; the capture must nevertheless
+    // represent the complete overlay as it existed when capture began.
+    idb._delayGetForKey = (key) => key === url + "::0" ? 30 : 0;
+    const capture = DiskStore.captureOverlay();
+    const deletion = DiskStore.clear(url);
+    const overlay = await capture;
+    await deletion;
+
+    assert.deepStrictEqual(
+      Object.keys((overlay[url] && overlay[url].blocks) || {}).sort(),
+      ["0", "1"],
+      "the in-flight snapshot must retain every saved block despite concurrent clear");
+    assert.deepStrictEqual(
+      Array.from(overlay[url].blocks["0"]),
+      Array.from(bytes0),
+      "block zero comes from the pre-clear image overlay");
+    assert.deepStrictEqual(
+      Array.from(overlay[url].blocks["1"]),
+      Array.from(bytes1),
+      "block one comes from the same pre-clear image overlay");
+    console.log("PASS test 10: captureOverlay is stable against concurrent image deletion");
   }
 
   console.log("\nAll DiskStore tests passed.");
