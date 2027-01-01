@@ -200,11 +200,19 @@ function loadReaderTimerHarness() {
   const autoTimer = Array.from(a.timers.values())[0];
   assert.ok(autoTimer, "AUTO arms its pacing timer after input drain");
   const autoRemaining = autoTimer.due - a.now();
+  const elapsedBeforePause = a.reader.snapshot().elapsedSinceLastFeed;
   a.advance(35);
   a.handlers["tape-reader"].pause();
   assert.strictEqual(a.timers.size, 0, "host pause cancels AUTO pacing timer");
   assert.strictEqual(a.reader.snapshot().pos, 1, "AUTO does not feed while paused");
+  assert.strictEqual(a.reader.snapshot().autoWaitMs, autoRemaining - 35,
+    "the snapshot preserves the remaining AUTO delay while host-paused");
+  const elapsedAtPause = a.reader.snapshot().elapsedSinceLastFeed;
+  assert.strictEqual(elapsedAtPause, elapsedBeforePause + 35,
+    "the snapshot records elapsed motor time only up to the pause boundary");
   a.advance(900);
+  assert.strictEqual(a.reader.snapshot().elapsedSinceLastFeed, elapsedAtPause,
+    "host-paused wall time is excluded from the snapshot's AUTO motor age");
   a.handlers["tape-reader"].resume();
   const resumedAuto = Array.from(a.timers.values())[0];
   assert.strictEqual(resumedAuto.due - a.now(), autoRemaining - 35,

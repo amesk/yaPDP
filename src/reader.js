@@ -119,6 +119,7 @@
     var autoDueAt = 0;    // wall-clock deadline for the pending AUTO feed
     var pausedAutoRemaining = null;
     var readerEmulationPaused = false;
+    var readerPausedAt = 0;
     var restoredAutoWaiting = false; // AUTO/LINE snapshot awaiting DL11 drain
 
     /**
@@ -339,6 +340,7 @@
     function pauseReaderEmulation() {
         if (readerEmulationPaused) return;
         readerEmulationPaused = true;
+        readerPausedAt = Date.now();
         if (timer !== null) {
             pausedStartRemaining = Math.max(0, timerDueAt - Date.now());
             stopTimer();
@@ -355,7 +357,10 @@
 
     function resumeReaderEmulation() {
         if (!readerEmulationPaused) return;
+        var pausedFor = Math.max(0, Date.now() - readerPausedAt);
         readerEmulationPaused = false;
+        readerPausedAt = 0;
+        if (lastFeed) lastFeed += pausedFor;
         var mode = window.ttyReaderMode;
         if ((mode === 'start' || (mode === 'auto' && window.ttyMode === 'local')) &&
             hasTape()) {
@@ -562,8 +567,13 @@
             xoffPaused: typeof window.getTtyReaderXoffPaused === 'function'
                 ? window.getTtyReaderXoffPaused() : false,
             pendingAuto: pendingAuto,
-            autoWaitMs: pendingAuto ? Math.max(0, autoDueAt - Date.now()) : 0,
-            elapsedSinceLastFeed: lastFeed ? Math.max(0, Date.now() - lastFeed) : null
+            autoWaitMs: pendingAuto
+                ? (readerEmulationPaused && pausedAutoRemaining !== null
+                    ? pausedAutoRemaining : Math.max(0, autoDueAt - Date.now()))
+                : 0,
+            elapsedSinceLastFeed: lastFeed
+                ? Math.max(0, (readerEmulationPaused ? readerPausedAt : Date.now()) - lastFeed)
+                : null
         };
     }
 
