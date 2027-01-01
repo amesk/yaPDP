@@ -1026,3 +1026,10 @@ The proposed injected ports cover capture lifecycle, restore preflight, ordered 
 Documentation-only commit: `5e646a35aa01879249100570642afe494eabc4d4` (`docs: define minimal Snapshot Service extraction seam`). The preceding exact HEAD `5211580dbbdd1cdbb6af7f0365314e6bb39a7d24` passed CI #1279 in full (Node 20, Node 22, all E2E suites). CI for the new documentation commit must be checked separately.
 
 Next: map each current helper/caller to orchestration or adapter, test the proposed service boundary (including synchronous port throws, preflight refusal, exact ordering and late presentation failure), then extract only the proven orchestration. No production extraction or PR merge is implied by this audit entry.
+
+
+### 11.37 Snapshot Service production-helper mapping (2027-01-01)
+
+Reviewed the live `src/snapshots.js` paths and mapped them in `docs/SNAPSHOT-SERVICE-CONTRACT.md` §9. `capture()` and `exportBytes()` share only the capture boundary; their finalizers remain separate. `restoreApply()` is the candidate restore orchestrator; `restore()` compatibility policy, transport/decoding/codecs, operator UI and caller-specific quiescence remain outside. Runtime, media, overlay persistence and presentation operations become injected ports. Mutable capture payload bytes must be owned before asynchronous packaging; restore's fail-closed catch must cover the complete synchronous presentation restore sequence.
+
+Mapping commit: `c597bb8030ca95ba020a2b0b36d9636b1ace41ec`. No production code changed. Next: implement the minimal orchestration module with focused service-level tests, then wire the existing facade; do not broaden into codec/persistence/UI extraction.
