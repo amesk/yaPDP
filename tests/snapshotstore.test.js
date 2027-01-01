@@ -1512,7 +1512,32 @@ async function run() {
     }
     console.log("PASS test 26: capture/export quiesce disk callbacks and flush dirty blocks first");
   }
-  // ---- Test 27: a post-mutation restore failure remains safely halted ----
+  // ---- Test 27: disk-barrier setup failures release the capture lease ----
+  {
+    const syncSb = buildSandbox();
+    const syncSS = loadSnapshotStore(syncSb);
+    syncSb.CPU.runState = syncSb.STATE_RUN;
+    syncSb.iopage.quiesceDiskIO = () => {
+      throw new Error("disk quiescence setup failed");
+    };
+    await assert.rejects(syncSS.save("quiescence setup failure"),
+      /disk quiescence setup failed/);
+    assert.strictEqual(syncSb.EmulationControl.isPaused(), false,
+      "a synchronous quiescence setup failure releases the capture lease");
+
+    const asyncSb = buildSandbox();
+    const asyncSS = loadSnapshotStore(asyncSb);
+    asyncSb.CPU.runState = asyncSb.STATE_RUN;
+    asyncSb.iopage.quiesceDiskIO = () => Promise.resolve();
+    asyncSb.iopage.flushDirtyDisks = () =>
+      Promise.reject(new Error("dirty disk flush failed"));
+    await assert.rejects(asyncSS.exportBytes("dirty flush failure"),
+      /dirty disk flush failed/);
+    assert.strictEqual(asyncSb.EmulationControl.isPaused(), false,
+      "an asynchronous dirty-disk flush failure releases the capture lease");
+    console.log("PASS test 27: capture lease is released after disk-barrier setup failures");
+  }
+  // ---- Test 28: a post-mutation restore failure remains safely halted ----
   {
     const sb = buildSandbox();
     const SS = loadSnapshotStore(sb);
@@ -1535,7 +1560,7 @@ async function run() {
       "the test reaches a failure after the snapshot's live binding table was applied");
     assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
       "a failure after partial application must leave the guest halted");
-    console.log("PASS test 27: partial restore failure remains halted");
+    console.log("PASS test 28: partial restore failure remains halted");
   }
 
   console.log("\nAll SnapshotStore tests passed.");
