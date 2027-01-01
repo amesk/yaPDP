@@ -120,3 +120,34 @@ Terminal hardcopy text/scroll state is still coupled to a DOM textarea inside Te
 - Caller-specific restore preflight quiescence is represented explicitly rather than hidden in global state.
 - All existing tests and full CI (Node 20, Node 22 and all E2E suites) pass on the exact final HEAD.
 - PR #252 remains unmerged until the user explicitly approves merging.
+
+
+## 8. Minimal extraction seam (proposal)
+
+The first extraction should be an orchestration module, not a rewrite of the persistence subsystem. Keep `SnapshotStore` as the browser-facing compatibility facade and inject the effects it currently reaches through globals.
+
+The smallest useful service surface is two operations:
+
+- `captureLiveState(options)`: acquire the capture lease, await the host's disk-quiescence/dirty-block preparation, sample an owned state payload, run the caller-supplied asynchronous finalization while the lease remains held, and release exactly once. The finalizer is where the facade performs the path-specific work: record compression/overlay/version assembly for `capture()/save()`, or embedded-resource collection/container packing/compression for `exportBytes()`. Persistence and download/share policy remain in the facade.
+- `restoreLiveState(snapshot)`: run the non-mutating restore preflight, return the existing refusal result without crossing the mutation barrier when preflight declines, then own the ordered live mutation, final run-state release, presentation restoration, and fail-closed catch. The facade supplies host operations; the service owns their sequencing.
+
+The service should receive a narrow port object rather than read browser globals. Its port groups are:
+
+| Port group | Required operations |
+|---|---|
+| Capture lifecycle | acquire/release temporary pause lease; prepare capture by draining disk I/O and flushing dirty provider blocks; synchronously read the capture-owned machine/presentation payload; capture overlay and resolve optional media identities. |
+| Restore preflight | wait for image-library readiness; stage/adopt/load required media; validate image identities and apply the existing compatibility/refusal policy. Staging bytes in host caches is allowed, but live CPU/RAM/devices/MountMap remain untouched. |
+| Restore mutation | read current run state; force HALT; apply optional replace-not-merge MountMap; restore CPU, RAM and devices; clear old overlay; register providers and reconcile drive mechanics; apply snapshot overlay; set the restored run state. |
+| Presentation restore | restore panel, paper tape, CCU/punch, tape reader, terminal, printer, restored-state notification, last-boot identity, page selection and mounted-list refresh in the currently characterized order. |
+| Failure safety | force HALT after any error once the mutation barrier has been crossed. This operation must be synchronous and must not itself throw over the original restore error. |
+
+The service should not know about IndexedDB, localStorage/sessionStorage, DOM nodes, URL/fetch, Web Audio, `CompressionStream`, `Response`, StateFrame/StateEnvelope encoding, filenames, downloads, clipboard, share sheets, dialogs or retention limits. Those are adapter/facade concerns. It may coordinate semantic ports whose implementations use those facilities.
+
+Two details constrain the seam:
+
+1. Capture finalization is path-specific and asynchronous. Do not force `capture()/save()` and `exportBytes()` into one serialized output format or move persistence into the service. The common service owns the lease and capture boundary; the facade owns the final artifact.
+2. Restore has caller-owned preflight quiescence. The service must not silently halt every direct restore at entry: QuickBoot/startup currently quiesce before preflight, while direct `restore(snap)` may let the old guest run until media preflight completes. The service's central HALT barrier begins immediately before the first live mutation.
+
+The initial extraction should preserve existing public facade signatures and Promise outcomes. Before moving code, add service-level tests for lease cleanup (including synchronous port throws), refusal before mutation, exact restore ordering, late presentation failure, and no-resume fail-closed behavior. Then move only the orchestration; leave browser adapters and format/persistence helpers in their current modules until independently justified.
+
+This is a proposed seam, not an instruction to create a large generic framework. If a port cannot be tested independently or does not isolate a real host dependency, keep it out of the first extraction.
