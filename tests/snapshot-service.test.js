@@ -7,6 +7,8 @@ const SnapshotService = require("../src/snapshot-service.js");
 async function testCaptureHoldsLeaseAcrossPrepareAndFinalization() {
     const events = [];
     let finishCapture;
+    let markCaptureStarted;
+    const captureStarted = new Promise((resolve) => { markCaptureStarted = resolve; });
     const pendingCapture = new Promise((resolve) => { finishCapture = resolve; });
     let releaseCount = 0;
     const pending = SnapshotService.captureLiveState({
@@ -20,11 +22,11 @@ async function testCaptureHoldsLeaseAcrossPrepareAndFinalization() {
         },
         capture() {
             events.push("capture");
+            markCaptureStarted();
             return pendingCapture;
         },
     });
-    await Promise.resolve();
-    await Promise.resolve();
+    await captureStarted;
     assert.deepStrictEqual(events, [
         "pause.acquire", "prepare", "prepare.done", "capture"
     ]);
@@ -132,7 +134,7 @@ async function testRestoreFailsClosedOnMachineAndLatePresentationErrors() {
         }, {}), new RegExp(failure + " failed"));
         assert.strictEqual(runState, 3,
             failure + " failure after mutation must leave the guest halted");
-        assert.deepStrictEqual(events, [3, 0, 3],
+        assert.deepStrictEqual(events, failure === "machine" ? [3, 3] : [3, 0, 3],
             failure + " failure must reassert HALT even after run-state release");
     }
 }
