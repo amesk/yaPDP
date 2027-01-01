@@ -111,7 +111,7 @@
         isPaused: function () { return paused; },
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },
-        toggle: function () { return setPaused(!userPaused); },
+        toggle: function () { return setPaused(!paused); },
         acquirePause: acquirePause,
         register: register
     };

@@ -148,6 +148,19 @@ function run() {
         assert.strictEqual(env.control.isPaused(), false);
     }
 
+    {
+        const env = loadControl(false);
+        const release = env.control.acquirePause();
+        env.control.toggle();
+        assert.strictEqual(env.control.isPaused(), true,
+            "the UI Resume toggle cannot defeat an active capture lease");
+        assert.strictEqual(env.store.has("yapdp.emulation-paused"), false,
+            "clicking Resume during a transient lease does not persist a user pause");
+        release();
+        assert.strictEqual(env.control.isPaused(), false,
+            "the machine resumes when the lease ends if the user was not paused");
+    }
+
     console.log("emulation-control.test.js: all tests passed");
 }
 
