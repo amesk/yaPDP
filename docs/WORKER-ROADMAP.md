@@ -630,3 +630,35 @@ Other audited capture inputs: tape-reader timers are pause-aware and its snapsho
 ### Exact next task
 
 Finish the Snapshot Service boundary audit by checking whether any remaining host-side UI/import/delete operation can mutate the source media identity or metadata while an export is in progress, and inspect remaining VT100/terminal snapshot paths if they are distinct from the already-audited VT52 path. Add focused characterization only where a real mutable boundary exists. Then reconcile the Snapshot Service extraction boundary against the now-characterized capture/restore lifecycle. Preserve serialized formats and keep PR #252 open until explicit merge approval.
+
+
+## Latest handoff — IndexedDB overlay snapshot and terminal presentation boundary (2027-01-01)
+
+**Verified code HEAD:** `ed0c09faa9b9d3230accdbe4c942a80131365950`.  
+**PR:** [#252](https://github.com/amesk/yaPDP/pull/252), open and unmerged.  
+**Full CI #1266:** [run 53150285825](https://github.com/amesk/yaPDP/actions/runs/53150285825) — Node 20 unit, Node 22 unit and every E2E suite all **passed** on this exact HEAD.
+
+### IndexedDB overlay consistency
+
+The previous `DiskStore.captureOverlay()` implementation awaited one IndexedDB block read at a time. A concurrent overlay clear (for example, image deletion) could commit between those transactions, producing an overlay assembled from different storage moments.
+
+- Added a regression covering a clear racing with a multi-block overlay capture.
+- `captureOverlay()` now freezes overlay membership, per-image fingerprints and resident cache bytes synchronously before yielding.
+- All cache-missing blocks are read in one readonly IndexedDB transaction, so a concurrent readwrite clear is ordered relative to that capture transaction rather than interleaving between individual block reads.
+- IndexedDB-backed block bytes are copied into the capture result; output shape and snapshot serialization remain unchanged.
+- Full CI #1266 passed on exact HEAD `ed0c09faa9b9d3230accdbe4c942a80131365950`.
+
+### Terminal snapshot audit
+
+- VT100 derives from VT52 and participates in the same terminal registry; `vt52SnapshotAll()` collects registered terminals, so VT100 is included in the existing snapshot path.
+- `TerminalCore.snapshot()` synchronously captures logical screen/cursor/mode state.
+- Found an architectural DOM dependency in hardcopy mode: hardcopy text and scroll state are read from and restored into the DOM `textarea`. This is not a newly demonstrated capture race under the current pause lease, but it prevents the terminal model from being headless.
+- Do not fold a hardcopy state-model redesign into the Snapshot Service extraction. Track it as a separate Terminal Core task: own hardcopy text/scroll state in the core and make textarea a presentation adapter, with compatibility tests.
+
+### Snapshot Service boundary and next task
+
+The capture/restore lifecycle is now characterized sufficiently to define the extraction seam: a host-independent service should own the orchestration contract for capture/restore state and failure semantics, while compression/serialization codecs, IndexedDB, image loading, browser UI and persistence remain host adapters. Preserve current serialized formats and keep `SnapshotStore` as the compatibility facade for existing callers.
+
+**Next exact task:** write the proposed Snapshot Service contract (inputs/dependencies, capture preparation/quiescence, immutable capture payload, restore preflight, first-mutation HALT barrier, fail-closed post-mutation errors, run-state release, cancellation/error ownership) and map every current `SnapshotStore` caller to it. Review the contract against existing tests before extracting code. Do not start a broad extraction or change the serialized format in this step.
+
+PR #252 remains open; do not merge without explicit user approval.
