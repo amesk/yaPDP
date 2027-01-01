@@ -64,8 +64,8 @@ Immediately before the first live-machine mutation:
 3. Restore CPU registers without releasing the saved run state, restore RAM, then restore device registers.
 4. Clear stale DiskStore overlays; register providers for restored media; apply the snapshot overlay against the restored media identity.
 5. Reconcile drive mechanics before guest execution resumes.
-6. Restore the remaining synchronous panel, tape, terminal, printer and page/presentation state in the existing order.
-7. Only after the restore application succeeds, release the guest using the snapshot's numeric `cpu.runState`; for older/minimal snapshots without that field, use the caller's pre-mutation run state.
+6. Release the CPU run state using the snapshot's numeric `cpu.runState`; for older/minimal snapshots without that field, use the caller's pre-mutation run state. This is after RAM/devices/media/overlay and drive-mechanics restoration.
+7. Restore the remaining synchronous panel, tape, terminal, printer and page/presentation state in the existing order in the same Promise continuation, before yielding to the event loop. The current implementation does not have an asynchronous presentation phase after CPU run-state assignment; preserve this ordering or change it only with focused scheduler-order tests.
 
 Any rejection after the first live mutation is **fail-closed**: leave the CPU in HALT. The current restore is not atomic and does not roll back partially applied RAM, devices, bindings or overlays. Do not add rollback machinery without a separately demonstrated requirement and a designed transaction model.
 
