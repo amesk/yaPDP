@@ -729,3 +729,14 @@ The state-link flow uses `SnapshotStore.loadFromUrl()`, which may continue with 
 ### Next exact task
 
 Complete a final source-to-contract review of the public SnapshotStore facade and its callers, especially whether post-restore notifications and preview loading are service responsibilities or caller orchestration. Then define the smallest extraction seam and its ports; do not move codecs, IndexedDB, media loading or UI policy into the host-independent service. Preserve snapshot formats and keep PR #252 open pending explicit merge approval.
+
+
+## Latest handoff — Snapshot Service extraction seam (2027-01-01)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Previous verified HEAD: `5211580dbbdd1cdbb6af7c0365314e6bb39a7d24`; CI #1279 was fully green (Node 20, Node 22, all E2E suites).
+- New contract commit: `5e646a35aa01879249100570642afe494eabc4d4` — `docs: define minimal Snapshot Service extraction seam`.
+- Updated `docs/SNAPSHOT-SERVICE-CONTRACT.md` §8 with a proposed minimal orchestration seam: shared capture lease/boundary with path-specific finalizers; restore preflight, first-mutation barrier, ordered restore, run-state release, presentation restore and fail-closed handling; injected semantic ports; browser persistence/codecs/UI kept in the facade/adapters.
+- No production code was changed in this step. This is a boundary proposal, not authorization for a broad extraction.
+- Important preserved nuance: direct `restore(snap)` may allow the old guest to run during asynchronous media preflight; QuickBoot and startup callers quiesce earlier. The central HALT barrier remains immediately before the first live mutation.
+- Exact next task: review the proposed port list against each current helper and caller; identify which helpers are orchestration versus host adapters, and check whether capture's path-specific finalizers can use the same lease wrapper without changing release timing. Then add focused service-boundary tests and extract only the orchestration. Keep all existing facade signatures, formats and E2E coverage. Do not merge PR #252 without explicit approval.
