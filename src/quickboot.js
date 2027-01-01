@@ -957,7 +957,8 @@ var QuickBoot = (function () {
         // loadFromUrl() also awaits post-restore preview/image work. A failure
         // there does not mean the machine restore was refused: onApplied marks
         // the point after which the snapshot owns the CPU state.
-        var stateApplied = false;\n        function resumePreviousRunState() {
+        var stateApplied = false;
+        function resumePreviousRunState() {
             // A refused state has not touched CPU/RAM. Restore the prior guest
             // mode, but do not override a deliberate operator state change.
             if (previousRunState !== null && typeof CPU !== "undefined" &&
@@ -970,6 +971,7 @@ var QuickBoot = (function () {
             // before the preview's Play!/OK gate and scenario steps. A reload while
             // the operator is reading the preview must not apply the state again.
             onApplied: function () {
+                stateApplied = true;
                 try {
                     history.replaceState(null, "",
                         location.pathname + location.hash);
@@ -1066,7 +1068,7 @@ var QuickBoot = (function () {
                 if (!_hasSteps) hidePreparing();
                 return;
             }
-            resumePreviousRunState();
+            if (!stateApplied) resumePreviousRunState();
             hidePreparing();
             showStateFailure(result || { url: url });
         }, function () {
