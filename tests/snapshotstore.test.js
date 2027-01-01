@@ -1416,7 +1416,7 @@ async function run() {
       "export captures drive bindings before async packaging");
     assert.strictEqual(Array.from(exportedSnap.mounted).join(","), "rk0.dsk",
       "export captures mounted-media identity before async packaging");
-    assert.strictEqual(exportedSnap.profile.consoleType, "vt100",
+    assert.strictEqual(exportedSnap.config.consoleType, "vt100",
       "export captures the machine profile before async packaging");
     assert.deepStrictEqual(Array.from(new Uint8Array(exportedSnap.embeddedResources["rk0.dsk"])),
       Array.from(originalDisk),
