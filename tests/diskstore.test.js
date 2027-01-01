@@ -382,6 +382,39 @@ async function run() {
     console.log("PASS test 8: captureOverlay skips zero-length blocks");
   }
 
+  // ---- Test 9: captureOverlay snapshots cache bytes while IDB flush is pending ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("rk0.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0x1357;
+    DiskStore.markDirty(ctrl, 0);
+
+    // flush() snapshots the dirty index and starts asynchronous IndexedDB
+    // writes. captureOverlay() must still capture the authoritative live
+    // cache bytes without waiting for that unrelated persistence operation.
+    let flushSettled = false;
+    const flushing = DiskStore.flush("rk0.dsk").then(() => { flushSettled = true; });
+    const capture = DiskStore.captureOverlay();
+    ctrl.cache[0][0] = 0x2468; // prove captureOverlay copied the bytes synchronously
+    const overlay = await capture;
+
+    assert.strictEqual(flushSettled, false,
+      "the IndexedDB flush is still pending when the cache-backed overlay is captured");
+    assert.strictEqual(overlay["rk0.dsk"].blocks["0"][0], 0x57,
+      "captureOverlay copies the low byte from the cache at its capture boundary");
+    assert.strictEqual(overlay["rk0.dsk"].blocks["0"][1], 0x13,
+      "captureOverlay copies the high byte from the cache at its capture boundary");
+
+    await flushing;
+    assert.strictEqual(flushSettled, true, "the independent IndexedDB flush eventually settles");
+    console.log("PASS test 9: captureOverlay copies authoritative cache bytes during an IDB flush");
+  }
+
   console.log("\nAll DiskStore tests passed.");
 }
 
