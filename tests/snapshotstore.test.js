@@ -1602,6 +1602,24 @@ async function run() {
     console.log("PASS test 29: partial restore failure remains halted");
   }
 
+  // ---- Test 30: synchronous presentation failure after CPU release fails closed ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const snap = await SS.save("presentation restore failure");
+    snap.cpu.runState = sb.STATE_RUN;
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.window.__yapdpPanelState = {
+      capture() { return null; },
+      restore() { throw new Error("panel restore failed"); },
+    };
+
+    await assert.rejects(SS.restore(snap), /panel restore failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
+      "a synchronous presentation failure after run-state release must fail closed");
+    console.log("PASS test 30: synchronous presentation restore failure leaves guest halted");
+  }
+
   console.log("\nAll SnapshotStore tests passed.");
 }
 
