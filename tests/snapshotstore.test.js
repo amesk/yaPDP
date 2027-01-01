@@ -17,6 +17,7 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const SnapshotService = require("../src/snapshot-service.js");
 
 const SOURCE_PATH = path.join(__dirname, "..", "src", "snapshots.js");
 const STATE_FORMAT_PATH = path.join(__dirname, "..", "src", "state-format.js");
@@ -268,6 +269,7 @@ function buildSandbox() {
 function loadSnapshotStore(sb) {
   const src = fs.readFileSync(SOURCE_PATH, "utf8");
   const code = extractIIFE(src, "var SnapshotStore = (() => {");
+  sb.SnapshotService = SnapshotService;
   vm.createContext(sb);
   // The shared state container first: SnapshotStore delegates the FORMAT to
   // it (src/state-format.js), so it must be in the sandbox before the store.
