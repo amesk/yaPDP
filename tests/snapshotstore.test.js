@@ -1309,9 +1309,10 @@ async function run() {
     const SS = loadSnapshotStore(sb);
     sb.CPU.runState = sb.STATE_WAIT;
     let finishOverlay;
-    let overlayStarted = false;
+    let markOverlayStarted;
+    const overlayStarted = new Promise((resolve) => { markOverlayStarted = resolve; });
     sb.DiskStore.captureOverlay = () => {
-      overlayStarted = true;
+      markOverlayStarted();
       return new Promise((resolve) => { finishOverlay = resolve; });
     };
 
@@ -1329,9 +1330,9 @@ async function run() {
       "save acquires a host-pause lease synchronously");
     assert.strictEqual(sb.CPU.runState, sb.STATE_WAIT,
       "capture does not rewrite guest-visible WAIT");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.strictEqual(overlayStarted, true,
-      "capture reaches asynchronous disk-overlay phase");
+    await overlayStarted;
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "capture reaches the asynchronous disk-overlay phase while still paused");
     assert.strictEqual(sb.EmulationControl.isPaused(), true,
       "host remains paused while disk overlay is captured");
     // Simulate operator-facing state changes during asynchronous storage work.
@@ -1381,15 +1382,19 @@ async function run() {
     exportSb.iopage._devices["17777560"].rcsr = 0x44;
     exportSb.Config.set({ consoleType: "vt100" });
     let finishExportOverlay;
-    exportSb.DiskStore.captureOverlay = () =>
-      new Promise((resolve) => { finishExportOverlay = resolve; });
+    let markExportOverlayStarted;
+    const exportOverlayStarted = new Promise((resolve) => { markExportOverlayStarted = resolve; });
+    exportSb.DiskStore.captureOverlay = () => {
+      markExportOverlayStarted();
+      return new Promise((resolve) => { finishExportOverlay = resolve; });
+    };
     const exporting = exportSS.exportBytes("WAIT export");
     assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
       "exportBytes acquires the same host-pause barrier");
     assert.strictEqual(exportSb.CPU.runState, exportSb.STATE_WAIT);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await exportOverlayStarted;
     assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
-      "export remains paused through asynchronous overlay capture");
+      "export reaches asynchronous overlay capture while still paused");
     exportSb.CPU.registerVal[0] = 0x9999;
     exportSb.CPU.memory[21] = 0x8888;
     exportSb.iopage._devices["17777560"].rcsr = 0x66;
