@@ -662,3 +662,24 @@ The capture/restore lifecycle is now characterized sufficiently to define the ex
 **Next exact task:** write the proposed Snapshot Service contract (inputs/dependencies, capture preparation/quiescence, immutable capture payload, restore preflight, first-mutation HALT barrier, fail-closed post-mutation errors, run-state release, cancellation/error ownership) and map every current `SnapshotStore` caller to it. Review the contract against existing tests before extracting code. Do not start a broad extraction or change the serialized format in this step.
 
 PR #252 remains open; do not merge without explicit user approval.
+
+
+### Latest handoff — Snapshot Service contract drafted (2027-01-01)
+
+**Contract commit:** `b52ba43f4604614a7c99766d022e4249faf92f2b` — `docs/SNAPSHOT-SERVICE-CONTRACT.md`.  
+**PR:** #252 remains open and unmerged.  
+**Last verified full CI before this documentation change:** #1268, run `53161643344`, exact HEAD `df399fe7b9d53e9495bfab14c67026e2eddc24e7`, Node 20 + Node 22 + all E2E passed. CI for the new contract commit and subsequent handoff updates must be checked on the final docs HEAD before claiming it green.
+
+The proposed contract now records:
+
+- Host-independent orchestration ownership and injected runtime, media, overlay, codec, persistence, presentation and policy/UI ports.
+- Capture lease → disk I/O drain/callback dispatch → dirty-provider flush → post-drain run-state sample → owned synchronous snapshot → asynchronous compression/overlay/version packaging → exactly-once lease release.
+- The distinction between guest-time quiescence and concurrent host-side activity; mutable embedded media and overlay bytes must be copied or transactionally captured at the boundary.
+- Restore preflight versus first-live-mutation HALT barrier, optional replace-not-merge MountMap semantics, media/provider/overlay restoration, drive-mechanics reconciliation, success-only run-state release and fail-closed post-mutation errors.
+- Caller-specific preflight quiescence: QuickBoot state links and startup pending-state restore halt before asynchronous preparation; direct `restore(snap)` does not halt at entry and can allow the old guest to run during media preflight. This difference must be explicit and preserved unless deliberately redesigned.
+- The current facade and serialized snapshot/container formats remain compatible. Cancellation is not exposed as a general API today; no unsupported cancellation guarantee is claimed.
+- The Terminal Core hardcopy textarea dependency remains a separate follow-up, not part of Snapshot Service extraction.
+
+**Exact next task:** review `docs/SNAPSHOT-SERVICE-CONTRACT.md` line-by-line against the current `src/snapshots.js` paths and focused tests. Resolve any mismatches (especially restore success finalization order, preflight media side effects, and caller-owned quiescence), then define the smallest extraction seam and its adapter contract. Do not move implementation until that review is complete. After extraction planning, continue to keep the hardcopy DOM/model split separate.
+
+PR #252 must remain open until explicit user approval to merge.
