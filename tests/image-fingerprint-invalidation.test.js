@@ -37,6 +37,7 @@ const { ImageFingerprint } = require("../src/imagefingerprint.js");
 const ROOT = path.join(__dirname, "..");
 const DISKSTORE_PATH = path.join(ROOT, "src", "diskstore.js");
 const FINGERPRINT_PATH = path.join(ROOT, "src", "imagefingerprint.js");
+const SNAPSHOT_SERVICE_PATH = path.join(ROOT, "src", "snapshot-service.js");
 
 // Minimal brace-balancing extractor (same helper as the sibling suites).
 function extractBlock(src, startMarker, tail) {
@@ -113,6 +114,7 @@ function buildDiskStoreSandbox(indexedDB) {
         indexedDB: indexedDB || makeFakeIndexedDB()
     };
     vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(SNAPSHOT_SERVICE_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(FINGERPRINT_PATH, "utf8"), sandbox);
     vm.runInContext(
         extractBlock(fs.readFileSync(DISKSTORE_PATH, "utf8"),
