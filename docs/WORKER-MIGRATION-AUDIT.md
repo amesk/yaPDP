@@ -1033,3 +1033,19 @@ Next: map each current helper/caller to orchestration or adapter, test the propo
 Reviewed the live `src/snapshots.js` paths and mapped them in `docs/SNAPSHOT-SERVICE-CONTRACT.md` §9. `capture()` and `exportBytes()` share only the capture boundary; their finalizers remain separate. `restoreApply()` is the candidate restore orchestrator; `restore()` compatibility policy, transport/decoding/codecs, operator UI and caller-specific quiescence remain outside. Runtime, media, overlay persistence and presentation operations become injected ports. Mutable capture payload bytes must be owned before asynchronous packaging; restore's fail-closed catch must cover the complete synchronous presentation restore sequence.
 
 Mapping commit: `c597bb8030ca95ba020a2b0b36d9636b1ace41ec`. No production code changed. Next: implement the minimal orchestration module with focused service-level tests, then wire the existing facade; do not broaden into codec/persistence/UI extraction.
+
+
+### 11.38 Initial Snapshot Service extraction implemented (2027-01-02)
+
+The first narrow orchestration extraction is now implemented in `src/snapshot-service.js` and wired into the existing browser facade.
+
+- `captureLiveState(ports)` owns the temporary pause lease across preparation and path-specific asynchronous capture finalization, with exactly-once release on the tested success and failure paths.
+- `restoreLiveState(ports, snapshot)` owns preflight acceptance, the first-mutation HALT barrier, machine-state sequencing, restored run-state assignment, synchronous presentation restoration and fail-closed HALT after post-barrier errors.
+- `src/snapshots.js` remains the host adapter and compatibility facade. `capture()` and `exportBytes()` retain distinct finalizers; `restore()` policy, media loading, codecs, persistence, UI and caller-owned quiescence remain outside the service.
+- `pdp11.html` loads `src/snapshot-service.js` before `src/snapshots.js`. The service has no direct DOM, storage, IndexedDB, fetch or compression dependency.
+- Added `tests/snapshot-service.test.js` and registered it in `tools/run-tests.js`; isolated VM snapshot harnesses load the actual service implementation.
+- No snapshot/container format change or rollback mechanism was introduced.
+
+**Full CI #1296:** [run 53202808869](https://github.com/amesk/yaPDP/actions/runs/53202808869), exact HEAD `21e887a4a5f67d318c9930f79da84b1aed7cfc53`: Node 20 unit, Node 22 unit and every E2E suite all passed.
+
+**Next exact task:** audit all production HTML/entry points that load `snapshots.js`, ensuring the service script is loaded first, then verify the facade call sites and existing Promise/refusal behavior. Keep Terminal Core hardcopy DOM separation as a separate task. PR #252 remains open and unmerged pending explicit approval.
