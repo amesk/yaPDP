@@ -978,3 +978,25 @@ The current implementation restores CPU run state after RAM/devices/media/overla
 - Contract and handoff documentation commits after that run require a new full CI check on the final branch HEAD.
 
 **Next:** review the proposed contract against these exact call paths and existing tests, settle any mismatches and define the smallest service/adapter seam before implementation. Keep the hardcopy textarea-to-Terminal-Core work separate. PR #252 remains open pending explicit merge approval.
+
+
+### 11.34 Late SnapshotStore presentation restore failure (2027-01-01)
+
+**Defect found during contract review**
+
+The earlier fail-closed guard covered failures through overlay/media restoration, but the code assigned the snapshot CPU run state before invoking the remaining synchronous presentation callbacks. A throw from panel, paper tape, tape reader, terminal, printer or page restoration therefore rejected the Promise after CPU had been released from HALT.
+
+**Regression and correction**
+
+- Test 30 in `tests/snapshotstore.test.js` makes the panel restore callback throw after the snapshot requests RUN and asserts that restore rejects with CPU still in HALT.
+- `restoreApply()` now records whether the first live mutation has started and uses an outer failure handler to reassert HALT for every later failure, including synchronous presentation exceptions.
+- Preflight failures remain distinct: the outer handler does not force HALT before the mutation barrier.
+- The restore is still non-atomic; partial machine/media changes are not rolled back. No format or public API change was made.
+- Commit `832f23ecafb4f5b31c1ae365bb58fd2784394239` — regression test.
+- Commit `0d970221482f2afeca586366a5a558979ff19422` — production fix.
+
+**Full CI #1273:** [run 53178167608](https://github.com/amesk/yaPDP/actions/runs/53178167608), exact implementation HEAD `0d970221482f2afeca586366a5a558979ff19422`: Node 20 unit, Node 22 unit and all E2E suites passed.
+
+**Current contract:** `docs/SNAPSHOT-SERVICE-CONTRACT.md` now explicitly records this late-failure guarantee and the regression evidence. PR #252 remains open and unmerged pending explicit user approval.
+
+**Next:** complete the contract/caller review and define the smallest Snapshot Service extraction seam before moving implementation. Keep the Terminal Core hardcopy DOM dependency separate; preserve snapshot formats and do not add rollback without a demonstrated requirement.
