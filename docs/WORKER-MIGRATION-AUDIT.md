@@ -1000,3 +1000,18 @@ The earlier fail-closed guard covered failures through overlay/media restoration
 **Current contract:** `docs/SNAPSHOT-SERVICE-CONTRACT.md` now explicitly records this late-failure guarantee and the regression evidence. PR #252 remains open and unmerged pending explicit user approval.
 
 **Next:** complete the contract/caller review and define the smallest Snapshot Service extraction seam before moving implementation. Keep the Terminal Core hardcopy DOM dependency separate; preserve snapshot formats and do not add rollback without a demonstrated requirement.
+
+
+### 11.35 QuickBoot post-restore preview failure boundary (2027-01-01)
+
+`SnapshotStore.loadFromUrl()` can continue with boot-image/preview loading after `applyStateBytes()` has successfully applied the snapshot. The QuickBoot state-link caller previously treated a failure in this later continuation like a restore refusal and could resume the pre-restore CPU run state over the restored machine.
+
+Correction:
+- `src/quickboot.js` records `stateApplied` from the `onApplied` callback.
+- Previous-run-state recovery now occurs only before snapshot application. A later preview/image failure is still reported but cannot resume the old guest.
+- `tests/quickboot-state-quiescence.test.js` covers the post-restore failure path.
+- Snapshot Service contract records this distinction; preview remains caller orchestration, not a rollback of the already-applied machine state.
+
+**Full CI #1278:** [run 53184471299](https://github.com/amesk/yaPDP/actions/runs/53184471299), exact implementation HEAD `4e89620c1f3c1008a96fae3ef8e3a1ad33d84e73`: Node 20, Node 22 and all E2E suites passed.
+
+PR #252 remains open/unmerged. Next: finish source-to-contract review and specify the narrow extraction seam before implementation moves.
