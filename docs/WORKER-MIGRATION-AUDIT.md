@@ -903,3 +903,24 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 **Full CI #1258:** [run 53134079766](https://github.com/amesk/yaPDP/actions/runs/53134079766), exact HEAD `6e174ba1a54237630f65d8051e67811284794547`: Node 20 unit, Node 22 unit and every E2E suite passed.
 
 **Remaining audit:** trace the other capture inputs across the pause lease: asynchronous memory compression, embedded media/resource capture, tape-reader and terminal/device state, and host callbacks that may mutate these values independently of guest execution. Separate guest-time quiescence from host-side persistence/UI activity. Add regression tests before changing implementation; keep serialized formats unchanged.
+
+
+### 11.31 Embedded snapshot media capture boundary (2027-01-01)
+
+`SnapshotStore.exportBytes()` previously retained mutable `DataLoader` byte-array references while asynchronous overlay/version packaging was pending. Because DataLoader exposes mutable image bytes, a host-side mutation after capture setup could alter the bytes ultimately embedded in the snapshot even though the rest of the snapshot metadata had already been sampled.
+
+**Regression and fix**
+- Added a regression to `tests/snapshotstore.test.js`: mutate the source image buffer while export is blocked on asynchronous overlay work; assert the embedded resource contains the bytes present at the capture boundary.
+- `src/snapshots.js` now copies each embedded resource immediately during collection using `new Uint8Array(bytes)`, before asynchronous packaging.
+- Snapshot serialization shape and resource identifiers are unchanged; only the captured byte ownership is strengthened.
+- Full CI #1262: [run 53142827720](https://github.com/amesk/yaPDP/actions/runs/53142827720), exact HEAD `c8adcf0b83a6c8aa083ca1a5fa5b37a9bc132ee3`: Node 20 unit, Node 22 unit, all E2E suites passed.
+
+**Additional capture paths inspected**
+- Tape Reader: EmulationControl pauses timers; snapshot records bytes/position/mode and timer remainder.
+- Paper Tape: synchronous buffer copy.
+- G60 printer: pause-aware pacing timers; synchronous snapshot of printer state.
+- VT52: synchronous per-terminal snapshot collection.
+- DiskStore: resident overlay blocks copied at capture boundary; IndexedDB reads only for cache-missing blocks.
+- No further confirmed race was found in these paths in this audit pass.
+
+**Remaining audit:** inspect host-side image import/delete and source identity/version metadata during an in-progress export; inspect VT100/other terminal snapshots not covered by VT52; then reconcile the Snapshot Service extraction boundary against the characterized capture and restore lifecycle. Preserve serialized formats. PR #252 remains open and unmerged pending explicit approval.
