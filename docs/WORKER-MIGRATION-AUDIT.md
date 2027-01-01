@@ -882,3 +882,24 @@ The lower-level boundaries are real and should remain: MountMap (binding), DataL
 **Full CI #1235:** [run 53061448301](https://github.com/amesk/yaPDP/actions/runs/53061448301), exact HEAD `90d25712b55692017dcd0505f8f67a01349e803f`: Node 20 unit, Node 22 unit and all E2E suites passed.
 
 **Remaining Snapshot Service work:** audit capture consistency across CPU, RAM, devices and media; determine whether the existing CPU HALT interval spans every data read, including asynchronous stages, and add tests for the actual consistency contract before extracting a service. Keep serialized formats unchanged and persistence/codecs host-side.
+
+
+### 11.30 Snapshot capture quiescence and DiskStore overlay boundary (2027-01-01)
+
+**Capture barrier**
+
+- `SnapshotStore.capture()` and `exportBytes()` acquire a temporary pause lease through `EmulationControl.acquirePause()`. The lease freezes guest virtual time without changing the persisted user pause preference.
+- Before reading CPU/RAM/device/config/mount metadata or the DiskStore overlay, capture preparation calls the optional I/O quiescence and dirty-disk flush seams. The browser machine adapter drains `machine.disk.waitForIdle()`, pending I/O callbacks and pending callback counts, then flushes dirty drives through their providers.
+- The CPU run state is sampled after the drain: disk completion callbacks can wake a WAITing CPU, and the snapshot must record the state at the actual quiescent boundary.
+- The pause lease spans asynchronous capture preparation and overlay packaging and is released on success and all covered synchronous/asynchronous failure paths.
+- DiskService write-back now participates in its idle accounting. Per-drive flushes are single-flight; per-block dirty versions prevent an older asynchronous write from clearing a newer guest write; a failed provider write leaves dirty state available for retry.
+
+**DiskStore overlay boundary**
+
+- `DiskStore.captureOverlay()` copies resident cache blocks synchronously. For blocks not resident in cache it performs asynchronous IndexedDB reads. The periodic IndexedDB flush operates on persistence copies and does not change the authoritative in-memory cache.
+- `tests/diskstore.test.js` Test 9 characterizes capture while an IndexedDB flush remains pending and verifies that the overlay contains the bytes copied at its capture boundary.
+- `tests/snapshotstore.test.js` and `tests/disk-callback-wait.test.js` cover deferred quiescence/flush, WAIT-to-RUN state sampling, capture-lease cleanup on failures, overlapping provider write-back and dirty-version retention.
+
+**Full CI #1258:** [run 53134079766](https://github.com/amesk/yaPDP/actions/runs/53134079766), exact HEAD `6e174ba1a54237630f65d8051e67811284794547`: Node 20 unit, Node 22 unit and every E2E suite passed.
+
+**Remaining audit:** trace the other capture inputs across the pause lease: asynchronous memory compression, embedded media/resource capture, tape-reader and terminal/device state, and host callbacks that may mutate these values independently of guest execution. Separate guest-time quiescence from host-side persistence/UI activity. Add regression tests before changing implementation; keep serialized formats unchanged.
