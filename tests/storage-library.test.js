@@ -191,7 +191,7 @@ function makeElement(tag) {
         setAttribute(name, value) { el[name] = value; },
         getAttribute(name) { return el[name] === undefined ? null : el[name]; },
         querySelector(selector) {
-            const match = /^#([\\w-]+)$/.exec(String(selector || ""));
+            const match = /^#([\w-]+)$/.exec(String(selector || ""));
             if (!match || html.indexOf('id="' + match[1] + '"') === -1) return null;
             if (!queryChildren[match[1]]) queryChildren[match[1]] = makeElement("span");
             return queryChildren[match[1]];
