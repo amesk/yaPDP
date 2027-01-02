@@ -1277,3 +1277,16 @@ The caller-level source trace is now complete. It narrows the defect and disting
 **Decision for the next implementation stage:** split provider registration into two explicit intents. Ordinary ensure/remount must reuse an existing provider record. Intentional same-URL content replacement must use a separate, awaited replacement handshake that prevents guest I/O, drains pending disk I/O and flushes, then retires/replaces the old provider in an order that cannot write the old overlay after cleanup. Add caller-level tests through the real browser registration seam for both paths, including a delayed old flush. Do not silently change `DiskService.mountDrive()` globally: other callers may rely on its replacement semantics. Do not use the destructive-delete retirement hook as a shortcut; its documented discard semantics are not an import contract.
 
 PR #252 remains open and unmerged pending explicit user approval.
+
+
+### 11.51 Provider registration split: reuse versus content replacement (2027-01-02)
+
+Implemented the distinction established in §11.50.
+
+- `ensureProvider(url)` now returns without calling `machine.mountDrive()` when `machine.disk.hasDrive(url)` is already true. This is the ordinary registration path used after DataLoader remount; it preserves the exact DiskService record, including dirty cache and provider state.
+- Intentional same-URL import uses a separate `__yapdpPrepareDiskImageReplacement(url)` handshake. When a provider record exists, it acquires an emulation pause lease, awaits `iopage.quiesceDiskIO()`, flushes that URL through the old provider, and waits for DiskService idle. It returns the still-held release function to Storage. Errors release the lease and abort import.
+- Storage holds that lease while clearing the old DiskStore overlay, persisting the new base bytes, and installing a fresh provider via `__yapdpReplaceMountProvider(url)`. It releases the lease on both success and failure. If no old provider exists, no pause lease is needed; a mounted image is registered through the explicit replacement hook after the new bytes are persisted.
+- `tests/dataloader.test.js` extracts and executes the actual production `ensureProvider`, prepare-replacement and replace-provider functions. Coverage asserts ordinary registration preserves the exact dirty record and that a delayed old-provider flush blocks replacement while the guest remains paused.
+
+**Validation status:** code and focused tests are committed; full Node 20/22 and E2E CI is the required next gate. Do not treat this stage as accepted until CI passes. The storage-library caller tests still characterize the Storage import ordering; the new DiskService/browser seam test covers the production provider functions and delayed flush.
+
