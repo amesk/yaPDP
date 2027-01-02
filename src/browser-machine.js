@@ -795,16 +795,44 @@
         };
     }
 
-    // ensureProvider(url) — attach (or replace) the lazy DataLoader provider
-    // of one image url. Exposed as window.__yapdpMountProvider so the UI
-    // layer (dragdrop.js) can register a provider for a user image whose url
-    // is not one of the well-known defaults below — required when a MountMap
-    // override points a drive at that url.
+    // ensureProvider(url) — attach the lazy DataLoader provider only when
+    // the DiskService has no record yet. Ordinary Eject/Unmount only removes
+    // DataLoader residency; the provider is lazy and survives that operation.
+    // Replacing an existing record here would silently discard its dirty cache.
     function ensureProvider(url) {
-        if (!url) return;
+        if (!url || machine.disk.hasDrive(url)) return;
         machine.mountDrive(url, dataLoaderProvider(url));
     }
     window.__yapdpMountProvider = ensureProvider;
+
+    // Prepare an intentional same-URL content replacement. Unlike ordinary
+    // remount, replacement must persist the old dirty cache before its overlay
+    // is cleared. Keep guest execution paused until Storage has committed the
+    // new base bytes and installed the replacement provider.
+    window.__yapdpPrepareDiskImageReplacement = async function (url) {
+        if (!url || !machine.disk || !machine.disk.hasDrive(url)) return null;
+        if (typeof EmulationControl === "undefined" ||
+            !EmulationControl || typeof EmulationControl.acquirePause !== "function") {
+            throw new Error("Cannot safely replace disk image without an emulation pause lease");
+        }
+        var release = EmulationControl.acquirePause();
+        try {
+            await iopage.quiesceDiskIO();
+            await machine.disk.flushDrive(url);
+            await machine.disk.waitForIdle();
+            return release;
+        } catch (error) {
+            release();
+            throw error;
+        }
+    };
+
+    // Called only after Storage has retired the old overlay and persisted the
+    // replacement bytes. The caller still owns the pause lease at this point.
+    window.__yapdpReplaceMountProvider = function (url) {
+        if (!url) return;
+        machine.mountDrive(url, dataLoaderProvider(url));
+    };
 
     // forgetDriveMounts(drive) — drop the cached control blocks of the
     // controller serving this drive, so the next I/O re-resolves the image url
