@@ -211,8 +211,16 @@ async function run() {
 
     const snap = await SS.save("teleport");
     snap.mountmap = { rk4: "rk5.dsk" };
-    const ok = await SS.restoreApply(snap);
-    assert.strictEqual(ok, true, "the state applies");
+    const releaseLifecycle = await sb.window.__yapdpMediaLifecycleLock.acquire();
+    const restoring = SS.restoreApply(snap);
+    await Promise.resolve();
+    assert.deepStrictEqual(plain(sb.MountMap.list()), { rk0: "local.dsk" },
+      "restore waits before mutating MountMap while another lifecycle operation owns the lock");
+    assert.deepStrictEqual(providers, [],
+      "restore does not register providers before acquiring the shared lock");
+    releaseLifecycle();
+    const ok = await restoring;
+    assert.strictEqual(ok, true, "the state applies after the lock is released");
 
     assert.deepStrictEqual(tableAtDevices, { rk4: "rk5.dsk" },
       "the restored table was in place before restoreDevices()");
