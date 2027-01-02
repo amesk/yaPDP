@@ -416,7 +416,7 @@ async function run() {
       },
       window: {},
     };
-    vm.runInNewContext(prepareSource + "\\n" + replaceSource, sandbox);
+    vm.runInNewContext(prepareSource + "\n" + replaceSource, sandbox);
     const prepared = sandbox.window.__yapdpPrepareDiskImageReplacement("rk3.dsk");
     await Promise.resolve();
     await Promise.resolve();
