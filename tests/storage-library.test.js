@@ -68,7 +68,8 @@ const SELECT_IDS = [
 // pages, which is exactly what "after a reload" means here: a new sandbox with
 // the same stored data. Requests resolve on a microtask, the way the real API
 // does, so the page's promise chains run in their normal order.
-function makeIndexedDB(backends) {
+function makeIndexedDB(backends, options) {
+    const opts = options || {};
     function queue(fn) { Promise.resolve().then(fn); }
 
     return {
@@ -80,7 +81,8 @@ function makeIndexedDB(backends) {
                 createObjectStore() {},
                 close() {},
                 transaction() {
-                    const tx = { oncomplete: null, onerror: null };
+                    let failed = false;
+                    const tx = { oncomplete: null, onerror: null, error: null };
                     // Operations mutate the backing map synchronously; the
                     // transaction completes on a microtask, AFTER the caller
                     // assigned tx.oncomplete (the real API's contract). A
@@ -88,10 +90,22 @@ function makeIndexedDB(backends) {
                     // DiskStore.clear() on an image with no saved blocks
                     // awaits that completion.
                     queue(() => queue(() => {
-                        if (typeof tx.oncomplete === "function") tx.oncomplete();
+                        if (failed) {
+                            if (typeof tx.onerror === "function") tx.onerror();
+                        } else if (typeof tx.oncomplete === "function") {
+                            tx.oncomplete();
+                        }
                     }));
                     const objectStore = {
-                        put(value, key) { store.set(key, value); return {}; },
+                        put(value, key) {
+                            if (typeof opts.failPut === "function" && opts.failPut(name, key, value)) {
+                                failed = true;
+                                tx.error = new Error("simulated IndexedDB put failure");
+                                return {};
+                            }
+                            store.set(key, value);
+                            return {};
+                        },
                         get(key) {
                             const req = {};
                             queue(() => {
@@ -330,7 +344,7 @@ function makePage(opts) {
         window: window,
         document: document,
         console: console,
-        indexedDB: makeIndexedDB(backends),
+        indexedDB: makeIndexedDB(backends, options),
         setTimeout: setTimeout,
         clearTimeout: clearTimeout,
         setInterval: () => 0,            // must not keep the process alive
@@ -1212,6 +1226,65 @@ async function run() {
         assert.ok(events.indexOf("release:same-image.dsk") > events.indexOf("replace:same-image.dsk"),
             "the guest pause lease is released only after provider replacement");
         console.log("PASS 14: Storage import waits for old-provider flush before replacing same-URL media");
+    }
+
+    // =====================================================================
+    // 15. Same-URL replacement: provider-install failure splits persisted and live state
+    // =====================================================================
+    {
+        const failedBackends = {};
+        const failedPage = makePage({
+            backends: failedBackends,
+            replaceMountProvider: () => {
+                throw new Error("simulated provider installation failure");
+            }
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("replace-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        const oldBytes = new Uint8Array(RK05).fill(0x11);
+        failedPage.loader().mount("replace-failure.dsk", oldBytes);
+        failedPage.importFiles([importFile("replace-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(failedBackends["yapdp-images"].get("replace-failure.dsk"));
+        assert.strictEqual(persisted[0], 0x42,
+            "the base-image write commits before provider installation is attempted");
+        assert.strictEqual(failedPage.loader().get("replace-failure.dsk")[0], 0x11,
+            "a provider-install failure leaves the old DataLoader medium live");
+        assert.ok(failedPage.calls.imageError.some(item =>
+            String(item.reason).indexOf("provider installation failure") !== -1),
+            "the import reports the provider-install failure");
+        console.log("PASS 15: characterize partial same-URL replacement when provider installation fails");
+    }
+
+    // =====================================================================
+    // 16. Same-URL replacement: ordinary dbPut swallows a transaction failure
+    // =====================================================================
+    {
+        const failedBackends = {};
+        let failWrites = false;
+        const failedPage = makePage({
+            backends: failedBackends,
+            failPut: (database, key) =>
+                failWrites && database === "yapdp-images" && key === "put-failure.dsk"
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("put-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        failedPage.loader().mount("put-failure.dsk", new Uint8Array(RK05).fill(0x11));
+        failWrites = true;
+        failedPage.importFiles([importFile("put-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(failedBackends["yapdp-images"].get("put-failure.dsk"));
+        assert.strictEqual(persisted[0], 0x11,
+            "the injected IndexedDB transaction failure leaves the old persisted base bytes");
+        assert.strictEqual(failedPage.loader().get("put-failure.dsk")[0], 0x42,
+            "the current import path still mounts the new bytes in memory");
+        assert.strictEqual(failedPage.calls.imageError.length, 0,
+            "dbPut resolves on transaction error, so the import does not report the persistence failure");
+        console.log("PASS 16: characterize swallowed base-image persistence failure during replacement");
     }
 
     // =====================================================================
