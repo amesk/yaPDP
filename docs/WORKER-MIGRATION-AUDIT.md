@@ -1049,3 +1049,35 @@ The first narrow orchestration extraction is now implemented in `src/snapshot-se
 **Full CI #1296:** [run 53202808869](https://github.com/amesk/yaPDP/actions/runs/53202808869), exact HEAD `21e887a4a5f67d318c9930f79da84b1aed7cfc53`: Node 20 unit, Node 22 unit and every E2E suite all passed.
 
 **Next exact task:** audit all production HTML/entry points that load `snapshots.js`, ensuring the service script is loaded first, then verify the facade call sites and existing Promise/refusal behavior. Keep Terminal Core hardcopy DOM separation as a separate task. PR #252 remains open and unmerged pending explicit approval.
+
+
+### 11.39 Snapshot Service integration and lease validation (2027-01-02)
+
+The initial extraction was audited against the production page entry points and the three facade integrations.
+
+- `pdp11.html` is the production page loading `src/snapshots.js`; it loads `src/snapshot-service.js` first. The other inspected HTML entry points do not load `snapshots.js`.
+- `SnapshotStore.capture()` and live `exportBytes()` share the capture lease/preparation boundary but retain distinct asynchronous finalizers and output formats.
+- `restoreApply()` delegates only sequencing. The facade retains preflight implementation, media/persistence adapters and presentation callbacks. Refusal remains before live mutation; post-barrier failures reassert HALT.
+- A contract gap was found: an invalid value returned by `acquirePause()` had been treated as a no-op release callback, allowing capture to proceed without a guaranteed pause. The service now rejects unless a release function is returned; the test proves neither preparation nor capture runs on this path.
+- Commits: `3b65c76` — `fix: reject snapshot capture without pause lease`; `5b77df7` — `test: reject snapshot capture without pause lease`.
+- **Full CI #1298:** [run 53214657517](https://github.com/amesk/yaPDP/actions/runs/53214657517), exact HEAD `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`: Node 20, Node 22 and all E2E suites passed.
+
+No format, public facade or caller-owned quiescence change was made. PR #252 remains open and unmerged.
+
+
+### 11.40 Storage boundary source audit (2027-01-02)
+
+The current storage-related code was traced across the machine service, browser composition and headless assembly. This is an ownership audit, not an authorization to add a new storage service.
+
+| Component | Current responsibility | Host dependency / boundary |
+|---|---|---|
+| `src/devices/disk-service.js` | Block cache, guest block I/O, dirty tracking, async provider reads/writes, CPU-context callback scheduling, in-flight I/O/flush accounting | Provider interface (`readBlock`, `writeBlock`, optional length) and injected machine host; no direct IndexedDB, fetch, localStorage or DOM |
+| `src/dataloader.js` | In-memory decompressed image bytes and source hints; registers known image fingerprints with DiskStore | Browser-side memory/media catalog; hashing seam is optional and best-effort |
+| `src/diskstore.js` | Persistent guest-write overlay, dirty-block persistence, fingerprint matching, overlay capture/restore and IndexedDB transactions | IndexedDB and browser persistence; not part of the machine runtime |
+| `src/mountmap.js` | Logical drive key → image URL overrides; snapshot replacement semantics | localStorage persistence is injected for explicit calls, with browser auto-load at script startup |
+| `src/browser-machine.js` | Lazy provider joining DiskService to DataLoader, DiskStore and network media loading; browser warning/activity hooks | Browser composition/host adapter |
+| `tools/headless-machine.js` | Supplies file-backed providers to the same DiskService | Node host adapter; does not need DataLoader or browser IndexedDB |
+
+The source confirms an existing useful boundary: DiskService consumes providers, while browser and Node hosts supply different providers. A generic Storage Manager would duplicate responsibilities already separated among drive binding, byte residency, block I/O/cache, and persistent overlay. Do not merge those state dimensions into one abstraction.
+
+**Open lifecycle question:** `DiskService.unmountDrive()` currently removes the drive record, while asynchronous provider reads/flushes may already hold references to the prior drive/provider. `mountDrive()` replaces the drive record for a URL. The next task is to characterize pending I/O, dirty flush and provider replacement/unmount ordering, including whether completions can be applied against stale control blocks and whether any dirty writes can be lost. Add tests before changing behavior. Do not assume a defect solely from the presence of asynchronous work; trace the exact controller and caller ordering first.
