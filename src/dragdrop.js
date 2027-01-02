@@ -1629,12 +1629,12 @@
     //   - the stored copy stays in IndexedDB, so init() re-mounts the image on
     //     the next launch (docs/manual/storage.md promises exactly that);
     //   - userImages keeps the image exportable ("Export image") and owned;
-    //   - the drive binding stays, so booting a drive whose medium is out
-    //     reports a missing image instead of silently substituting whatever
-    //     <unit>.dsk happens to be lying around.
+    //   - Unmount removes the drive binding and invalidates the controller's
+    //     cached assignment; Eject is available only for an unbound image.
+    //     Both leave the DiskService provider and write-back overlay intact.
     // Deleting the bytes is a separate, explicit action; nothing here may
     // destroy the operator's only copy. A bundled/network medium is simply
-    // re-streamed on the next boot (the disk provider asks the loader again).
+    // re-streamed on the next read (the disk provider asks the loader again).
     function removeMounted(url) {
         if (!url) return;
         DataLoader.unmount(url);
