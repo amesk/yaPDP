@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2027-01-01 (Snapshot Service contract review; late restore presentation failure fixed; full CI #1273 green on `0d970221482f2afeca586366a5a558979ff19422`; latest implementation/test HEAD recorded below).
+**Last reconciled:** 2027-01-02 (initial Snapshot Service extraction and integration audit accepted; full CI #1298 green on `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -104,13 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2026-12-31 (Media lifecycle characterization accepted; full CI #1222 green)  
+**Last reconciled:** 2027-01-02 (Snapshot Service extraction, fail-fast lease validation and integration audit accepted)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
-**PR state:** open, not merged; GitHub reports mergeable. Do not merge without explicit user approval.  
-**Verified implementation/test head:** `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (full CI #1222 green).  
-**Latest audit documentation commit:** `b913b706a31889e37b6d20d9edc43a214ab22058` (documentation-only; CI is running).  
-**Latest completed CI:** [run #1222](https://github.com/amesk/yaPDP/actions/runs/53025663582), head `7e71c2f3bcc601c37fe7b3047cf15d820965a44f`: Node 20 unit tests, Node 22 unit tests and the complete sequential E2E suite all passed.
+**PR state:** open, not merged; do not merge without explicit user approval.  
+**Verified implementation/test head:** `5b77df7d7600210a8375af1cf5144c6fca3fcb4d` (full CI #1298 green).  
+**Latest completed CI:** [run #1298](https://github.com/amesk/yaPDP/actions/runs/53214657517), exact head `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`: Node 20 unit tests, Node 22 unit tests and every E2E suite all passed.
 
 ### 5.1 Current stage and acceptance
 
@@ -136,9 +135,9 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Console / Terminal contract | **Output observer and Text Input/Paste integration accepted** | Legacy `setOutputHook()` remains synchronous and replaceable; adapter observers are FIFO/microtask-delivered, unit-filtered, exception-isolated and disposable. StepEngine uses the observer API. All identified production Paste paths use shared Text Input services. Full CI #1187 passed on implementation HEAD `8eaa662fe244eb496c8d60cacb1252acba3bc031`. |
 | Audio Engine | **Host-pause behavior corrected; full CI green; basic browser sound confirmed** | Existing engine/producer migration plus `5cdbdaa`, `b95b782`, `0625cac`, `0d38c61`; host pause stops active disk spindle sources and resume reconciles desired motors. CI #1213 passed on PR head `185d1f40f8ea57c300499ff432cdcdc6d43078a5` (merge ref `748afab5c8496dda81473a6b003478b2ea95a8ae`). User confirmed browser audio works; the reported silence was caused by the browser being muted. Detailed timbre/balance review remains optional follow-up, not a blocker for architecture work. See `docs/AUDIO-ENGINE.md` and audit §11.26. |
 | Media ownership / drive-binding orchestration | **Audit and primary characterization complete; no new coordinator warranted** | Assignment, QuickBoot, SnapshotStore, detach/eject/unmount/delete paths are characterized in audit §11.27. Shared invalidation seam already exists; their different lifecycle semantics make a common coordinator an unnecessary wrapper at this stage. Revisit only on a new concrete caller or missing invariant. |
-| Snapshot Service boundary | **Audit next; no extraction authorized yet** | Legacy snapshot/state-format implementation exists. QuickBoot state-link fetch quiescence and media restore ordering are characterized. Next audit restore/capture transaction barrier, partial-apply failure behavior and direct restore caller quiescence before considering a host-side service. Preserve existing formats and compatibility. |
+| Snapshot Service boundary | **Initial orchestration extraction complete; accepted by full CI** | `src/snapshot-service.js` owns capture lease lifetime and restore preflight/barrier/order/fail-closed sequencing. `SnapshotStore` remains the browser facade; codecs, IndexedDB, media loading, persistence and UI remain host-side. Fail-fast rejects a missing pause-release lease. Full CI #1298 passed on `5b77df7`. See `docs/SNAPSHOT-SERVICE-CONTRACT.md` and audit §§11.38–11.39. |
 | Application-level Machine Control | **Composition audit complete for current browser/headless paths** | Existing POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume, panel CONT/START and guest `run/step/halt` paths were traced. No parallel service is justified. Headless `halt()` now aliases the shared `machineControl.halt()` contract rather than assigning CPU state directly. Existing characterization tests cover power/reset and reboot ordering; full CI #1204. See audit §11.25. |
-| Storage boundary | **Not started as an architecture boundary** | Existing providers exist; audit ownership and consumers before moving or wrapping anything. |
+| Storage boundary | **Existing seams audited; lifecycle contract remains open** | `DiskService` is provider-based and host-neutral; browser `DataLoader`/`DiskStore`/`MountMap` and Node file providers remain host adapters. No generic Storage Manager is justified. Next audit provider replacement/unmount while I/O is pending and persistence flush/shutdown ordering. See audit §11.40. |
 | Transport-neutral runtime assembly | **Not started** | Reuse headless assembly as evidence; define explicit clock, scheduler, I/O and host capabilities without a second machine implementation. |
 | Worker protocol / browser Worker host | **Not started** | Blocked on runtime-facing contracts and transport-neutral assembly. |
 | Node / Worker behavioral parity | **Not started** | Required before Worker-backed execution can become the default. |
@@ -762,3 +761,15 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Full CI #1296: [run 53202808869](https://github.com/amesk/yaPDP/actions/runs/53202808869) — Node 20 unit, Node 22 unit and every E2E suite all **passed** on the exact HEAD above.
 
 **Next exact task:** audit production entry points for `snapshots.js` and verify that each loads `snapshot-service.js` first; then check the three facade integrations against the characterized ordering and Promise/result behavior. Keep the service narrow. Do not move codecs, IndexedDB, media loading, persistence or UI. Preserve serialized formats. PR #252 remains unmerged until explicit user approval.
+
+
+## Latest handoff — Snapshot Service integration accepted; storage boundary audited (2027-01-02)
+
+- Exact implementation/test HEAD: `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`.
+- Full CI #1298: [run 53214657517](https://github.com/amesk/yaPDP/actions/runs/53214657517) — Node 20 unit tests, Node 22 unit tests and every E2E suite passed.
+- Snapshot Service integration audit confirmed that the production page loading `src/snapshots.js` loads `src/snapshot-service.js` first; `capture()`, live `exportBytes()` and `restoreApply()` retain their separate finalizers, public facade behavior and established ordering.
+- Added fail-fast validation: capture refuses to proceed unless `acquirePause()` returns a release function. The focused test confirms preparation/capture are not entered without a valid lease.
+- Storage source audit: `src/devices/disk-service.js` is a host-neutral block/cache service with injected providers and CPU-host callbacks. Browser bytes/network acquisition live in `browser-machine.js` + `DataLoader`; persistent guest-write overlay and IndexedDB live in `DiskStore`; logical drive-to-image mapping and localStorage persistence live in `MountMap`. The Node headless assembly supplies file-backed providers directly.
+- Decision: do not introduce a generic Storage Manager or move IndexedDB/fetch/localStorage into the machine runtime. Preserve the existing provider seam and host-specific adapters.
+- **Next exact task:** audit provider lifecycle under replacement/unmount while disk I/O or flush is pending, including whether stale completions can reach a replaced drive and whether dirty writes can be lost. Characterize before changing code; do not alter media semantics or snapshot formats.
+- PR #252 remains open and unmerged pending explicit user approval.
