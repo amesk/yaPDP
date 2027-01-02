@@ -176,6 +176,49 @@ function readConsoleGeometry(page) {
     });
 }
 
+// Wait for CLS and console geometry to stop changing, rather than sleeping a
+// fixed settle period. This resolves quickly once the page is stable and still
+// imposes a bounded timeout if late work is delayed.
+async function waitForStableLayout(page, quietMs, timeoutMs) {
+    await page.evaluate(({ quietMs, timeoutMs }) => new Promise((resolve) => {
+        const snapshot = () => {
+            const rig = document.getElementById("teletype-rig");
+            const backdrop = document.getElementById("tty-backdrop");
+            const box = (el) => {
+                if (!el) return null;
+                const q = el.getBoundingClientRect();
+                return [Math.round(q.left), Math.round(q.top),
+                    Math.round(q.width), Math.round(q.height)];
+            };
+            return JSON.stringify({
+                cls: window.__cls && window.__cls.value,
+                rig: box(rig),
+                backdrop: box(backdrop),
+                scale: rig ? (rig.style.getPropertyValue("--tty-scale") || "(unset)") : "(unset)"
+            });
+        };
+
+        let previous = snapshot();
+        let quietSince = performance.now();
+        const started = quietSince;
+
+        const frame = () => {
+            const now = performance.now();
+            const current = snapshot();
+            if (current !== previous) {
+                previous = current;
+                quietSince = now;
+            }
+            if (now - quietSince >= quietMs || now - started >= timeoutMs) {
+                resolve();
+            } else {
+                requestAnimationFrame(frame);
+            }
+        };
+        requestAnimationFrame(frame);
+    }), { quietMs, timeoutMs });
+}
+
 // One visit. `throttled` sets Slow 3G and disables the cache (the cold visit
 // #77 describes); otherwise the browser is warm and cacheable.
 async function visit(browser, { throttled }) {
@@ -240,7 +283,7 @@ async function visit(browser, { throttled }) {
     await page.evaluate(() => {
         if (typeof window.switchPage === "function") window.switchPage("teletype");
     });
-    await sleep(400);
+    await waitForStableLayout(page, 250, 2000);
     const geometryAtLift = await readConsoleGeometry(page);
     const shiftOnShow = await page.evaluate(() => ({
         cls: window.__cls.value, entries: window.__cls.entries.slice(-6)
@@ -248,7 +291,7 @@ async function visit(browser, { throttled }) {
 
     // Let the page settle, then re-measure: anything the artwork still had to
     // do would show up as a moved box or a changed scale.
-    await sleep(2500);
+    await waitForStableLayout(page, 500, 2500);
     const settled = await page.evaluate(() => ({
         cls: window.__cls.value, entries: window.__cls.entries.slice(-6)
     }));
