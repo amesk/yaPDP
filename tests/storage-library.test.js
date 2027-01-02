@@ -369,6 +369,7 @@ function makePage(opts) {
         settle: () => settle(),
         loader: () => sandbox.DataLoader,
         mountMap: () => sandbox.MountMap,
+        mountProvider: (url) => window.__yapdpMountProvider(url),
         diskStore: () => sandbox.DiskStore,
         geometry: () => sandbox.DriveGeometry,
         libraryUrls() {
@@ -980,7 +981,7 @@ async function run() {
         // Snapshot restore also calls browser-machine's provider registration
         // seam after applying MountMap. Model that real path while deletion
         // still owns its pause lease and waits for persistent overlay cleanup.
-        racePage.window.__yapdpMountProvider("racing-delete.dsk");
+        racePage.mountProvider("racing-delete.dsk");
         finishOverlayClear();
         await settlePage(racePage, 8);
 
