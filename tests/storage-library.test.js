@@ -896,10 +896,14 @@ async function run() {
     // =====================================================================
     // 11. Delete failure: dialog stays open, catalogue is retained, lease released
     // =====================================================================
-    const failurePage = makePage({ failDiskClear: true });
+    const failurePage = makePage();
     await settlePage(failurePage);
     failurePage.importFiles([importFile("failure.dsk", RK05)]);
     await settlePage(failurePage);
+    // Let import's intentional stale-overlay cleanup succeed. Inject the
+    // failure only for the subsequent explicit Delete operation.
+    failurePage.sandbox.DiskStore.clear = () =>
+        Promise.reject(new Error("simulated overlay deletion failure"));
     failurePage.selectLibrary("failure.dsk");
     fire(failurePage.el("mounted-delete"), "click");
     await settlePage(failurePage);
