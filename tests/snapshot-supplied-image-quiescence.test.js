@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const source = fs.readFileSync(
     path.join(__dirname, "..", "src", "snapshots.js"), "utf8");
@@ -60,8 +61,9 @@ function harness(restoreImpl) {
                 events.push("runState-at-mount:" + cpu.runState);
             },
         },
+        window: { __yapdpMediaLifecycleLock: MediaLifecycleLock.create() },
         hideIncompatibleImageDialog: () => events.push("hide-dialog"),
-        restore(snap) {
+        restoreApplyUnlocked(snap) {
             events.push("restore");
             events.push("runState-at-restore:" + cpu.runState);
             return restoreImpl(cpu, events, snap);
@@ -86,6 +88,8 @@ async function testHaltsBeforeMountAndRestoresSnapshotMode() {
         return Promise.resolve(true);
     });
     h.run();
+    await Promise.resolve();
+    await Promise.resolve();
     assert.deepStrictEqual(h.events.slice(0, 4), [
         "mount", "runState-at-mount:3", "hide-dialog", "restore",
     ], "the CPU must be halted before replacement bytes are mounted");
@@ -101,6 +105,7 @@ async function testFailedRetryStaysHalted() {
         return rejected;
     });
     h.run();
+    await Promise.resolve();
     await Promise.resolve();
     assert.strictEqual(h.cpu.runState, 3,
         "a failed retry must not resume the old guest on replacement media");
