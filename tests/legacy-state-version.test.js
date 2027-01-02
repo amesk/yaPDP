@@ -25,6 +25,7 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE_PATH = path.join(ROOT, "src", "snapshots.js");
@@ -131,6 +132,7 @@ function buildSandbox(options) {
 
   const windowObj = {
     localStorage,
+    __yapdpMediaLifecycleLock: MediaLifecycleLock.create(),
     __yapdpLoadImage: function (url, versionInfo) {
       calls.push({ url, versionInfo });
       resources.set(url, new Uint8Array([1, 2, 3, 4]));
