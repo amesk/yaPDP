@@ -815,3 +815,21 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - CI for final documentation HEAD is not yet confirmed. The initial test run #1334 was started on the earlier characterization commit and may be superseded; verify the newest run after docs commit.
 - **Next exact task:** design a shared exclusive media-lifecycle coordination boundary for snapshot restore and destructive deletion, then characterize both orderings (restore starts during delete, and restore starts before deletion's retirement check). The existing EmulationControl pause lease is not an exclusive lock. Do not paper over this by only unmounting a second time at delete completion; an already-running restore could register the provider after that finalization.
 - No production behavior changed in this step. Do not claim the provider race fixed. PR #252 remains unmerged pending explicit user approval.
+
+
+## Latest handoff — shared media lifecycle lock implemented (2027-01-02)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Previous accepted CI baseline: #1337, full green for `a820c75ecc77252e36ea58f9c2bc2fa4f07fd3ee` (Node 20, Node 22, E2E shards 1–4).
+- New implementation: FIFO host-side lock in `src/media-lifecycle-lock.js`, published as `window.__yapdpMediaLifecycleLock` and loaded before browser-machine. It is separate from EmulationControl pause leases.
+- Shared lock coverage:
+  - Snapshot restore: lock acquired before preflight and held through provider registration and full restore/presentation completion.
+  - Supplied-image retry: lock held across DataLoader mount and replayed restore.
+  - Destructive image delete: lock held across provider retirement, persistent delete/compensation, catalog cleanup and browser pause-lease release.
+  - Storage assignment/detach: lock held across ensureMounted and MountMap/cache changes; deleting guard rechecked after async mount.
+- Tests added/updated: `tests/media-lifecycle-lock.test.js`, `tests/state-mountmap.test.js`, `tests/storage-library.test.js`; Storage harness now loads the production lock module.
+- Audit: `docs/WORKER-MIGRATION-AUDIT.md` §11.45. Explicit remaining boundary: startup catalog hydration and import/re-import also call provider registration and have not yet been included in this lock step. Audit them before claiming all media lifecycle paths are serialized.
+- Code/test commits: `8a20184522f7b602082325b53e9d85f2d17e6af2`, `b4a873541ec37938cce808096406253373fcdcfe`, `f4e134a62684c676f888c4608d6184202b3856a6`, `c491dbc0de9e75512b1e970dceaff5f27220b105`, `96b8940b8c3f976e1add3566b76cb904c82ece1e`, `49cb5c5e1ccd7f95839ac0dd3750b04f0d84763f`, `63a2e6dece24480990a640055867d5004e7bfbd1`, `1a0faa0e1c2171dcc8e1b1312f4bff03a35170df`, `6985203e17179ea603e33e16b2fe8cbfc35ea15e`, `411b7399ef999fcfcdfdc187bff7d92848da0369`, `5eb2959d6934470dcf843c66fd1e64a81610f605`.
+- Docs commits: audit `54633c6e280d63decf6b55cbd960ac2bd9ea3453`; roadmap update pending this commit.
+- **CI:** not yet confirmed for the current documentation HEAD. Verify latest Actions run; require Node 20, Node 22 and all four E2E shards green before accepting this stage.
+- **Next exact task after CI:** audit startup catalog hydration and import/re-import provider registration against the new lock. Then add focused interleaving tests for any path that can overlap deletion; do not broaden into a generic media manager.
