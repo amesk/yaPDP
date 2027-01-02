@@ -678,68 +678,78 @@
         // taken set always includes the published resources.
         return Promise.resolve(loadShippedMedia()).then(function () {
             return openDB().then(function (db) {
-            if (!db) {
-                return {
-                    ok: false,
-                    reason: "Browser storage is unavailable; the image cannot be kept."
-                };
-            }
-            var made = F.plan({
-                typeId: opts.typeId,
-                name: opts.name,
-                taken: occupiedImageNames()
-            });
-            if (!made.ok) return made;
-            return estimateFits(made.size).then(function (fits) {
-                if (!fits) {
+                if (!db) {
                     return {
                         ok: false,
-                        reason: "Not enough browser storage for " + made.url +
-                            " (" + made.size + " bytes)."
+                        reason: "Browser storage is unavailable; the image cannot be kept."
                     };
                 }
-                var bytes;
-                try {
-                    bytes = F.buildBytes(opts.typeId);
-                } catch (err) {
-                    return {
-                        ok: false,
-                        reason: "Could not allocate the image: " +
-                            (err && err.message ? err.message : "out of memory") + "."
-                    };
-                }
-                if (!bytes) {
-                    return { ok: false, reason: "Unknown image type: " + String(opts.typeId || "") + "." };
-                }
-                var payload = (bytes.byteOffset === 0 &&
-                    bytes.byteLength === bytes.buffer.byteLength)
-                    ? bytes.buffer : bytes.slice().buffer;
-                return dbPutStrict(made.url, payload).then(function () {
-                    catalog[made.url] = bytes;
-                    userImages[made.url] = true;
-                    // Two blank disks of one type share the same SHA-256; drop
-                    // any old write-back overlay saved under this URL, exactly
-                    // as a re-import does (import path above).
-                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                        try { DiskStore.clear(made.url); } catch (err) { /* non-fatal */ }
-                    }
-                    refreshMountedList();
-                    // Select the new image in the Image Library so the operator
-                    // sees what was just created (second rebuild keeps it).
-                    var libSelect = document.getElementById("mounted-select");
-                    if (libSelect) {
-                        libSelect.value = made.url;
-                        refreshMountedList();
-                    }
-                    return { ok: true, url: made.url, size: made.size };
-                }, function (err) {
-                    return {
-                        ok: false,
-                        reason: "Could not store the image: " +
-                            (err && err.message ? err.message : "storage error") + "."
-                    };
+                var made = F.plan({
+                    typeId: opts.typeId,
+                    name: opts.name,
+                    taken: occupiedImageNames()
                 });
-            });
+                if (!made.ok) return made;
+                return estimateFits(made.size).then(function (fits) {
+                    if (!fits) {
+                        return {
+                            ok: false,
+                            reason: "Not enough browser storage for " + made.url +
+                                " (" + made.size + " bytes)."
+                        };
+                    }
+                    var bytes;
+                    try {
+                        bytes = F.buildBytes(opts.typeId);
+                    } catch (err) {
+                        return {
+                            ok: false,
+                            reason: "Could not allocate the image: " +
+                                (err && err.message ? err.message : "out of memory") + "."
+                        };
+                    }
+                    if (!bytes) {
+                        return { ok: false, reason: "Unknown image type: " + String(opts.typeId || "") + "." };
+                    }
+                    var payload = (bytes.byteOffset === 0 &&
+                        bytes.byteLength === bytes.buffer.byteLength)
+                        ? bytes.buffer : bytes.slice().buffer;
+                    var lifecycleLock = (typeof window !== "undefined")
+                        ? window.__yapdpMediaLifecycleLock : null;
+                    if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                        return {
+                            ok: false,
+                            reason: "Image creation requires the shared media lifecycle lock."
+                        };
+                    }
+                    // Blank images can reuse a URL/fingerprint. Retire any
+                    // previous guest-write overlay before committing or
+                    // publishing the new base bytes; never fire-and-forget it.
+                    return lifecycleLock.runExclusive(function () {
+                        var clearPromise = (typeof DiskStore !== "undefined" &&
+                            typeof DiskStore.clear === "function")
+                            ? DiskStore.clear(made.url) : Promise.resolve();
+                        return Promise.resolve(clearPromise).then(function () {
+                            return dbPutStrict(made.url, payload);
+                        }).then(function () {
+                            catalog[made.url] = bytes;
+                            userImages[made.url] = true;
+                            refreshMountedList();
+                            var libSelect = document.getElementById("mounted-select");
+                            if (libSelect) {
+                                libSelect.value = made.url;
+                                refreshMountedList();
+                            }
+                            return { ok: true, url: made.url, size: made.size };
+                        }, function (err) {
+                            return {
+                                ok: false,
+                                reason: "Could not prepare or store the image: " +
+                                    (err && err.message ? err.message : "storage error") + "."
+                            };
+                        });
+                    });
+                });
             });
         });
     }
