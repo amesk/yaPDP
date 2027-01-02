@@ -571,6 +571,21 @@ async function main() {
         h.check("a fresh Delete confirmation opens after detach",
             await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
             JSON.stringify(await machineState(page)));
+        // Leave an unsaved guest write in the detached provider at the exact
+        // destructive boundary; a later flush must not resurrect its overlay.
+        const dirtyBeforeDelete = await page.evaluate((url) => {
+            const disk = window.__coreMachine && window.__coreMachine.disk;
+            const drive = disk && disk.drives[url];
+            if (!drive) throw new Error("detached image provider is unavailable");
+            drive.cache[0] = new Uint16Array(65536);
+            drive.cache[0][0] = 0x5A5A;
+            drive.dirty.add(0);
+            drive.dirtyVersions.set(0, (drive.dirtyVersions.get(0) || 0) + 1);
+            return { hasDrive: disk.hasDrive(url), dirty: disk.dirtyBlockCount(url) };
+        }, LOCAL_IMAGE);
+        h.check("detached image has an unsaved guest write before deletion",
+            dirtyBeforeDelete.hasDrive && dirtyBeforeDelete.dirty === 1,
+            JSON.stringify(dirtyBeforeDelete));
         await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
         h.check("the deleted image leaves the library",
             await h.waitFor(async () => {
@@ -595,10 +610,6 @@ async function main() {
             const existedBefore = disk.hasDrive(url);
             const drive = disk.drives[url];
             if (!drive) return { existedBefore, existsAfter: false, overlayBlocks: -1 };
-            drive.cache[0] = new Uint16Array(65536);
-            drive.cache[0][0] = 0x5A5A;
-            drive.dirty.add(0);
-            drive.dirtyVersions.set(0, (drive.dirtyVersions.get(0) || 0) + 1);
             await disk.flushDrive(url);
             return {
                 existedBefore,
