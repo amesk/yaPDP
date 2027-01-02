@@ -542,12 +542,10 @@
                 var lifecycleLock = (typeof window !== "undefined")
                     ? window.__yapdpMediaLifecycleLock : null;
                 var importOperation;
-                if (isPtap(url)) {
-                    importOperation = importImage();
-                } else if (!lifecycleLock ||
+                if (!lifecycleLock ||
                     typeof lifecycleLock.runExclusive !== "function") {
                     importOperation = Promise.reject(new Error(
-                        "Image import requires the shared media lifecycle lock"
+                        "Media import requires the shared media lifecycle lock"
                     ));
                 } else {
                     importOperation = lifecycleLock.runExclusive(function () {
