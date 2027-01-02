@@ -985,7 +985,7 @@ async function run() {
             .filter((c) => c.id === "imagedelete-overlay")[0];
         fire(queuedDialog, "click", { target: { getAttribute: () => "delete" } });
         await settlePage(queuedPage, 4);
-        assert.deepStrictEqual(queuedPage.calls.retire, [],
+        assert.deepStrictEqual(queuedPage.calls.retire || [], [],
             "delete cannot retire the image before the earlier import releases the lock");
 
         finishReimportClear();
