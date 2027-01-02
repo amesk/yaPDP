@@ -858,3 +858,14 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Empty-image creation publishes/persists base bytes before a non-awaited `DiskStore.clear(url)`; stale overlays can survive the creation boundary.
 - **Next exact task:** tests first for Reset-vs-delete FIFO ordering, clearAll transaction failure preservation, empty-image stale-overlay cleanup failure, and Eject/Unmount with resident provider/cache and pending deletion. Only then change production code. Preserve the existing all-drive flush/reset semantics unless a separate test-backed decision says otherwise.
 - No merge performed. PR #252 remains open and unmerged.
+
+## Latest handoff — Storage reset/create/eject/unmount serialization (2027-01-02)
+
+- The §11.47 findings are now addressed in code: Reset image/Reset all, empty-image creation, Eject and Unmount use the shared media lifecycle lock.
+- `DiskStore.clearAll()` now preserves pending/index/origin state until IndexedDB clear commits and rejects transaction failures. Tests cover a persisted dirty block and failure preservation.
+- Empty-image creation waits for stale-overlay clear under the lock before strict base-byte persistence and catalog publication. Failure leaves no base bytes/catalog entry.
+- Eject/Unmount now serialize; Unmount re-reads MountMap only after lock acquisition. A regression test proves it waits behind an existing lock.
+- Provider retirement remains deliberately unresolved: Eject/Unmount do not call `DiskService.unmountDrive()`; next task is to characterize pending I/O and resident dirty blocks before deciding a flush-and-retire contract. Avoid dropping provider caches or dirty guest writes.
+- CI #1373 failed Node 20/22 unit suites due test setup/expectation issues; all four E2E shards passed. The fixture and error-message contract were corrected in subsequent commits. Do not cite #1373 as acceptance.
+- **Next exact task:** inspect and test provider lifecycle at Eject/Unmount with dirty resident blocks and pending I/O; prove whether writes drain and stale callbacks can reach guest memory before changing provider ownership.
+- No merge performed. PR #252 remains open and unmerged.
