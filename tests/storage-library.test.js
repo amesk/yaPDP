@@ -919,11 +919,51 @@ async function run() {
         "the dialog presents the deletion failure");
     assert.ok(failurePage.libraryUrls().indexOf("failure.dsk") !== -1,
         "failed deletion keeps the image in the library");
+    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), false,
+        "the parallel base-image deletion can commit even though overlay deletion failed");
     assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk"],
         "the emulation pause lease is released after a failed delete");
     assert.strictEqual(failureDialog.querySelector("#imagedelete-confirm").disabled, false,
         "the operator can retry after the error");
     console.log("PASS 11: failed Delete remains visible and preserves library state");
+
+    // =====================================================================
+    // 11b. A binding added by another host workflow during deletion is removed
+    // =====================================================================
+    {
+        const racePage = makePage();
+        await settlePage(racePage);
+        racePage.importFiles([importFile("racing-delete.dsk", RK05)]);
+        await settlePage(racePage);
+        let finishOverlayClear;
+        racePage.sandbox.DiskStore.clear = () => new Promise((resolve) => {
+            finishOverlayClear = resolve;
+        });
+        racePage.selectLibrary("racing-delete.dsk");
+        fire(racePage.el("mounted-delete"), "click");
+        await settlePage(racePage);
+        const raceDialog = racePage.sandbox.document.body.children
+            .filter((c) => c.id === "imagedelete-overlay")[0];
+        fire(raceDialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(racePage);
+        assert.strictEqual(typeof finishOverlayClear, "function",
+            "deletion holds its pause lease while asynchronous persistence is pending");
+
+        // Model a host-side restore/assignment path that changes MountMap while
+        // the Storage UI's deletingImages guard is active.
+        racePage.mountMap().set("rk3", "racing-delete.dsk");
+        racePage.mountMap().save(racePage.storage);
+        finishOverlayClear();
+        await settlePage(racePage, 8);
+
+        assert.strictEqual(racePage.mountMap().get("rk3"), undefined,
+            "the post-persistence binding recheck removes a raced assignment");
+        assert.deepStrictEqual(racePage.calls.forget, ["rk3"],
+            "the controller cache for the raced drive is invalidated before resume");
+        assert.deepStrictEqual(racePage.calls.retireRelease, ["racing-delete.dsk"],
+            "the pause lease is released after raced-binding cleanup");
+        console.log("PASS 11b: Delete removes a binding added during persistence");
+    }
 
     // =====================================================================
     // 12. Import must not replace an image when stale-overlay retirement fails
