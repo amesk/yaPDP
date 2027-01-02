@@ -1645,6 +1645,35 @@
         refreshMountedList();
     }
 
+    // Eject and Unmount change the live medium identity just like assignment
+    // and restore. Serialize them with import/delete/reset/restore so a queued
+    // destructive operation cannot race a late DataLoader unmount or binding
+    // update. This intentionally does not retire DiskService providers: the
+    // existing UI contract preserves guest write-back state across Unmount.
+    function runStorageLifecycle(work, control) {
+        var lock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lock || typeof lock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Storage operation requires the shared media lifecycle lock"
+            ));
+        }
+        if (control) control.disabled = true;
+        return lock.runExclusive(work).catch(function (err) {
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpReportWarning === "function") {
+                window.__yapdpReportWarning(
+                    "Could not update disk media: " +
+                    (err && err.message ? err.message : String(err)),
+                    "media-lifecycle-failed"
+                );
+            }
+            throw err;
+        }).finally(function () {
+            if (control) control.disabled = false;
+        });
+    }
+
     // ------------------------------------------------------------------
     // Delete image — the one DESTRUCTIVE action on this page
     // ------------------------------------------------------------------
@@ -2537,34 +2566,36 @@
                         // row holds, Eject takes a loaded-but-unbound medium out
                         // (the stored copy stays).
                         if (row.toggle.textContent === "Unmount") {
-                            // Unmount releases the drive: drop the MountMap
-                            // binding (if any) and take the bytes out of the
-                            // machine. The image stays in the library.
-                            var boundHere = bindingsByUrl()[url] || [];
-                            if (boundHere.length &&
-                                typeof MountMap !== "undefined" &&
-                                typeof MountMap.removeByUrl === "function") {
-                                MountMap.removeByUrl(url);
-                                if (typeof MountMap.save === "function") {
-                                    MountMap.save(typeof window !== "undefined"
-                                        ? window.localStorage : null);
+                            runStorageLifecycle(function () {
+                                // Re-read bindings only after owning the lock:
+                                // a restore or assignment may have completed
+                                // while this click waited in the FIFO queue.
+                                var boundHere = bindingsByUrl()[url] || [];
+                                if (boundHere.length &&
+                                    typeof MountMap !== "undefined" &&
+                                    typeof MountMap.removeByUrl === "function") {
+                                    MountMap.removeByUrl(url);
+                                    if (typeof MountMap.save === "function") {
+                                        MountMap.save(typeof window !== "undefined"
+                                            ? window.localStorage : null);
+                                    }
                                 }
-                            }
-                            // Remove the old payload first, then reconcile the
-                            // released drives against their post-unmount fallback.
-                            removeMounted(url);
-                            boundHere.forEach(forgetDriveMounts);
-                            // The drive is released: clear the row's device so
-                            // the slot is visibly free and Boot cannot fire at
-                            // a drive that no longer holds this image.
-                            if (row.device) row.device.value = "";
-                            updateAssignStates();
+                                removeMounted(url);
+                                boundHere.forEach(forgetDriveMounts);
+                                if (row.device) row.device.value = "";
+                                updateAssignStates();
+                            }, row.toggle).catch(function () {});
                             return;
                         }
                         if (row.toggle.textContent === "Eject") {
-                            // No drive assigned: just take the loaded medium out
-                            // of the machine; there is no binding to drop.
-                            removeMounted(url);
+                            runStorageLifecycle(function () {
+                                // Eject is valid only if no drive was assigned
+                                // when this operation acquired the lock.
+                                if ((bindingsByUrl()[url] || []).length) {
+                                    throw new Error("The image became assigned before Eject completed");
+                                }
+                                removeMounted(url);
+                            }, row.toggle).catch(function () {});
                             return;
                         }
                         applyAssignment(n, false);
