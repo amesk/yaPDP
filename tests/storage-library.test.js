@@ -953,6 +953,55 @@ async function run() {
     console.log("PASS 11: failed Delete restores bytes and a retry completes deletion");
 
     // =====================================================================
+    // 11a. Delete compensation snapshots bytes after queued imports finish
+    // =====================================================================
+    {
+        const queuedPage = makePage();
+        await settlePage(queuedPage);
+        queuedPage.importFiles([importFile("queued-reimport.dsk", RK05, 0x42)]);
+        await settlePage(queuedPage, 8);
+
+        let finishReimportClear;
+        let clearAttempts = 0;
+        queuedPage.sandbox.DiskStore.clear = () => {
+            clearAttempts++;
+            if (clearAttempts === 1) {
+                return new Promise((resolve) => { finishReimportClear = resolve; });
+            }
+            if (clearAttempts === 2) {
+                return Promise.reject(new Error("simulated delete overlay failure"));
+            }
+            return Promise.resolve();
+        };
+        queuedPage.importFiles([importFile("queued-reimport.dsk", RK05, 0x99)]);
+        await settlePage(queuedPage, 5);
+        assert.strictEqual(typeof finishReimportClear, "function",
+            "the replacement import owns the lifecycle lock while clearing its prior overlay");
+
+        queuedPage.selectLibrary("queued-reimport.dsk");
+        fire(queuedPage.el("mounted-delete"), "click");
+        await settlePage(queuedPage);
+        const queuedDialog = queuedPage.sandbox.document.body.children
+            .filter((c) => c.id === "imagedelete-overlay")[0];
+        fire(queuedDialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(queuedPage, 4);
+        assert.deepStrictEqual(queuedPage.calls.retire, [],
+            "delete cannot retire the image before the earlier import releases the lock");
+
+        finishReimportClear();
+        await settlePage(queuedPage, 12);
+        const restoredBytes = new Uint8Array(
+            queuedPage.backends["yapdp-images"].get("queued-reimport.dsk"));
+        assert.strictEqual(restoredBytes[0], 0x99,
+            "if overlay deletion then fails, compensation restores the latest imported bytes, not the pre-import copy");
+        assert.strictEqual(queuedDialog.classList.contains("visible"), true,
+            "the failed delete remains retryable after compensation");
+        assert.deepStrictEqual(queuedPage.calls.retireRelease, ["queued-reimport.dsk"],
+            "the delete pause lease is released after the failed compensation path");
+        console.log("PASS 11a: queued import completes before delete captures compensation bytes");
+    }
+
+    // =====================================================================
     // 11b. Snapshot media mutation waits until destructive deletion completes
     // =====================================================================
     {
