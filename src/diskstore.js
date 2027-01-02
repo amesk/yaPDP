@@ -248,11 +248,13 @@ var DiskStore = (() => {
     function dbGetAllKeys() {
         return openDB().then((d) => {
             if (!d) return Promise.resolve([]);
-            return new Promise((resolve) => {
-                const tx = d.transaction(DB_STORE, "readonly");
-                const req = tx.objectStore(DB_STORE).getAllKeys();
+            return new Promise((resolve, reject) => {
+                let req;
+                try {
+                    req = d.transaction(DB_STORE, "readonly").objectStore(DB_STORE).getAllKeys();
+                } catch (err) { reject(err); return; }
                 req.onsuccess = () => resolve(req.result || []);
-                req.onerror = () => resolve([]);
+                req.onerror = () => reject(req.error || new Error("DiskStore key listing failed"));
             });
         });
     }
@@ -412,24 +414,33 @@ var DiskStore = (() => {
 
     // Discard saved changes for one image (both IDB and in-memory index).
     function clear(url) {
-        const entry = pending.get(url);
-        if (entry) entry.dirty.clear();
-        savedIndex.delete(url);
-        origins.delete(url);
         return openDB().then((d) => {
-            if (!d) return;
-            return dbGetAllKeys().then((keys) => {
-                const tx = d.transaction(DB_STORE, "readwrite");
-                keys.forEach((key) => {
-                    if (key === url || String(key).indexOf(url + "::") === 0) {
-                        tx.objectStore(DB_STORE).delete(key);
-                    }
-                });
-                return new Promise((resolve) => {
-                    tx.oncomplete = resolve;
-                    tx.onerror = resolve;
-                });
-            });
+            if (!d) {
+                const entry = pending.get(url);
+                if (entry) entry.dirty.clear();
+                savedIndex.delete(url);
+                origins.delete(url);
+                return;
+            }
+            return dbGetAllKeys().then((keys) => new Promise((resolve, reject) => {
+                let tx;
+                try {
+                    tx = d.transaction(DB_STORE, "readwrite");
+                    const store = tx.objectStore(DB_STORE);
+                    keys.forEach((key) => {
+                        if (key === url || String(key).indexOf(url + "::") === 0) store.delete(key);
+                    });
+                } catch (err) { reject(err); return; }
+                tx.oncomplete = () => {
+                    const entry = pending.get(url);
+                    if (entry) entry.dirty.clear();
+                    savedIndex.delete(url);
+                    origins.delete(url);
+                    resolve();
+                };
+                tx.onerror = () => reject(tx.error || new Error("Disk overlay deletion failed"));
+                tx.onabort = () => reject(tx.error || new Error("Disk overlay deletion aborted"));
+            }));
         });
     }
 
