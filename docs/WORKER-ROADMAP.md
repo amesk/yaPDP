@@ -905,3 +905,13 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - PR #252 remains open and unmerged.
 
 - Additional caller-level regression: `tests/storage-library.test.js` delays the replacement-preparation lease and proves the real Storage import flow does not persist/mount new bytes or replace the provider until old-provider preparation resolves; lease release follows provider replacement. Audit §11.52.
+
+
+## Current verification checkpoint — provider replacement stage (2027-01-02)
+
+- Current branch HEAD: `c208f679851b45227d990604f846147ce0ffc0f2`.
+- Production changes: ordinary `ensureProvider()` reuses an existing DiskService record; explicit same-URL replacement pauses the guest, drains disk I/O, flushes the old provider, clears the overlay, persists new bytes, installs a fresh provider, then releases the pause lease.
+- Tests: `tests/dataloader.test.js` executes the actual browser-machine provider functions against DiskService, including a delayed write; `tests/storage-library.test.js` covers delayed preparation in the actual Storage import flow.
+- Source audit: `docs/WORKER-MIGRATION-AUDIT.md` §§11.50–11.52.
+- **CI is not yet verified:** the GitHub Actions run lookup and combined commit-status lookup returned no runs/statuses for the latest HEAD. Do not infer green from that absence. The next step is to get the full CI triggered/visible and resolve any failures before accepting this stage.
+- PR #252 remains open and unmerged.
