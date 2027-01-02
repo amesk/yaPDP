@@ -1304,3 +1304,14 @@ The first full-CI run for the same-URL provider-replacement stage exposed a test
 The test now waits on an explicit `writeStarted` promise signalled by the test provider's `writeBlock()` itself. It still holds that write open and verifies that replacement preparation remains pending, dirty state is only cleared after the write succeeds, the guest pause remains held through provider replacement, and the lease is released only afterwards. No production timing or assertions about data preservation were weakened.
 
 **Validation status:** corrected focused test is committed in `2cafbb0`; a fresh full CI run on the updated branch head is required. The failed run remains evidence that the earlier test version was not accepted; do not mark the stage green until Node 20, Node 22 and every E2E shard pass.
+
+
+### 11.54 Full-CI acceptance of provider reuse/replacement stage (2027-01-02)
+
+The deterministic provider-flush regression from §11.53 and its production/caller-level coverage are now accepted by the complete CI pipeline.
+
+- Exact PR HEAD: `b4aef461efa1d4936517e19a218242c161c0ea1d`.
+- **CI #1398 passed:** https://github.com/amesk/yaPDP/actions/runs/53284668425. Node 20 unit tests, Node 22 unit tests and E2E shards 1/4 through 4/4 all completed successfully.
+- The accepted behavior remains the explicit split: ordinary provider ensure/remount reuses the existing DiskService record; same-URL content replacement waits for pause-protected disk quiescence and old-provider flush before clearing the overlay, persisting new base bytes and installing the replacement provider. The pause lease is released after replacement.
+- The CI #1395 test failure is retained as historical evidence only; it was caused by guessed microtask scheduling in the test. The corrected test waits for the provider's explicit write-start signal and passed in #1398. No production code change was made to mask the failure.
+- **Next investigation:** characterize failures at each step of the same-URL replacement transaction (preparation/flush, overlay clear, base-byte persistence, provider installation). Determine the recoverable old/new media state and whether compensation is needed. Add tests first; do not assume the shared lifecycle lock makes cross-store replacement atomic.
