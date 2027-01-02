@@ -509,43 +509,40 @@
                         return;
                     }
                     payload = raw;
-                    // Store the decompressed bytes (as an exact-size buffer copy)
-                    // so the image stays available offline on the next launch.
-                    dbPut(url, raw.slice().buffer);
-                } else {
-                    dbPut(url, buffer);
                 }
-                // Import puts the image in the LIBRARY; it does not put the
-                // medium in a drive. The bytes enter DataLoader when a Drive
-                // Assignment row mounts the image (ensureMounted), or at the
-                // next launch, where init() re-mounts the persisted catalog.
-                catalog[url] = payload;
-                // Paper tapes are read straight out of DataLoader by the PTR11
-                // reader, so they keep the eager mount (the Paper Tapes tab is
-                // unchanged). A re-import over an already mounted image also
-                // replaces the bytes that are being served.
-                var mountPromise = Promise.resolve();
-                if (isPtap(url) ||
-                    (typeof DataLoader !== "undefined" && DataLoader.has(url))) {
-                    // A re-import replaces the bytes being served; mount them
-                    // through the platform hasher (see mountStoredImage) so a
-                    // 100+ MB image does not hash on the main thread.
-                    registerMountProvider(url);
-                    mountPromise = mountStoredImage(url, payload);
+                // Decide whether this is a library-only import or a replacement
+                // of bytes already served to a reader. Do not mutate the live
+                // medium until stale guest-write overlays have been retired.
+                var shouldMount = isPtap(url) ||
+                    (typeof DataLoader !== "undefined" && DataLoader.has(url));
+                var preparePromise = Promise.resolve();
+                if (typeof DiskStore !== "undefined" && DiskStore.clear) {
+                    preparePromise = DiskStore.clear(url);
                 }
-                // The mount is asynchronous: the import is only finished once
-                // the bytes really replaced what DataLoader serves, so the
-                // library, the export list and the "Drop the saved writes" step
-                // below all observe the new payload — never a half-applied one.
-                mountPromise.then(function () {
+                // Clearing the old overlay is a prerequisite, not best-effort:
+                // otherwise blocks written to the previous image could be
+                // replayed over the newly imported bytes. Persist and mount
+                // only after that operation has committed successfully.
+                preparePromise.then(function () {
+                    return dbPut(url, payload.slice().buffer);
+                }).then(function () {
+                    if (shouldMount) {
+                        // A re-import replaces the bytes being served; mount
+                        // through the platform hasher so large images do not
+                        // hash on the main thread.
+                        registerMountProvider(url);
+                        return mountStoredImage(url, payload);
+                    }
+                }).then(function () {
+                    catalog[url] = payload;
                     userImages[url] = true;
                     if (isPtap(url)) importedTape = true;
                     else imported = true;
-                    // A freshly dropped image replaces whatever was on disk:
-                    // discard any previously saved write-back blocks so stale
-                    // guest writes cannot overlay the new image.
-                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                        DiskStore.clear(url);
+                    if (++done === list.length) finish();
+                }).catch(function (error) {
+                    console.warn("image import failed:", url, error);
+                    if (typeof window.reportImageLoadError === "function") {
+                        window.reportImageLoadError(url, error);
                     }
                     if (++done === list.length) finish();
                 });
