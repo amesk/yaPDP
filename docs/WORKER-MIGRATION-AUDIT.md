@@ -1172,3 +1172,23 @@ The concurrency is possible at the API level: destructive deletion holds an Emul
 Characterization: `tests/storage-library.test.js`, Test 11b, commit `7184131` (adds an explicit provider-registration seam to the test page) following `8ad2f6b` (race scenario). CI for the exact current code/test HEAD is pending; this test is deliberately descriptive and does not claim the provider leak is fixed.
 
 **Next exact task:** design an exclusive media-lifecycle coordination boundary shared by snapshot restore and destructive deletion, or another demonstrably safe protocol. A second unmount at delete completion may close the observed during-persistence window but is not sufficient if a restore that started earlier can register the provider after deletion's final cleanup. Characterize both interleavings before implementing; do not mistake EmulationControl pause leases for an exclusive lock.
+
+
+### 11.45 Shared media lifecycle serialization (2027-01-02)
+
+The §11.44 provider re-registration race showed that an EmulationControl pause lease is not an exclusive host-side mutation lock. A shared FIFO mutex has now been introduced as a separate primitive: `src/media-lifecycle-lock.js` publishes `window.__yapdpMediaLifecycleLock` and is loaded before the browser machine and page adapters. It is intentionally independent of guest RUN/WAIT/HALT and the pause lease used to quiesce guest I/O.
+
+The current integration serializes these operations through the same lock:
+
+- Snapshot restore acquires it before restore preflight begins and holds it through embedded/local media staging, MountMap replacement, provider registration, overlay/device restore and presentation completion. This prevents a restore that started before deletion from registering its provider after deletion's retirement boundary.
+- The operator-supplied-image retry holds it across DataLoader replacement and the replayed restore, avoiding a gap between the supplied bytes becoming live and restore acquiring the lock.
+- Destructive image deletion sets its per-URL deleting guard, then holds the shared lock across DiskService retirement, persistent base/overlay deletion or compensation, DataLoader/catalog cleanup and release of the browser pause lease.
+- Storage drive assignment/detach uses the same lock across `ensureMounted()` and MountMap/provider-cache changes. It rechecks the deleting guard after asynchronous mount preparation so an assignment already in flight cannot bind the image after deletion starts.
+
+The lock is FIFO and transfers ownership directly to the next waiter; release is idempotent. It is a host-side exclusion primitive, not a replacement for `EmulationControl.acquirePause()`: deletion still needs the latter to stop guest I/O and drain DiskService continuations before provider retirement. Snapshot restore retains its existing fail-closed HALT barrier.
+
+Dedicated unit coverage is in `tests/media-lifecycle-lock.test.js` (FIFO order, no entry while held, idempotent release, and release after success/failure). `tests/state-mountmap.test.js` now holds the lock externally and verifies that `restoreApply()` does not replace MountMap or register providers until it acquires the lock. `tests/storage-library.test.js` models a restore queued during a deferred delete and asserts the serial order: delete fully retires/removes the image first, then the later restore mutation enters and registers its provider. The storage harness loads the same lock module as the browser page.
+
+**Current code/test commits:** `8a20184` (lock primitive), `b4a8735` (unit tests), `f4e134a` (page load order), `c491dbc` (serialize restore), `96b8940` (serialize deletion and assignment), `49cb5c5` (test registration), `63a2e6d` (Storage harness), `1a0faa0` (supplied-image restore), `6985203` (restore lock test), `411b739` (delete/restore serialization regression), `5eb2959` (test harness provider seam correction). The final exact HEAD is recorded in the roadmap; full CI is required before accepting this stage.
+
+**Remaining audit boundary:** startup catalog hydration and import/re-import provider registration are separate paths that also call `registerMountProvider()`. They were not changed in this focused Snapshot/delete serialization step. Before claiming every possible media mutation is globally serialized, trace those paths and decide whether they need the same lock or are guaranteed to finish before destructive UI operations can start. Do not extend the lock to unrelated media or tape operations without a concrete race.
