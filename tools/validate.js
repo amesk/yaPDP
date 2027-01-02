@@ -97,7 +97,7 @@ const SUITE_DURATION_ESTIMATES_SECONDS = new Map([
     ["e2e:quickboot-deeplink", 13],
     ["e2e:quickboot-scenario", 6],
     ["e2e:snapshots", 39],
-    ["e2e:startup-cls", 298],
+    ["e2e:startup-cls", 291],
     ["e2e:poweron", 6],
     ["e2e:os", 116],
     ["e2e:teletype", 67],
