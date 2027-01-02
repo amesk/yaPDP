@@ -902,8 +902,13 @@ async function run() {
     await settlePage(failurePage);
     // Let import's intentional stale-overlay cleanup succeed. Inject the
     // failure only for the subsequent explicit Delete operation.
-    failurePage.sandbox.DiskStore.clear = () =>
-        Promise.reject(new Error("simulated overlay deletion failure"));
+    let overlayClearAttempts = 0;
+    failurePage.sandbox.DiskStore.clear = () => {
+        overlayClearAttempts++;
+        return overlayClearAttempts === 1
+            ? Promise.reject(new Error("simulated overlay deletion failure"))
+            : Promise.resolve();
+    };
     failurePage.selectLibrary("failure.dsk");
     fire(failurePage.el("mounted-delete"), "click");
     await settlePage(failurePage);
@@ -919,13 +924,26 @@ async function run() {
         "the dialog presents the deletion failure");
     assert.ok(failurePage.libraryUrls().indexOf("failure.dsk") !== -1,
         "failed deletion keeps the image in the library");
-    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), false,
-        "the parallel base-image deletion can commit even though overlay deletion failed");
+    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), true,
+        "the base image is restored when overlay deletion fails");
     assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk"],
         "the emulation pause lease is released after a failed delete");
     assert.strictEqual(failureDialog.querySelector("#imagedelete-confirm").disabled, false,
         "the operator can retry after the error");
-    console.log("PASS 11: failed Delete remains visible and preserves library state");
+
+    // The failed attempt must be recoverable: a later successful retry removes
+    // both stores and the catalogue entry rather than getting stuck half-deleted.
+    fire(failureDialog, "click", { target: { getAttribute: () => "delete" } });
+    await settlePage(failurePage, 8);
+    assert.strictEqual(failureDialog.classList.contains("visible"), false,
+        "a successful retry closes the confirmation dialog");
+    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), false,
+        "the successful retry deletes the restored base image");
+    assert.strictEqual(failurePage.libraryUrls().indexOf("failure.dsk"), -1,
+        "the successful retry removes the image from the library");
+    assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk", "failure.dsk"],
+        "each attempt releases its pause lease exactly once");
+    console.log("PASS 11: failed Delete restores bytes and a retry completes deletion");
 
     // =====================================================================
     // 11b. A binding added by another host workflow during deletion is removed
