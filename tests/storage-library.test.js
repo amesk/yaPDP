@@ -290,6 +290,14 @@ function makePage(opts) {
         // The invalidation seam browser-machine.js publishes: without it a
         // drive keeps serving the medium cached by an earlier boot.
         __yapdpForgetDriveMounts: (drive) => { calls.forget.push(String(drive)); },
+        // Model the browser-machine async pause/quiesce/retire lease. The unit
+        // harness has no live DiskService; make lease acquisition/release visible.
+        __yapdpRetireDiskImage: (url) => {
+            calls.retire = (calls.retire || []).concat([String(url)]);
+            return Promise.resolve(() => {
+                calls.retireRelease = (calls.retireRelease || []).concat([String(url)]);
+            });
+        },
         // Shipped inventory the row dropdowns merge (media/manifest.json stand-in
         // for this unit test): a pristine bundled disk never imported by hand.
         __yapdpShippedMedia: ["rk1.dsk"]
@@ -849,6 +857,10 @@ async function run() {
     fire(dialog, "click", { target: { getAttribute: () => "delete" } });
     await settlePage(page, 8);
 
+    assert.deepStrictEqual(page.calls.retire, ["mine.dsk"],
+        "Delete first retires and quiesces the detached disk provider");
+    assert.deepStrictEqual(page.calls.retireRelease, ["mine.dsk"],
+        "the emulation pause lease is released after persistent deletion");
     assert.ok(page.libraryUrls().indexOf("mine.dsk") === -1,
         "the deleted image leaves the library");
     assert.strictEqual(page.api.userImages["mine.dsk"], undefined,
