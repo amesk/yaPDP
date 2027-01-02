@@ -34,7 +34,7 @@ const assert = require("assert");
 const ROOT = path.join(__dirname, "..");
 const TESTS = path.join(ROOT, "tests");
 const pkg = require("../package.json");
-const { SUITES, selectSuites } = require("../tools/validate.js");
+const { SUITES, selectSuites, selectShard } = require("../tools/validate.js");
 
 // Shared drivers, not suites: they print a reminder and exit 0 when run alone.
 const NOT_SUITES = new Set(["e2e-teletype-harness.js"]);
@@ -120,6 +120,22 @@ function run() {
     assert.deepStrictEqual(selectSuites(["no-such-suite"]).missing,
         ["no-such-suite"],
         "an unknown filter must be reported");
+
+    // 7. CI shards cover every suite exactly once and preserve suite order.
+    const shards = Array.from({ length: 4 }, (_, i) =>
+        selectShard(SUITES, i + 1, 4));
+    const sharded = shards.flat();
+    assert.strictEqual(sharded.length, SUITES.length,
+        "shards must include every suite");
+    assert.strictEqual(new Set(sharded).size, SUITES.length,
+        "a suite must not appear in multiple shards");
+    for (let i = 0; i < shards.length; i++) {
+        assert.deepStrictEqual(
+            shards[i],
+            SUITES.filter((_, index) => index % shards.length === i),
+            `shard ${i + 1} must preserve round-robin order`
+        );
+    }
 }
 
 run();
