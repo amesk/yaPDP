@@ -848,3 +848,13 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Audit: docs/WORKER-MIGRATION-AUDIT.md §§11.45–11.46. Audit commit 3b908cf5eeed5f0711425622ecb7041ba939edaf records full CI acceptance and the two ordering regressions.
 - **Next exact task:** characterize and serialize the remaining Storage lifecycle operations against deletion: non-destructive Eject/Unmount, Reset image/Reset all (flush then clear), and empty-image creation (currently has a non-awaited stale-overlay clear). Add focused interleaving tests before changing behavior. Do not broaden into a generic Media Manager.
 - No merge performed. PR #252 remains pending explicit user approval.
+
+## Latest handoff — remaining Storage lifecycle audit (2027-01-02)
+
+- Accepted shared-lock code/test baseline: `1bb56d8d62ddba301bbdc7b5bf805d156dfcfd5a`; full CI #1364 green. Documentation-only HEAD before this audit: `5c8f1f2ed380b5857637b52f489b57b4dd06cf85`; CI #1366 full green (Node 20, Node 22, E2E shards 1–4).
+- Source audit findings recorded in `docs/WORKER-MIGRATION-AUDIT.md` §11.47. No production behavior changed.
+- Eject only drops DataLoader bytes; Unmount additionally removes MountMap binding and resets controller/audio presentation, but neither path calls DiskService.unmountDrive. Provider/cache lifetime therefore remains distinct and needs caller-level characterization.
+- Reset image / Reset all perform all-drive flush + cache reset, then clear overlay, without the shared media lifecycle lock. Reset All's `DiskStore.clearAll()` also clears in-memory state before persistence success and resolves on IndexedDB transaction error.
+- Empty-image creation publishes/persists base bytes before a non-awaited `DiskStore.clear(url)`; stale overlays can survive the creation boundary.
+- **Next exact task:** tests first for Reset-vs-delete FIFO ordering, clearAll transaction failure preservation, empty-image stale-overlay cleanup failure, and Eject/Unmount with resident provider/cache and pending deletion. Only then change production code. Preserve the existing all-drive flush/reset semantics unless a separate test-backed decision says otherwise.
+- No merge performed. PR #252 remains open and unmerged.
