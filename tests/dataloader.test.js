@@ -46,7 +46,33 @@ function makeHost(mem) {
   return { host, completed };
 }
 
-// A provider that serves a mounted DataLoader image block by block — the
+
+function extractFunction(source, marker) {
+  const start = source.indexOf(marker);
+  assert.notStrictEqual(start, -1, "source marker exists: " + marker);
+  const open = source.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error("unterminated function: " + marker);
+}
+
+function extractAssignedFunction(source, name) {
+  const marker = "window." + name + " =";
+  const start = source.indexOf(marker);
+  assert.notStrictEqual(start, -1, "source marker exists: " + marker);
+  const fn = source.indexOf("function", start);
+  const open = source.indexOf("{", fn);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(start, i + 1) + ";";
+  }
+  throw new Error("unterminated assigned function: " + name);
+}
+\n// A provider that serves a mounted DataLoader image block by block — the
 // headless analogue of browser-machine.js dataLoaderProvider.
 function mountedProvider(url) {
   const reads = { count: 0 };
@@ -315,6 +341,109 @@ async function run() {
       "successful write-back clears the dirty generation after unmount");
 
     console.log("PASS test 10: in-flight provider flush completes after DataLoader unmount");
+  }
+
+
+  // ---- Test 11: the production browser registration seam reuses an existing record ----
+  {
+    const source = fs.readFileSync(path.join(__dirname, "../src/browser-machine.js"), "utf8");
+    const declaration = extractFunction(source, "function ensureProvider(url)");
+    const mem = new Uint16Array(8);
+    const { host } = makeHost(mem);
+    const disk = new DiskService(host);
+    const originalProvider = { readBlock: async () => new Uint8Array([0x11, 0x22]) };
+    disk.mountDrive("rk4.dsk", originalProvider);
+    const drive = disk.drives["rk4.dsk"];
+    drive.cache[0] = new Uint16Array(IO_BLOCKSIZE >>> 1);
+    drive.cache[0][0] = 0xBEEF;
+    disk.markDirty({ url: "rk4.dsk" }, 0);
+    DataLoader.mount("rk4.dsk", new Uint8Array([0x11, 0x22]));
+    DataLoader.unmount("rk4.dsk");
+
+    const sandbox = {
+      machine: {
+        disk,
+        mountDrive: (url, provider) => disk.mountDrive(url, provider),
+      },
+      dataLoaderProvider: () => ({ replacement: true }),
+    };
+    vm.runInNewContext(declaration + "; this.ensureProvider = ensureProvider;", sandbox);
+    sandbox.ensureProvider("rk4.dsk");
+
+    assert.strictEqual(disk.drives["rk4.dsk"], drive,
+      "ordinary provider registration preserves the exact DiskService record after DataLoader unmount");
+    assert.strictEqual(drive.provider, originalProvider,
+      "ordinary remount keeps the lazy provider already attached to the URL");
+    assert.strictEqual(drive.cache[0][0], 0xBEEF,
+      "ordinary remount preserves cached guest data");
+    assert.strictEqual(drive.dirty.has(0), true,
+      "ordinary remount preserves unflushed dirty blocks");
+    console.log("PASS test 11: production ensureProvider reuses an existing dirty record");
+  }
+
+  // ---- Test 12: replacement waits for the real old-provider flush under pause ----
+  {
+    const source = fs.readFileSync(path.join(__dirname, "../src/browser-machine.js"), "utf8");
+    const prepareSource = extractAssignedFunction(source, "__yapdpPrepareDiskImageReplacement");
+    const replaceSource = extractAssignedFunction(source, "__yapdpReplaceMountProvider");
+    const mem = new Uint16Array(8);
+    const { host } = makeHost(mem);
+    const disk = new DiskService(host);
+    let resolveWrite;
+    let paused = false;
+    const oldProvider = {
+      readBlock: async () => new Uint8Array([0, 0]),
+      writeBlock: () => new Promise((resolve) => { resolveWrite = resolve; }),
+    };
+    disk.mountDrive("rk3.dsk", oldProvider);
+    const drive = disk.drives["rk3.dsk"];
+    drive.cache[0] = new Uint16Array(IO_BLOCKSIZE >>> 1);
+    drive.cache[0][0] = 0xCAFE;
+    disk.markDirty({ url: "rk3.dsk" }, 0);
+
+    const sandbox = {
+      machine: {
+        disk,
+        mountDrive: (url, provider) => disk.mountDrive(url, provider),
+      },
+      dataLoaderProvider: () => ({ readBlock: async () => new Uint8Array([0x33, 0x44]) }),
+      iopage: { quiesceDiskIO: async () => {} },
+      EmulationControl: {
+        acquirePause() {
+          paused = true;
+          return () => { paused = false; };
+        },
+      },
+      window: {},
+    };
+    vm.runInNewContext(prepareSource + "\\n" + replaceSource, sandbox);
+    const prepared = sandbox.window.__yapdpPrepareDiskImageReplacement("rk3.dsk");
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(paused, true,
+      "the guest pause lease is acquired before the provider flush begins");
+    assert.strictEqual(typeof resolveWrite, "function",
+      "the existing dirty cache is flushed through the old provider");
+    let settled = false;
+    prepared.then(() => { settled = true; });
+    await Promise.resolve();
+    assert.strictEqual(settled, false,
+      "replacement preparation remains pending while the old provider write is in flight");
+
+    resolveWrite();
+    const release = await prepared;
+    assert.strictEqual(drive.dirty.size, 0,
+      "the old provider flush completes and clears the persisted dirty generation");
+    assert.strictEqual(paused, true,
+      "the pause lease remains held after preparation for Storage overlay cleanup");
+    sandbox.window.__yapdpReplaceMountProvider("rk3.dsk");
+    assert.notStrictEqual(disk.drives["rk3.dsk"], drive,
+      "explicit replacement installs a fresh provider/cache record");
+    assert.strictEqual(disk.drives["rk3.dsk"].dirty.size, 0);
+    release();
+    assert.strictEqual(paused, false,
+      "Storage releases the pause lease only after replacement is installed");
+    console.log("PASS test 12: replacement waits for old flush and keeps guest paused");
   }
 
   console.log("\nAll DataLoader tests passed.");
