@@ -595,11 +595,8 @@ async function main() {
             }, 15000),
             JSON.stringify(await machineState(page)));
 
-        // Characterize the DiskService ownership boundary after destructive
-        // image deletion. deleteImage() currently clears DataLoader/DiskStore
-        // but does not retire the provider record created by Drive Assignment.
-        // A later dirty-cache write through that orphaned provider can recreate
-        // a DiskStore overlay for an image that no longer exists in the library.
+        // A delayed periodic flush after Delete must be harmless: the provider
+        // record and its dirty cache must already have been retired.
         const deletedProvider = await page.evaluate(async (url) => {
             const machine = window.__coreMachine;
             const store = window.DiskStore;
@@ -608,9 +605,7 @@ async function main() {
             }
             const disk = machine.disk;
             const existedBefore = disk.hasDrive(url);
-            const drive = disk.drives[url];
-            if (!drive) return { existedBefore, existsAfter: false, overlayBlocks: -1 };
-            await disk.flushDrive(url);
+            if (existedBefore) await disk.flushDrive(url);
             return {
                 existedBefore,
                 existsAfter: disk.hasDrive(url),
@@ -619,11 +614,10 @@ async function main() {
                 dataLoaderHasBytes: DataLoader.has(url)
             };
         }, LOCAL_IMAGE);
-        h.check("image deletion currently leaves its DiskService provider record",
-            deletedProvider.existedBefore && deletedProvider.existsAfter,
-            JSON.stringify(deletedProvider));
-        h.check("an orphaned provider can recreate an overlay after image deletion",
-            deletedProvider.overlayBlocks > 0 &&
+        h.check("image deletion retires its DiskService provider record",
+            !deletedProvider.existsAfter, JSON.stringify(deletedProvider));
+        h.check("a late dirty flush cannot recreate the deleted image overlay",
+            deletedProvider.overlayBlocks === 0 &&
                 deletedProvider.dirtyAfterFlush === 0 &&
                 deletedProvider.dataLoaderHasBytes === false,
             JSON.stringify(deletedProvider));
