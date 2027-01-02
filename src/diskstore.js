@@ -445,15 +445,30 @@ var DiskStore = (() => {
     }
 
     function clearAll() {
-        pending.forEach((entry) => entry.dirty.clear());
-        savedIndex.clear();
         return openDB().then((d) => {
-            if (!d) return;
-            return new Promise((resolve) => {
-                const tx = d.transaction(DB_STORE, "readwrite");
-                tx.objectStore(DB_STORE).clear();
-                tx.oncomplete = resolve;
-                tx.onerror = resolve;
+            if (!d) {
+                pending.forEach((entry) => entry.dirty.clear());
+                savedIndex.clear();
+                origins.clear();
+                return;
+            }
+            return new Promise((resolve, reject) => {
+                let tx;
+                try {
+                    tx = d.transaction(DB_STORE, "readwrite");
+                    tx.objectStore(DB_STORE).clear();
+                } catch (err) {
+                    reject(err);
+                    return;
+                }
+                tx.oncomplete = () => {
+                    pending.forEach((entry) => entry.dirty.clear());
+                    savedIndex.clear();
+                    origins.clear();
+                    resolve();
+                };
+                tx.onerror = () => reject(tx.error || new Error("Disk overlay clear-all failed"));
+                tx.onabort = () => reject(tx.error || new Error("Disk overlay clear-all aborted"));
             });
         });
     }
