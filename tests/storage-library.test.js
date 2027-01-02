@@ -338,6 +338,9 @@ function makePage(opts) {
             vm.runInContext(fs.readFileSync(path.join(SRC_DIR, file), "utf8"), sandbox,
                 { filename: "src/" + file });
         });
+    if (options.failDiskClear) {
+        sandbox.DiskStore.clear = () => Promise.reject(new Error("simulated overlay deletion failure"));
+    }
 
     const page = {
         sandbox: sandbox,
@@ -880,6 +883,34 @@ async function run() {
     assert.ok(/Only an image you imported/.test(String(page.el("mounted-delete").title)),
         "and the tooltip says why: " + page.el("mounted-delete").title);
     console.log("PASS 10: Delete is gated while assigned and erases the stored copy");
+
+    // =====================================================================
+    // 11. Delete failure: dialog stays open, catalogue is retained, lease released
+    // =====================================================================
+    const failurePage = makePage({ failDiskClear: true });
+    await settlePage(failurePage);
+    failurePage.importFiles([importFile("failure.dsk", RK05)]);
+    await settlePage(failurePage);
+    failurePage.selectLibrary("failure.dsk");
+    fire(failurePage.el("mounted-delete"), "click");
+    await settlePage(failurePage);
+    const failureDialog = failurePage.sandbox.document.body.children
+        .filter((c) => c.id === "imagedelete-overlay")[0];
+    assert.ok(failureDialog, "failure case opens the delete dialog");
+    fire(failureDialog, "click", { target: { getAttribute: () => "delete" } });
+    await settlePage(failurePage, 8);
+    assert.strictEqual(failureDialog.classList.contains("visible"), true,
+        "the dialog remains open when persistent overlay deletion fails");
+    assert.ok(/Could not delete failure\.dsk/.test(String(
+        failureDialog.querySelector("#imagedelete-warn").textContent)),
+        "the dialog presents the deletion failure");
+    assert.ok(failurePage.libraryUrls().indexOf("failure.dsk") !== -1,
+        "failed deletion keeps the image in the library");
+    assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk"],
+        "the emulation pause lease is released after a failed delete");
+    assert.strictEqual(failureDialog.querySelector("#imagedelete-confirm").disabled, false,
+        "the operator can retry after the error");
+    console.log("PASS 11: failed Delete remains visible and preserves library state");
 
     // =====================================================================
     // 2. Reload: the library is rebuilt from persisted storage
