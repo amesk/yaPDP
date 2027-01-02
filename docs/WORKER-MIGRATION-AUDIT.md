@@ -1231,3 +1231,19 @@ A source-to-caller audit was performed after accepting the shared lifecycle lock
 4. Characterize Eject and Unmount while deletion is queued and while provider I/O/cache is resident. Preserve dirty writes and distinguish DataLoader unmount from DiskService provider retirement.
 
 Do not change behavior until these regressions establish the exact caller-level contract. Do not treat all Storage lifecycle operations as serialized yet. PR #252 remains open and unmerged.
+
+### 11.48 Reset, empty-image creation and Eject/Unmount lifecycle serialization (2027-01-02)
+
+The §11.47 test-first findings have now been addressed in production code and focused tests.
+
+- `DiskStore.clearAll()` now waits for IndexedDB transaction completion before clearing pending dirty sets, saved block index and origins. Transaction setup, error and abort reject; failure leaves the in-memory state available for retry. A dedicated failure-injection test verifies a real persisted block remains readable after failure.
+- Reset image and Reset all now acquire the shared media lifecycle lock around the existing all-drive flush/cache-reset followed by per-image or all-overlay clear. The existing all-drive behavior is intentionally unchanged. The UI disables the initiating control while the operation is pending and reports a warning on failure.
+- Empty-image creation now acquires the same lock, awaits stale-overlay cleanup, persists base bytes, and only then publishes the catalog/ownership entry. A failed cleanup does not write or publish the new image. A deferred-clear test proves publication waits; a failure-injection test proves the operation fails closed.
+- Eject and Unmount now use the same lock. Unmount re-reads current MountMap bindings only after lock acquisition, then removes the binding, saves it, unmounts DataLoader bytes and invalidates drive presentation. Eject rechecks that the image is still unassigned after acquiring the lock. Both controls remain disabled while queued/running and surface failures.
+- A storage-library test holds the lock and proves Unmount does not mutate DataLoader until it obtains ownership.
+
+**Important boundary retained:** Eject/Unmount still do not call `DiskService.unmountDrive()`. They remove DataLoader residency and, for Unmount, the binding; the DiskService provider/cache lifetime remains separate. This is deliberate for now: blindly retiring a provider could discard dirty guest writes. The next step is a provider-level characterization with resident dirty blocks and pending I/O, then decide whether a safe flush-and-retire handshake is required. Do not equate DataLoader unmount with provider retirement.
+
+**CI feedback and correction:** CI #1373 failed both Node unit jobs (all four E2E shards passed). The failures were test-fixture defects: the clearAll test had not initialized a compressed disk cache before asserting a persisted block, and empty-image creation combined overlay-cleanup and strict-put errors into a message that broke the existing quota-failure contract. The fixture now initializes a real block; error reporting distinguishes cleanup from base-image persistence. Additional tests cover failed cleanup and Unmount lock ordering. CI #1373 is not accepted as a green baseline.
+
+**Next exact task:** characterize provider/cache behavior across Eject and Unmount when DiskService has resident dirty blocks and a pending read/write; assert whether the existing flush path drains writes before DataLoader unmount and whether a late completion can still mutate guest memory. Do not add provider retirement until this is proven safe. PR #252 remains open and unmerged.
