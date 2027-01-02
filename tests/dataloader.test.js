@@ -204,6 +204,42 @@ async function run() {
     console.log("PASS test 7: past-end reads complete with an explicit zero block");
   }
 
+  // ---- Test 8: DataLoader unmount does not retire the DiskService cache --
+  // This is the lower-level behavior behind Storage's current removeMounted()
+  // path: it calls DataLoader.unmount(url), but the browser machine's mounted
+  // DiskService record and its cache are separate objects. Characterize that
+  // distinction before changing the UI/media lifecycle contract.
+  {
+    const original = new Uint8Array([0x34, 0x12]);
+    DataLoader.mount("rk7.dsk", original);
+
+    const mem = new Uint16Array(8);
+    const { host, completed } = makeHost(mem);
+    const disk = new DiskService(host);
+    const provider = mountedProvider("rk7.dsk");
+    disk.mountDrive("rk7.dsk", provider);
+    const cb = { url: "rk7.dsk", callback: (controlBlock, code) => completed.push(code) };
+
+    await disk.io(cb, OP_READ, 0, 0, 2, null);
+    assert.strictEqual(mem[0], 0x1234, "the initial mounted medium is read");
+
+    DataLoader.unmount("rk7.dsk");
+    assert.strictEqual(DataLoader.has("rk7.dsk"), false,
+      "DataLoader no longer exposes the image bytes");
+    assert.strictEqual(disk.hasDrive("rk7.dsk"), true,
+      "DataLoader unmount does not remove the DiskService provider record");
+
+    mem[0] = 0;
+    await disk.io(cb, OP_READ, 0, 0, 2, null);
+    assert.strictEqual(mem[0], 0x1234,
+      "a cache hit still serves the old medium after DataLoader unmount");
+    assert.strictEqual(provider.reads.count, 1,
+      "the second read bypasses the now-empty DataLoader provider");
+
+    disk.unmountDrive("rk7.dsk");
+    console.log("PASS test 8: DataLoader unmount leaves the DiskService cache alive");
+  }
+
   console.log("\nAll DataLoader tests passed.");
 }
 
