@@ -520,7 +520,9 @@ async function run() {
     const DiskStore = sb.DiskStore;
     await DiskStore.init();
 
-    const ctrl = makeCtrl("clear-all-failure.dsk");
+    const ctrl = makeCtrl("clear-all-failure.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0xCAFE;
     DiskStore.markDirty(ctrl, 0);
     await DiskStore.flush("clear-all-failure.dsk");
     assert.strictEqual(DiskStore.changedBlockCount("clear-all-failure.dsk"), 1);
