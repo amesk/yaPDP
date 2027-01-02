@@ -23,6 +23,9 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
 const { DataLoader } = require("../src/dataloader.js");
 const {
   DiskService, IO_BLOCKSIZE, OP_READ, createCache,
