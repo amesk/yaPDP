@@ -797,7 +797,48 @@ async function run() {
         "Reset all discards the changes of every image (DiskStore.clearAll)");
     assert.strictEqual(page.el("persist-count").textContent, "",
         "and the counter clears");
-    console.log("PASS 9: Reset image and Reset all clear the write-back overlay");
+
+    // Reset owns the shared lifecycle lock across flush/cache-drop and overlay
+    // clear. While another lifecycle operation holds the lock, neither clear
+    // operation may begin.
+    {
+        const lock = page.sandbox.window.__yapdpMediaLifecycleLock;
+        const release = await lock.acquire();
+        const originalClear = DiskStore.clear;
+        let clearCalls = 0;
+        DiskStore.clear = function (url) {
+            clearCalls++;
+            return originalClear.call(DiskStore, url);
+        };
+        page.selectLibrary("rk5.dsk");
+        fire(page.el("persist-reset"), "click");
+        await settlePage(page, 4);
+        assert.strictEqual(clearCalls, 0,
+            "Reset image waits for the lifecycle lock before clearing its overlay");
+        release();
+        await settlePage(page, 8);
+        assert.strictEqual(clearCalls, 1,
+            "Reset image clears after it acquires the lifecycle lock");
+        DiskStore.clear = originalClear;
+
+        const releaseAll = await lock.acquire();
+        const originalClearAll = DiskStore.clearAll;
+        let clearAllCalls = 0;
+        DiskStore.clearAll = function () {
+            clearAllCalls++;
+            return originalClearAll.call(DiskStore);
+        };
+        fire(page.el("persist-reset-all"), "click");
+        await settlePage(page, 4);
+        assert.strictEqual(clearAllCalls, 0,
+            "Reset all waits for the lifecycle lock before clearing overlays");
+        releaseAll();
+        await settlePage(page, 8);
+        assert.strictEqual(clearAllCalls, 1,
+            "Reset all clears after it acquires the lifecycle lock");
+        DiskStore.clearAll = originalClearAll;
+    }
+    console.log("PASS 9b: Reset image and Reset all serialize with media deletion");
 
     // =====================================================================
     // 14. An auto-loaded image with saved writes is selectable for Reset
