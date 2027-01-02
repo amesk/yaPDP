@@ -1109,7 +1109,7 @@ appear immediate, and do not conflate taking a medium out with deleting its
 persistent copy.
 
 
-### 11.42 Safe destructive disk-image deletion: implementation under CI validation (2027-01-02)
+### 11.42 Safe destructive disk-image deletion and failure handling (2027-01-02)
 
 The Storage delete path was traced beyond the earlier DataLoader unmount characterization. Deleting an image previously removed DataLoader bytes and the persistent DiskStore overlay but could leave a live DiskService provider/cache record. A delayed or already-pending dirty flush could therefore recreate persistent overlay data for an image that the user had deleted.
 
@@ -1124,8 +1124,29 @@ The implementation now introduces a browser-host retirement handshake (`window._
 
 The E2E regression creates a dirty cached block before deletion, starts a delayed provider flush, confirms deletion waits at the pause/quiescence boundary, then checks that no provider or overlay survives and DataLoader no longer contains the image. The Storage unit harness was updated to model the asynchronous retirement contract and its pause-release lifetime.
 
-Commits in this work sequence include `97ecf4a` (dirty-delete characterization), `c93f8be` (unit harness async retirement model), and latest branch change `63305d6` (`test: reduce startup CLS e2e wait time`). The latter is a test timing adjustment, not a change to the deletion contract.
+The browser-host retirement handshake (`window.__yapdpRetireDiskImage(url)`) and asynchronous delete operation are now covered through the UI and storage failure paths:
 
-**CI status:** run [#1317](https://github.com/amesk/yaPDP/actions/runs/53249938515), exact HEAD `63305d6ef360a37cc1b294201b08c5c03c793f6f`, is in progress. Run #1315 was cancelled by newer commits and is not an acceptance run. Do not mark this lifecycle fix complete until Node 20, Node 22 and all four E2E shards pass on one exact HEAD.
+- acquire an EmulationControl pause lease, quiesce/drain disk I/O, and retire the DiskService provider before deleting persistent state;
+- re-check drive assignment before and after asynchronous storage work, and block Storage assignment while retirement is in progress;
+- keep the pause lease through persistent deletion; release it in `finally`;
+- the confirmation handler disables the confirm control while pending, awaits deletion, closes only on success, leaves the dialog open with a warning on failure, and re-enables the control in cleanup;
+- `dbDelete()` rejects on transaction creation, error and abort rather than resolving on failure;
+- `DiskStore.clear()` rejects on transaction setup/error/abort and only clears its in-memory dirty/index/origin state after the IndexedDB transaction completes; `dbGetAllKeys()` also propagates request errors;
+- the delete path no longer suppresses failures from either persistent deletion operation.
 
-**Review points still open:** verify that the UI confirmation handler awaits deletion and reports storage failures rather than silently closing as if successful; verify persistent deletion failures are not swallowed and that pause release remains correct on every rejection path. Keep non-destructive unmount/eject distinct from destructive delete. PR #252 remains open and unmerged pending explicit user approval.
+The two persistent deletes are still issued concurrently with `Promise.all([DiskStore.clear(url), dbDelete(url)])`. This is deliberately **not described as atomic**: if one transaction commits and the other fails, the two stores can be left partially cleared. The UI reports failure and keeps the dialog open, but no compensating rollback or cross-database transaction exists. When `openDB()` resolves with no database handle, the current helpers retain their memory-only/no-persistent-store behavior; that is distinct from an IndexedDB transaction error, which now rejects.
+
+A separate import-path defect was then found after `DiskStore.clear()` became rejecting: the import chain previously started the clear without awaiting it. Import now waits for old overlay retirement before writing the new bytes to IndexedDB, mounting/replacing DataLoader bytes, and publishing the image in the catalogue. A clear failure is reported through `reportImageLoadError` and prevents the new image from being persisted, mounted or published. The test injects the failure only after successful import setup and verifies those effects do not occur.
+
+Focused coverage includes:
+- `tests/diskstore.test.js`: failed overlay clear rejects while retaining the dirty/index state and readable saved block;
+- `tests/storage-library.test.js`: failed delete keeps the confirmation dialog open, reports the warning, preserves the library entry and releases the pause lease; import cleanup failure prevents publication/mount;
+- `tests/e2e-unmount-reboot.js`: dirty cached block plus deferred provider flush cannot recreate the deleted overlay after retirement.
+
+Relevant commits include `9fc6569` (report media deletion failures), `3e088cf` (propagate overlay deletion errors), `c3a8f4c` and `2ae8e41` (failure tests), `a961a3b` (Storage test DOM stub fix), `63b3384` (await overlay retirement during import), and `16f76bb` (import failure regression).
+
+**Full CI #1326:** [run 53253626487](https://github.com/amesk/yaPDP/actions/runs/53253626487), exact implementation/test HEAD `16f76bb94f8fad03435e9186177534079cef17cf`: Node 20 unit, Node 22 unit and all four E2E shards passed.
+
+**Remaining limitation:** destructive image deletion spans separate IndexedDB operations and is not atomic; partial persistence failure is surfaced, not rolled back. Keep non-destructive unmount/eject distinct from destructive delete. PR #252 remains open and unmerged pending explicit user approval.
+
+**Next exact task:** continue the Storage lifecycle audit from this accepted baseline. In particular, characterize the post-retirement reassignment check and the residual partial-delete recovery semantics before considering any additional abstraction or behavior change.
