@@ -1159,3 +1159,16 @@ The first characterization in §11.42 proved that concurrent deletion of the ima
 The Storage unit regression now injects an overlay-clear failure, verifies the image bytes are restored and the dialog remains retryable, then retries with a successful overlay clear and verifies that both the base image and library entry are removed. This is a compensating workflow, not a cross-database atomic transaction: if the compensation write itself fails, both errors are reported and automatic recovery is not guaranteed.
 
 Implementation: `a1b375b` (`fix: compensate partial disk image deletion`). Regression: `d600400` (`test: verify partial delete recovery and retry`). Full CI for the exact code/test HEAD is pending; do not treat this stage as accepted until Node 20, Node 22 and all four E2E shards pass.
+
+
+### 11.44 Provider re-registration during destructive deletion (2027-01-02)
+
+The existing §11.42 race test changed `MountMap` during the asynchronous persistent-delete window and verified that the post-storage cleanup removed the new binding and invalidated the controller control block. That was incomplete: snapshot restore's real path is `applyStateMountMap()` → `window.__yapdpMountProvider(url)` in `src/snapshots.js`; the browser-machine seam `ensureProvider(url)` calls `machine.mountDrive(url, dataLoaderProvider(url))` in `src/browser-machine.js`. Replacing the binding and invalidating the controller cache does not itself retire this newly registered DiskService provider record.
+
+The Storage unit characterization now models the actual provider-registration seam while `DiskStore.clear(url)` is pending. It confirms the current delete cleanup removes the raced MountMap binding and calls `forgetDriveMounts(drive)`, but the provider re-registration remains active afterward. This is a confirmed lifecycle gap in the current production ordering, not a proposed desired behavior.
+
+The concurrency is possible at the API level: destructive deletion holds an EmulationControl pause lease, but that lease is a pause reference count, not an exclusive machine-mutation lock. Snapshot restore independently acquires a pause lease and mutates MountMap / calls the provider-registration seam during its async restore sequence. The delete helper's initial binding check happens after disk-I/O quiescence, but does not serialize the entire later persistence window against a concurrent restore.
+
+Characterization: `tests/storage-library.test.js`, Test 11b, commit `7184131` (adds an explicit provider-registration seam to the test page) following `8ad2f6b` (race scenario). CI for the exact current code/test HEAD is pending; this test is deliberately descriptive and does not claim the provider leak is fixed.
+
+**Next exact task:** design an exclusive media-lifecycle coordination boundary shared by snapshot restore and destructive deletion, or another demonstrably safe protocol. A second unmount at delete completion may close the observed during-persistence window but is not sufficient if a restore that started earlier can register the provider after deletion's final cleanup. Characterize both interleavings before implementing; do not mistake EmulationControl pause leases for an exclusive lock.
