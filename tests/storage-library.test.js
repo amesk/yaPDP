@@ -953,7 +953,7 @@ async function run() {
     console.log("PASS 11: failed Delete restores bytes and a retry completes deletion");
 
     // =====================================================================
-    // 11b. A binding added by another host workflow during deletion is removed
+    // 11b. Snapshot media mutation waits until destructive deletion completes
     // =====================================================================
     {
         const racePage = makePage();
@@ -972,28 +972,42 @@ async function run() {
         fire(raceDialog, "click", { target: { getAttribute: () => "delete" } });
         await settlePage(racePage);
         assert.strictEqual(typeof finishOverlayClear, "function",
-            "deletion holds its pause lease while asynchronous persistence is pending");
+            "deletion holds the shared lifecycle lock while asynchronous persistence is pending");
 
-        // Model a host-side restore/assignment path that changes MountMap while
-        // the Storage UI's deletingImages guard is active.
-        racePage.mountMap().set("rk3", "racing-delete.dsk");
-        racePage.mountMap().save(racePage.storage);
-        // Snapshot restore also calls browser-machine's provider registration
-        // seam after applying MountMap. Model that real path while deletion
-        // still owns its pause lease and waits for persistent overlay cleanup.
-        racePage.mountProvider("racing-delete.dsk");
+        // Snapshot restore acquires the SAME lock before preflight and retains
+        // it through MountMap/provider application. Its media mutation must
+        // queue rather than interleave with the in-flight delete.
+        let restoreEntered = false;
+        const restore = racePage.sandbox.window.__yapdpMediaLifecycleLock.acquire()
+            .then((release) => {
+                restoreEntered = true;
+                racePage.mountMap().set("rk3", "racing-delete.dsk");
+                racePage.mountMap().save(racePage.storage);
+                racePage.mountProvider("racing-delete.dsk");
+                release();
+            });
+        await Promise.resolve();
+        assert.strictEqual(restoreEntered, false,
+            "restore cannot register a provider while deletion owns the lifecycle lock");
+        assert.strictEqual(racePage.calls.providerActive.has("racing-delete.dsk"), false,
+            "no concurrent restore provider is visible during the delete transaction");
+
         finishOverlayClear();
         await settlePage(racePage, 8);
-
-        assert.strictEqual(racePage.mountMap().get("rk3"), undefined,
-            "the post-persistence binding recheck removes a raced assignment");
-        assert.deepStrictEqual(racePage.calls.forget, ["rk3"],
-            "the controller cache for the raced drive is invalidated before resume");
+        await restore;
+        assert.strictEqual(restoreEntered, true,
+            "restore proceeds after deletion releases the lifecycle lock");
+        assert.strictEqual(racePage.mountMap().get("rk3"), "racing-delete.dsk",
+            "the later restore wins in the serialized delete-then-restore order");
         assert.strictEqual(racePage.calls.providerActive.has("racing-delete.dsk"), true,
-            "characterization: a provider registered by a concurrent restore remains active after delete cleanup");
+            "the provider is registered by the later restore, not during deletion");
+        assert.deepStrictEqual(racePage.calls.forget, [],
+            "delete sees no raced binding to invalidate; restore applies its own binding afterward");
+        assert.strictEqual(racePage.libraryUrls().indexOf("racing-delete.dsk"), -1,
+            "the persistent library deletion completes before the later restore operation");
         assert.deepStrictEqual(racePage.calls.retireRelease, ["racing-delete.dsk"],
-            "the pause lease is released after raced-binding cleanup");
-        console.log("PASS 11b: Delete removes a raced binding but leaves a re-registered provider (characterized)");
+            "the browser pause lease is released before the queued restore enters");
+        console.log("PASS 11b: snapshot media mutation serializes after destructive deletion");
     }
 
     // =====================================================================
