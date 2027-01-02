@@ -515,27 +515,49 @@
                 // medium until stale guest-write overlays have been retired.
                 var shouldMount = isPtap(url) ||
                     (typeof DataLoader !== "undefined" && DataLoader.has(url));
-                var preparePromise = Promise.resolve();
-                if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                    preparePromise = DiskStore.clear(url);
-                }
-                // Clearing the old overlay is a prerequisite, not best-effort:
-                // otherwise blocks written to the previous image could be
-                // replayed over the newly imported bytes. Persist and mount
-                // only after that operation has committed successfully.
-                preparePromise.then(function () {
-                    return dbPut(url, payload.slice().buffer);
-                }).then(function () {
-                    if (shouldMount) {
-                        // A re-import replaces the bytes being served; mount
-                        // through the platform hasher so large images do not
-                        // hash on the main thread.
-                        registerMountProvider(url);
-                        return mountStoredImage(url, payload);
+                function importImage() {
+                    var preparePromise = Promise.resolve();
+                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
+                        preparePromise = DiskStore.clear(url);
                     }
-                }).then(function () {
-                    catalog[url] = payload;
-                    userImages[url] = true;
+                    // Clearing the old overlay is a prerequisite, not best-effort:
+                    // otherwise blocks written to the previous image could be
+                    // replayed over the newly imported bytes. Persist and mount
+                    // only after that operation has committed successfully.
+                    return preparePromise.then(function () {
+                        return dbPut(url, payload.slice().buffer);
+                    }).then(function () {
+                        if (shouldMount) {
+                            // A re-import replaces the bytes being served; mount
+                            // through the platform hasher so large images do not
+                            // hash on the main thread.
+                            registerMountProvider(url);
+                            return mountStoredImage(url, payload);
+                        }
+                    }).then(function () {
+                        catalog[url] = payload;
+                        userImages[url] = true;
+                    });
+                }
+                var lifecycleLock = (typeof window !== "undefined")
+                    ? window.__yapdpMediaLifecycleLock : null;
+                var importOperation;
+                if (isPtap(url)) {
+                    importOperation = importImage();
+                } else if (!lifecycleLock ||
+                    typeof lifecycleLock.runExclusive !== "function") {
+                    importOperation = Promise.reject(new Error(
+                        "Image import requires the shared media lifecycle lock"
+                    ));
+                } else {
+                    importOperation = lifecycleLock.runExclusive(function () {
+                        if (deletingImages[url]) {
+                            throw new Error("Image deletion is already in progress for " + url);
+                        }
+                        return importImage();
+                    });
+                }
+                importOperation.then(function () {
                     if (isPtap(url)) importedTape = true;
                     else imported = true;
                     if (++done === list.length) finish();
