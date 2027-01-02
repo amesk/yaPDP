@@ -1025,18 +1025,30 @@ var SnapshotStore = (() => {
     }
 
     function restoreApply(snap) {
-        return SnapshotService.restoreLiveState({
-            preflight: preflightSnapshotRestore,
-            getRunState: function () { return CPU.runState; },
-            setRunState: function (state) { CPU.runState = state; },
-            haltState: STATE_HALT,
-            resolveRunState: function (state, previousRunState) {
-                return state.cpu && typeof state.cpu.runState === "number"
-                    ? state.cpu.runState : previousRunState;
-            },
-            applyMachineState: applySnapshotMachineState,
-            restorePresentation: restoreSnapshotPresentation
-        }, snap);
+        var lifecycleLock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Snapshot restore requires the shared media lifecycle lock"
+            ));
+        }
+        // Hold the exclusive host-side media lock from before preflight begins:
+        // preflight can stage embedded media, while apply registers providers
+        // and replaces MountMap. A pause lease alone cannot serialize deletion.
+        return lifecycleLock.runExclusive(function () {
+            return SnapshotService.restoreLiveState({
+                preflight: preflightSnapshotRestore,
+                getRunState: function () { return CPU.runState; },
+                setRunState: function (state) { CPU.runState = state; },
+                haltState: STATE_HALT,
+                resolveRunState: function (state, previousRunState) {
+                    return state.cpu && typeof state.cpu.runState === "number"
+                        ? state.cpu.runState : previousRunState;
+                },
+                applyMachineState: applySnapshotMachineState,
+                restorePresentation: restoreSnapshotPresentation
+            }, snap);
+        });
     }
 
     // Images a THIN state cannot fetch back: the bytes are local (drag & drop
