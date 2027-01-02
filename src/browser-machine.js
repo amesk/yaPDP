@@ -1380,5 +1380,36 @@
         },
     };
 
+    // Retire a detached disk image before its persistent bytes/overlay are
+    // erased. The pause lease prevents new guest I/O; quiesceDiskIO drains
+    // provider continuations and their CPU-context callbacks (including
+    // writes already in flight) before the provider/cache record is dropped.
+    // Dirty cache contents are intentionally discarded here: this operation
+    // is called only after the operator confirms destructive image deletion.
+    window.__yapdpRetireDiskImage = async function (url) {
+        if (!url || !machine.disk || typeof machine.disk.unmountDrive !== "function") {
+            return false;
+        }
+        if (typeof EmulationControl === "undefined" ||
+            !EmulationControl || typeof EmulationControl.acquirePause !== "function") {
+            throw new Error("Cannot safely delete disk image without an emulation pause lease");
+        }
+        var release = EmulationControl.acquirePause();
+        try {
+            await iopage.quiesceDiskIO();
+            var bindings = (typeof MountMap !== "undefined" && MountMap &&
+                typeof MountMap.list === "function") ? MountMap.list() : {};
+            if (Object.keys(bindings || {}).some(function (drive) {
+                return bindings[drive] === url;
+            })) {
+                return false;
+            }
+            machine.disk.unmountDrive(url);
+            return true;
+        } finally {
+            release();
+        }
+    };
+
     window.__coreMachine = machine; // diagnostics / future tools
 })();
