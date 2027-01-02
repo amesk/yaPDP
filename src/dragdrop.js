@@ -519,27 +519,48 @@
                     // while the import was queued.
                     var shouldMount = isPtap(url) ||
                         (typeof DataLoader !== "undefined" && DataLoader.has(url));
-                    var preparePromise = Promise.resolve();
-                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                        preparePromise = DiskStore.clear(url);
-                    }
-                    // Clearing the old overlay is a prerequisite, not best-effort:
-                    // otherwise blocks written to the previous image could be
-                    // replayed over the newly imported bytes. Persist and mount
-                    // only after that operation has committed successfully.
-                    return preparePromise.then(function () {
+                    var releaseReplacement = null;
+
+                    // An existing DiskService provider may own dirty blocks even
+                    // when DataLoader has been unmounted. Pause the guest, drain
+                    // cache-miss callbacks and flush that provider before clearing
+                    // its overlay. The lease remains held through the new bytes
+                    // and provider record becoming visible.
+                    var prepare = (typeof window.__yapdpPrepareDiskImageReplacement === "function")
+                        ? window.__yapdpPrepareDiskImageReplacement(url)
+                        : Promise.resolve(null);
+
+                    return Promise.resolve(prepare).then(function (release) {
+                        releaseReplacement = (typeof release === "function") ? release : null;
+                        // Clearing the old overlay is a prerequisite, not best-effort:
+                        // otherwise blocks written to the previous image could be
+                        // replayed over the newly imported bytes.
+                        return (typeof DiskStore !== "undefined" && DiskStore.clear)
+                            ? DiskStore.clear(url) : undefined;
+                    }).then(function () {
                         return dbPut(url, payload.slice().buffer);
                     }).then(function () {
-                        if (shouldMount) {
-                            // A re-import replaces the bytes being served; mount
-                            // through the platform hasher so large images do not
-                            // hash on the main thread.
-                            registerMountProvider(url);
-                            return mountStoredImage(url, payload);
+                        if (shouldMount || releaseReplacement) {
+                            // This is an intentional content replacement, not
+                            // ordinary ensure/remount. Replace the DiskService
+                            // record only after the old provider has flushed and
+                            // its persistent overlay has been retired.
+                            if (typeof window.__yapdpReplaceMountProvider === "function") {
+                                window.__yapdpReplaceMountProvider(url);
+                            } else {
+                                registerMountProvider(url);
+                            }
                         }
+                        if (shouldMount) return mountStoredImage(url, payload);
                     }).then(function () {
                         catalog[url] = payload;
                         userImages[url] = true;
+                    }).then(function (result) {
+                        if (releaseReplacement) releaseReplacement();
+                        return result;
+                    }, function (error) {
+                        if (releaseReplacement) releaseReplacement();
+                        throw error;
                     });
                 }
                 var lifecycleLock = (typeof window !== "undefined")
