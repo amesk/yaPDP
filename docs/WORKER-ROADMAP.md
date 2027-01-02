@@ -871,3 +871,15 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - No merge performed. PR #252 remains open and unmerged.
 
 - Follow-up source-comment correction: `src/dragdrop.js` now accurately documents that Unmount removes the MountMap binding and invalidates the controller assignment while preserving the provider/write-back overlay. Code commit `a12fbdefb7186d09df294c2079a69c8a77492249`; no runtime behavior change.
+
+## Latest handoff — dirty disk cache across Eject/Unmount (2027-01-02)
+
+- Accepted characterization test HEAD: `edc89336eddee3d5c7e96c29c5511bd16e038de5`.
+- **Full CI #1383 green:** https://github.com/amesk/yaPDP/actions/runs/53279933889 — Node 20 unit, Node 22 unit, and E2E shards 1–4 all passed.
+- New characterization in `tests/dataloader.test.js`:
+  - Test 9: a dirty DiskService provider cache survives DataLoader unmount, but a subsequent provider re-registration modeled by `DiskService.mountDrive()` replaces the record and loses the old unflushed dirty cache.
+  - Test 10: a delayed provider flush can complete after DataLoader unmount and clear the dirty generation on success.
+- This is not yet a production fix and does not prove that the real Storage UI always triggers this sequence. The re-registration test currently models the provider-registration seam in a headless harness; the next step must exercise the actual browser seam/caller.
+- **Next exact task:** trace Eject/Unmount → DataLoader unmount/remount → `registerMountProvider()` → `machine.mountDrive()` → DiskService record replacement. Add a caller-level regression for dirty resident blocks with queued/in-flight flushes. Only then choose whether to reuse the existing provider or establish a safe flush/replacement handshake. Preserve dirty guest writes; do not retire providers or replace records blindly.
+- Audit details: `docs/WORKER-MIGRATION-AUDIT.md` §11.49.
+- PR #252 remains open and unmerged; no merge performed.
