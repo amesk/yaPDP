@@ -513,9 +513,12 @@
                 // Decide whether this is a library-only import or a replacement
                 // of bytes already served to a reader. Do not mutate the live
                 // medium until stale guest-write overlays have been retired.
-                var shouldMount = isPtap(url) ||
-                    (typeof DataLoader !== "undefined" && DataLoader.has(url));
                 function importImage() {
+                    // Evaluate residency only after acquiring the lifecycle lock:
+                    // a restore ahead of this import may have mounted the URL
+                    // while the import was queued.
+                    var shouldMount = isPtap(url) ||
+                        (typeof DataLoader !== "undefined" && DataLoader.has(url));
                     var preparePromise = Promise.resolve();
                     if (typeof DiskStore !== "undefined" && DiskStore.clear) {
                         preparePromise = DiskStore.clear(url);
