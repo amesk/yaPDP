@@ -1294,11 +1294,14 @@ async function run() {
     {
         const failedBackends = {};
         const events = [];
+        let failPreparation = false;
         const failedPage = makePage({
             backends: failedBackends,
             prepareDiskImageReplacement: (url) => {
                 events.push("prepare:" + url);
-                return Promise.reject(new Error("simulated old-provider flush failure"));
+                return failPreparation
+                    ? Promise.reject(new Error("simulated old-provider flush failure"))
+                    : Promise.resolve(null);
             },
             replaceMountProvider: (url) => events.push("replace:" + url)
         });
@@ -1307,6 +1310,10 @@ async function run() {
         await settlePage(failedPage, 8);
         failedPage.loader().mount("prepare-failure.dsk", new Uint8Array(RK05).fill(0x11));
 
+        // Preparation is requested for every import. Fail only the second,
+        // same-URL import so the fixture really starts with a persisted image.
+        failPreparation = true;
+        events.length = 0;
         failedPage.importFiles([importFile("prepare-failure.dsk", RK05, 0x42)]);
         await settlePage(failedPage, 12);
 
