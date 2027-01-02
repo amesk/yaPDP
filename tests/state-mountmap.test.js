@@ -29,6 +29,7 @@ const assert = require("assert");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE_PATH = path.join(ROOT, "src", "snapshots.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 const SF_SOURCE = fs.readFileSync(path.join(ROOT, "src", "state-format.js"), "utf8");
 const MOUNTMAP_SOURCE = fs.readFileSync(path.join(ROOT, "src", "mountmap.js"), "utf8");
 const SNAPSHOT_SERVICE_SOURCE = fs.readFileSync(path.join(ROOT, "src", "snapshot-service.js"), "utf8");
@@ -160,6 +161,7 @@ function buildSandbox(mountedUrls) {
 }
 
 function loadSnapshotStore(sb) {
+  sb.window.__yapdpMediaLifecycleLock = MediaLifecycleLock.create();
   const code = extractIIFE(fs.readFileSync(SOURCE_PATH, "utf8"), "var SnapshotStore = (() => {");
   vm.createContext(sb);
   vm.runInContext(SNAPSHOT_SERVICE_SOURCE, sb);
