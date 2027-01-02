@@ -1033,6 +1033,29 @@ async function run() {
     console.log("PASS 12: failed overlay retirement prevents an unsafe image replacement");
 
     // =====================================================================
+    // 13. Import waits for the shared media lifecycle lock
+    // =====================================================================
+    {
+        const importPage = makePage();
+        await settlePage(importPage);
+        const releaseLifecycle = await importPage.sandbox.window
+            .__yapdpMediaLifecycleLock.acquire();
+        importPage.importFiles([importFile("serialized-import.dsk", RK05)]);
+        await settlePage(importPage, 8);
+        assert.strictEqual(importPage.libraryUrls().indexOf("serialized-import.dsk"), -1,
+            "an import cannot publish its library entry while another lifecycle operation owns the lock");
+        assert.strictEqual(
+            (importPage.backends["yapdp-images"] || new Map()).has("serialized-import.dsk"),
+            false,
+            "an import cannot persist bytes before it acquires the shared lock");
+        releaseLifecycle();
+        await settlePage(importPage, 8);
+        assert.ok(importPage.libraryUrls().indexOf("serialized-import.dsk") !== -1,
+            "the queued import completes after the lifecycle lock is released");
+        console.log("PASS 13: media import serializes through the shared lifecycle lock");
+    }
+
+    // =====================================================================
     // 2. Reload: the library is rebuilt from persisted storage
     // =====================================================================
     const reloaded = makePage({ backends: backends, storage: storage });
