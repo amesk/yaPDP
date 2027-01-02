@@ -539,6 +539,34 @@ async function run() {
   }
   console.log("PASS 5b: empty-image creation waits for stale-overlay retirement");
 
+
+  // =====================================================================
+  // 5c. A failed stale-overlay retirement must not publish the new base image
+  // =====================================================================
+  {
+      const failedCleanupBackends = {};
+      const failedCleanup = makePage({
+          backends: failedCleanupBackends,
+          storage: makeStorage()
+      });
+      await settlePage(failedCleanup);
+      failedCleanup.diskStore().clear = () =>
+          Promise.reject(new Error("simulated stale overlay cleanup failure"));
+      const result = await failedCleanup.create({
+          typeId: "rk05",
+          name: "cleanup-failed.dsk"
+      });
+      assert.strictEqual(result.ok, false,
+          "a failed overlay cleanup must refuse empty-image creation");
+      assert.ok(/Could not prepare/.test(result.reason), result.reason);
+      assert.strictEqual((failedCleanupBackends["yapdp-images"] || new Map())
+          .has("cleanup-failed.dsk"), false,
+          "base bytes must not be persisted when stale overlay cleanup fails");
+      assert.strictEqual(failedCleanup.libraryUrls().indexOf("cleanup-failed.dsk"), -1,
+          "failed creation must not publish a library entry");
+  }
+  console.log("PASS 5c: failed overlay cleanup prevents empty-image publication");
+
     // =====================================================================
     // 6. The inline form wires through createEmptyImage
     // =====================================================================
