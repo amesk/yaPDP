@@ -510,6 +510,35 @@ async function run() {
     }
     console.log("PASS 5: a failed store leaves no library entry");
 
+  // =====================================================================
+  // 5b. Creation waits for stale-overlay retirement before publishing bytes
+  // =====================================================================
+  {
+      const queuedBackends = {};
+      const queued = makePage({ backends: queuedBackends, storage: makeStorage() });
+      await settlePage(queued);
+      let finishClear;
+      queued.diskStore().clear = () => new Promise((resolve) => { finishClear = resolve; });
+
+      const creating = queued.create({ typeId: "rk05", name: "queued.dsk" });
+      await settle(10);
+      assert.strictEqual(typeof finishClear, "function",
+          "creation starts stale-overlay retirement");
+      assert.strictEqual((queuedBackends["yapdp-images"] || new Map()).has("queued.dsk"), false,
+          "base bytes must not be persisted before stale overlay retirement completes");
+      assert.strictEqual(queued.libraryUrls().indexOf("queued.dsk"), -1,
+          "the image must not be published in the library while overlay retirement is pending");
+
+      finishClear();
+      const result = await creating;
+      assert.strictEqual(result.ok, true, "creation completes after overlay retirement");
+      assert.strictEqual((queuedBackends["yapdp-images"] || new Map()).has("queued.dsk"), true,
+          "base bytes are persisted after overlay retirement");
+      assert.ok(queued.libraryUrls().indexOf("queued.dsk") !== -1,
+          "the image is published after the base bytes are committed");
+  }
+  console.log("PASS 5b: empty-image creation waits for stale-overlay retirement");
+
     // =====================================================================
     // 6. The inline form wires through createEmptyImage
     // =====================================================================
