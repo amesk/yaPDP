@@ -730,22 +730,28 @@
                             typeof DiskStore.clear === "function")
                             ? DiskStore.clear(made.url) : Promise.resolve();
                         return Promise.resolve(clearPromise).then(function () {
-                            return dbPutStrict(made.url, payload);
-                        }).then(function () {
-                            catalog[made.url] = bytes;
-                            userImages[made.url] = true;
-                            refreshMountedList();
-                            var libSelect = document.getElementById("mounted-select");
-                            if (libSelect) {
-                                libSelect.value = made.url;
+                            return dbPutStrict(made.url, payload).then(function () {
+                                catalog[made.url] = bytes;
+                                userImages[made.url] = true;
                                 refreshMountedList();
-                            }
-                            return { ok: true, url: made.url, size: made.size };
+                                var libSelect = document.getElementById("mounted-select");
+                                if (libSelect) {
+                                    libSelect.value = made.url;
+                                    refreshMountedList();
+                                }
+                                return { ok: true, url: made.url, size: made.size };
+                            }, function (err) {
+                                return {
+                                    ok: false,
+                                    reason: "Could not store the image: " +
+                                        (err && err.message ? err.message : "storage error") + "."
+                                };
+                            });
                         }, function (err) {
                             return {
                                 ok: false,
-                                reason: "Could not prepare or store the image: " +
-                                    (err && err.message ? err.message : "storage error") + "."
+                                reason: "Could not prepare the image: " +
+                                    (err && err.message ? err.message : "overlay cleanup failed") + "."
                             };
                         });
                     });
