@@ -1097,11 +1097,22 @@ async function run() {
             (importPage.backends["yapdp-images"] || new Map()).has("serialized-import.dsk"),
             false,
             "an import cannot persist bytes before it acquires the shared lock");
+
+        // Model the restore that currently owns the lock: it mounts the URL
+        // and registers the provider before the queued import can enter.
+        importPage.loader().mount("serialized-import.dsk",
+            new Uint8Array(RK05).fill(0x11), "embedded");
+        importPage.mountProvider("serialized-import.dsk");
+        const providerCallsAfterRestore = importPage.calls.provider.length;
         releaseLifecycle();
         await settlePage(importPage, 8);
         assert.ok(importPage.libraryUrls().indexOf("serialized-import.dsk") !== -1,
             "the queued import completes after the lifecycle lock is released");
-        console.log("PASS 13: media import serializes through the shared lifecycle lock");
+        assert.strictEqual(importPage.calls.provider.length, providerCallsAfterRestore + 1,
+            "the import observes the restore-mounted URL and registers/replaces its provider under the lock");
+        assert.strictEqual(importPage.loader().get("serialized-import.dsk")[0], 0x42,
+            "the import replaces the bytes mounted by the earlier restore, rather than leaving stale DataLoader bytes");
+        console.log("PASS 13: media import serializes after restore and rechecks residency inside the lock");
     }
 
     // =====================================================================
