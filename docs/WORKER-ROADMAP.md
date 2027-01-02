@@ -802,3 +802,16 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - **CI for the final code/test HEAD:** run #1331, [run 53257122183](https://github.com/amesk/yaPDP/actions/runs/53257122183), was still in progress when this handoff was written. It must not be called green until Node 20, Node 22 and all four E2E shards have succeeded. The documentation commits will trigger a newer run on the final docs HEAD; that run is the final acceptance check.
 - **Important limitation:** the two IndexedDB databases still cannot participate in one atomic transaction. The known image-delete/overlay-clear partial failure is compensated; if the compensating image write itself fails, automatic recovery is not guaranteed.
 - **Next exact task:** verify full CI on the final documentation HEAD. If green, continue the Storage lifecycle audit with provider re-registration/reassignment after retirement; do not introduce a generic Storage Manager. Keep PR #252 unmerged pending explicit user approval.
+
+
+## Latest handoff — provider re-registration race characterized (2027-01-02)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Accepted previous baseline: `b4d0bf24e150d74636988c5b1cf247a207589f11`; CI #1333 full green (Node 20, Node 22, E2E shards 1–4).
+- New characterization: `8ad2f6b6a1e067fa02c60d8db447a3599b97a5b1` — `test: characterize provider re-registration during deletion`; follow-up `718413165556413e32226530f803dd2fa89c248f` — `test: expose provider registration in storage harness`.
+  - Extends Storage test 11b to model the actual snapshot restore seam `__yapdpMountProvider(url)` during pending overlay deletion.
+  - The raced MountMap binding is removed and controller control blocks are invalidated, but the provider re-registration remains active after delete cleanup. This is a characterization of a current lifecycle gap, not a production fix.
+- Audit update: `31a94ac7022f7523ee56491cf10e4ec30fa5481e` — `docs: record provider re-registration race`, audit §11.44.
+- CI for final documentation HEAD is not yet confirmed. The initial test run #1334 was started on the earlier characterization commit and may be superseded; verify the newest run after docs commit.
+- **Next exact task:** design a shared exclusive media-lifecycle coordination boundary for snapshot restore and destructive deletion, then characterize both orderings (restore starts during delete, and restore starts before deletion's retirement check). The existing EmulationControl pause lease is not an exclusive lock. Do not paper over this by only unmounting a second time at delete completion; an already-running restore could register the provider after that finalization.
+- No production behavior changed in this step. Do not claim the provider race fixed. PR #252 remains unmerged pending explicit user approval.
