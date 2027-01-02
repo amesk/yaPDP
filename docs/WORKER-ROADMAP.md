@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2027-01-02 (initial Snapshot Service extraction and integration audit accepted; full CI #1298 green on `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`).
+**Last reconciled:** 2027-01-02 (storage image-deletion lifecycle fix under validation; latest branch HEAD `63305d6`; CI #1317 in progress).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -104,12 +104,12 @@ The following milestones are complete on the current architecture branch. Their 
 
 **This section is the authoritative live status.** Historical sections describe decisions and milestones; this section records the current implementation state. Keep it synchronized with the branch and CI whenever a coherent change is accepted.
 
-**Last reconciled:** 2027-01-02 (Snapshot Service extraction, fail-fast lease validation and integration audit accepted)  
+**Last reconciled:** 2027-01-02 (storage deletion lifecycle work; CI #1317 running on latest HEAD)  
 **Branch:** `architecture/worker-and-presentation`  
 **PR:** [#252 — architecture: prepare Worker and presentation separation](https://github.com/amesk/yaPDP/pull/252)  
 **PR state:** open, not merged; do not merge without explicit user approval.  
-**Verified implementation/test head:** `5b77df7d7600210a8375af1cf5144c6fca3fcb4d` (full CI #1298 green).  
-**Latest completed CI:** [run #1298](https://github.com/amesk/yaPDP/actions/runs/53214657517), exact head `5b77df7d7600210a8375af1cf5144c6fca3fcb4d`: Node 20 unit tests, Node 22 unit tests and every E2E suite all passed.
+**Latest branch HEAD:** `63305d6ef360a37cc1b294201b08c5c03c793f6f` (`test: reduce startup CLS e2e wait time`).  
+**Latest CI:** [run #1317](https://github.com/amesk/yaPDP/actions/runs/53249938515) is in progress on that exact HEAD; no acceptance result yet. Run #1315 for `c93f8be` was cancelled when newer commits arrived; it is not a full green run.
 
 ### 5.1 Current stage and acceptance
 
@@ -137,7 +137,7 @@ The latest relevant Panel API code correction, `4d72bc8`, restored saved rotary 
 | Media ownership / drive-binding orchestration | **Audit and primary characterization complete; no new coordinator warranted** | Assignment, QuickBoot, SnapshotStore, detach/eject/unmount/delete paths are characterized in audit §11.27. Shared invalidation seam already exists; their different lifecycle semantics make a common coordinator an unnecessary wrapper at this stage. Revisit only on a new concrete caller or missing invariant. |
 | Snapshot Service boundary | **Initial orchestration extraction complete; accepted by full CI** | `src/snapshot-service.js` owns capture lease lifetime and restore preflight/barrier/order/fail-closed sequencing. `SnapshotStore` remains the browser facade; codecs, IndexedDB, media loading, persistence and UI remain host-side. Fail-fast rejects a missing pause-release lease. Full CI #1298 passed on `5b77df7`. See `docs/SNAPSHOT-SERVICE-CONTRACT.md` and audit §§11.38–11.39. |
 | Application-level Machine Control | **Composition audit complete for current browser/headless paths** | Existing POWER/OFF/LOCK, BOOT/REBOOT, RESET, host pause/resume, panel CONT/START and guest `run/step/halt` paths were traced. No parallel service is justified. Headless `halt()` now aliases the shared `machineControl.halt()` contract rather than assigning CPU state directly. Existing characterization tests cover power/reset and reboot ordering; full CI #1204. See audit §11.25. |
-| Storage boundary | **Existing seams audited; lifecycle contract remains open** | `DiskService` is provider-based and host-neutral; browser `DataLoader`/`DiskStore`/`MountMap` and Node file providers remain host adapters. No generic Storage Manager is justified. Next audit provider replacement/unmount while I/O is pending and persistence flush/shutdown ordering. See audit §11.40. |
+| Storage boundary | **Delete lifecycle fix implemented; full CI pending** | Characterization found stale live DiskService provider/cache after DataLoader unmount and potential overlay resurrection after delete. Retirement now pauses the guest, drains disk I/O, verifies detachment and retires the provider before persistent deletion; E2E exercises pending dirty flush. Unit harness updated for async retirement. See audit §§11.40–11.42. Full acceptance awaits CI #1317. |
 | Transport-neutral runtime assembly | **Not started** | Reuse headless assembly as evidence; define explicit clock, scheduler, I/O and host capabilities without a second machine implementation. |
 | Worker protocol / browser Worker host | **Not started** | Blocked on runtime-facing contracts and transport-neutral assembly. |
 | Node / Worker behavioral parity | **Not started** | Required before Worker-backed execution can become the default. |
@@ -174,22 +174,21 @@ Selected commit references (short SHAs; see branch history for full IDs):
 
 | Item | Result |
 |---|---|
-| Workflow | CI #1222 |
-| Run ID | `53025663582` |
-| PR head | `7e71c2f3bcc601c37fe7b3047cf15d820965a44f` (`test: provide snapshot storage context in restore ordering`) |
-| Node 20 unit tests | **Passed** |
-| Node 22 unit tests | **Passed** |
-| E2E — every suite, sequentially | **Passed** |
-| Overall | **Success** |
+| Workflow | CI #1317 |
+| Run ID | `53249938515` |
+| Exact HEAD | `63305d6ef360a37cc1b294201b08c5c03c793f6f` |
+| Node 20 / Node 22 unit tests | In progress |
+| E2E shards 1–4 | In progress |
+| Overall | **Pending — not accepted** |
 
-The three GitHub Actions jobs were independently inspected and completed successfully. This run includes the SnapshotStore restore-ordering test and QuickBoot media-binding-order test, as well as the full existing E2E suite. Earlier superseded runs were cancelled by newer commits and are not counted as acceptance.
+Run #1315 (`c93f8be`) was cancelled by newer commits; its partial job results do not constitute a full green gate. CI #1317 is the current run to evaluate.
 ### 5.5 Exact next task
 
 **Media ownership audit: complete (2026-12-31).** Audit §11.27 now records the existing ownership and ordering across MountMap, DataLoader, DiskService, DiskStore, Storage UI, QuickBoot and SnapshotStore. The audit found distinct layers rather than a missing block-I/O or persistence abstraction. The only plausible new seam is a narrow host-side drive-binding transition coordinator; do not create a broad Media Manager without evidence.
 
 **Characterization completed:** the matrix in audit §11.27 now includes SnapshotStore restore and QuickBoot transition tests. `tests/snapshotstore.test.js` verifies compatibility preflight before MountMap replacement, provider/media setup, device/overlay restoration, drive-mechanics reconciliation and guest resume ordering. `tests/quickboot-media-order.test.js` verifies MountMap mutation and persistence, provider registration, controller-cache invalidation and Storage refresh; paper-tape and missing scenarios do not mutate disk bindings.
 
-**Next exact task:** compare the already-characterized Storage `applyAssignment()` path with QuickBoot `mountScenarioMedium()` and SnapshotStore `applyStateMountMap()` at the application boundary. Extract the actual shared invariants (if any), identify intentional differences (async `ensureMounted`, replace-not-merge restore, lazy provider registration), and decide whether a small host-side `DriveMediaCoordinator` would remove real duplicated policy or merely add another wrapper. Do not implement it until that decision is supported by source-level evidence and a focused design note. Preserve all media semantics and public compatibility.
+**Next exact task:** complete and review the safe destructive image-deletion lifecycle correction. First obtain a full green CI run for current HEAD. If it fails, inspect the exact failing job/log and fix the contract without weakening assertions. After green CI, audit the Storage confirmation UI's async success/error handling and add any missing failure-path coverage. Only then return to broader storage lifecycle questions; do not introduce a generic Storage Manager or speculative DriveMediaCoordinator.
 
 Preserve these invariants: assignment vs resident bytes vs provider registration vs guest access vs persistent write overlay are distinct; eject is not unassignment; delete requires detach; a present snapshot mount table replaces local bindings while a legacy absent field leaves them untouched; state restore preflights compatibility before applying bindings. Keep all existing state formats and public JS compatibility surfaces unchanged.
 
