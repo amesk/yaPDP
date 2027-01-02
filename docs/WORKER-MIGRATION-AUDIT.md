@@ -1290,3 +1290,9 @@ Implemented the distinction established in §11.50.
 
 **Validation status:** code and focused tests are committed; full Node 20/22 and E2E CI is the required next gate. Do not treat this stage as accepted until CI passes. The storage-library caller tests still characterize the Storage import ordering; the new DiskService/browser seam test covers the production provider functions and delayed flush.
 
+
+
+### 11.52 Storage caller-level replacement ordering coverage (2027-01-02)
+
+`tests/storage-library.test.js` now exercises the real `dragdrop.js` import flow with a deliberately delayed `__yapdpPrepareDiskImageReplacement()` promise. It asserts that the new bytes are neither persisted nor made visible while old-provider preparation is unresolved, then verifies that the replacement provider is installed before the pause-release callback runs. This complements §11.51's tests that execute the actual browser-machine provider functions against a real `DiskService` instance.
+
