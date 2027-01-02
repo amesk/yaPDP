@@ -138,6 +138,8 @@ function makeStorage() {
 function makeElement(tag) {
     const listeners = {};
     const classes = new Set();
+    let html = "";
+    const queryChildren = {};
     const el = {
         tagName: tag,
         id: "", value: "", textContent: "", title: "", hidden: false,
@@ -188,7 +190,12 @@ function makeElement(tag) {
         },
         setAttribute(name, value) { el[name] = value; },
         getAttribute(name) { return el[name] === undefined ? null : el[name]; },
-        querySelector() { return null; },
+        querySelector(selector) {
+            const match = /^#([\\w-]+)$/.exec(String(selector || ""));
+            if (!match || html.indexOf('id="' + match[1] + '"') === -1) return null;
+            if (!queryChildren[match[1]]) queryChildren[match[1]] = makeElement("span");
+            return queryChildren[match[1]];
+        },
         querySelectorAll() { return []; },
         focus() {}, blur() {}, remove() {},
         click() { fire(el, "click"); },
@@ -196,11 +203,13 @@ function makeElement(tag) {
         _listeners: listeners
     };
     Object.defineProperty(el, "innerHTML", {
-        get() { return ""; },
+        get() { return html; },
         set(v) {
+            html = String(v || "");
             if (!v) {
                 el.children.length = 0;
                 el.options.length = 0;
+                Object.keys(queryChildren).forEach((key) => delete queryChildren[key]);
                 if (tag === "select") el.value = "";
             }
         }
