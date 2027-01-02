@@ -2376,6 +2376,39 @@
                 ? window.__yapdpFlushAndResetDisks()
                 : Promise.resolve();
         }
+        function runDiskReset(work, button) {
+            var lifecycleLock = (typeof window !== "undefined")
+                ? window.__yapdpMediaLifecycleLock : null;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                return Promise.reject(new Error(
+                    "Disk reset requires the shared media lifecycle lock"
+                ));
+            }
+            if (button) button.disabled = true;
+            // The all-drive flush/cache-drop and the subsequent overlay clear
+            // are one lifecycle operation. A delete must not retire a provider
+            // between its flush and clear, nor may a late flush recreate an
+            // overlay after deletion.
+            return lifecycleLock.runExclusive(function () {
+                return Promise.resolve(dropLiveDiskCaches()).then(work);
+            }).then(function () {
+                refreshPersistList();
+                refreshMountedList();
+                refreshExportList();
+            }).catch(function (err) {
+                if (typeof window !== "undefined" &&
+                    typeof window.__yapdpReportWarning === "function") {
+                    window.__yapdpReportWarning(
+                        "Could not reset disk changes: " +
+                        (err && err.message ? err.message : String(err)),
+                        "disk-reset-failed"
+                    );
+                }
+                throw err;
+            }).finally(function () {
+                if (button) button.disabled = false;
+            });
+        }
         var persistReset = document.getElementById("persist-reset");
         if (persistReset) {
             persistReset.addEventListener("click", function () {
@@ -2383,28 +2416,18 @@
                 // second image selector on the page.
                 var url = selectedLibraryUrl();
                 if (!url || typeof DiskStore === "undefined") return;
-                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                runDiskReset(function () {
                     return DiskStore.clear(url);
-                }).then(function () {
-                    refreshPersistList();
-                    // The image may have left the library (it is clean now and
-                    // not imported/loaded): rebuild the list and stats.
-                    refreshMountedList();
-                    refreshExportList();
-                });
+                }, persistReset).catch(function () {});
             });
         }
         var persistResetAll = document.getElementById("persist-reset-all");
         if (persistResetAll) {
             persistResetAll.addEventListener("click", function () {
                 if (typeof DiskStore === "undefined" || !DiskStore.clearAll) return;
-                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                runDiskReset(function () {
                     return DiskStore.clearAll();
-                }).then(function () {
-                    refreshPersistList();
-                    refreshMountedList();
-                    refreshExportList();
-                });
+                }, persistResetAll).catch(function () {});
             });
         }
 
