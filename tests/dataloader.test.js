@@ -72,7 +72,8 @@ function extractAssignedFunction(source, name) {
   }
   throw new Error("unterminated assigned function: " + name);
 }
-\n// A provider that serves a mounted DataLoader image block by block — the
+
+// A provider that serves a mounted DataLoader image block by block — the
 // headless analogue of browser-machine.js dataLoaderProvider.
 function mountedProvider(url) {
   const reads = { count: 0 };
