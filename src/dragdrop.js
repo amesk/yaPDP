@@ -160,7 +160,7 @@
     // only takes the medium out of the machine), so nothing calls this yet.
     function dbDelete(key) {
         return openDB().then(function (db) {
-            if (!db) return Promise.resolve();
+            if (!db) return Promise.resolve(false);
             return new Promise(function (resolve, reject) {
                 var tx;
                 try {
@@ -170,7 +170,7 @@
                     reject(err);
                     return;
                 }
-                tx.oncomplete = resolve;
+                tx.oncomplete = function () { resolve(true); };
                 tx.onerror = function () { reject(tx.error || new Error("Image storage delete failed")); };
                 tx.onabort = function () { reject(tx.error || new Error("Image storage delete aborted")); };
             });
@@ -1760,6 +1760,15 @@
             typeof window.__yapdpRetireDiskImage !== "function") {
             return Promise.resolve(false);
         }
+        // Keep a private copy of the imported bytes so a failure in the
+        // second persistent store can compensate a successful base-image
+        // deletion. The catalogue is populated from IndexedDB before an image
+        // can be offered for deletion; refuse rather than risk an unrecoverable
+        // partial delete if that invariant is not met.
+        if (!catalog[url]) return Promise.reject(new Error(
+            "Cannot safely delete " + url + ": image bytes are not available for recovery"
+        ));
+        var imageBackup = new Uint8Array(catalog[url]).buffer;
         deletingImages[url] = true;
         return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
             if (typeof release !== "function" || drivesBoundTo(url).length) {
@@ -1767,12 +1776,27 @@
                 return false;
             }
             return Promise.resolve().then(function () {
-                var work = [];
-                if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-                    work.push(Promise.resolve(DiskStore.clear(url)));
-                }
-                work.push(dbDelete(url));
-                return Promise.all(work);
+                var imageDeleted = false;
+                return dbDelete(url).then(function (deleted) {
+                    imageDeleted = deleted;
+                    if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
+                        return DiskStore.clear(url);
+                    }
+                }).catch(function (error) {
+                    if (!imageDeleted) throw error;
+                    // IndexedDB cannot transact across the image and overlay
+                    // databases. If overlay deletion fails, restore the base
+                    // image before surfacing the failure so the operator can
+                    // safely retry without a dangling library entry.
+                    return dbPutStrict(url, imageBackup).then(function () {
+                        throw error;
+                    }, function (restoreError) {
+                        throw new Error(
+                            "Could not delete " + url + ": " + error.message +
+                            "; restoring the image bytes also failed: " + restoreError.message
+                        );
+                    });
+                });
             }).then(function () {
                 // Recheck after asynchronous storage work: if an assignment
                 // raced through a non-UI caller, remove it and invalidate the
