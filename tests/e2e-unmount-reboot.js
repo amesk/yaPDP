@@ -586,6 +586,11 @@ async function main() {
         // A later dirty-cache write through that orphaned provider can recreate
         // a DiskStore overlay for an image that no longer exists in the library.
         const deletedProvider = await page.evaluate(async (url) => {
+            const machine = window.__coreMachine;
+            const store = window.DiskStore;
+            if (!machine || !machine.disk || !store) {
+                throw new Error("core machine / DiskStore diagnostics are unavailable");
+            }
             const disk = machine.disk;
             const existedBefore = disk.hasDrive(url);
             const drive = disk.drives[url];
@@ -599,7 +604,7 @@ async function main() {
                 existedBefore,
                 existsAfter: disk.hasDrive(url),
                 dirtyAfterFlush: disk.dirtyBlockCount(url),
-                overlayBlocks: DiskStore.changedBlockCount(url),
+                overlayBlocks: store.changedBlockCount(url),
                 dataLoaderHasBytes: DataLoader.has(url)
             };
         }, LOCAL_IMAGE);
