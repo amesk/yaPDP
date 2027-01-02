@@ -903,3 +903,5 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Audit details: `docs/WORKER-MIGRATION-AUDIT.md` §11.51.
 - **Validation gate:** full CI Node 20 + Node 22 + all E2E shards is still required. Do not mark this stage accepted or proceed to merge until green.
 - PR #252 remains open and unmerged.
+
+- Additional caller-level regression: `tests/storage-library.test.js` delays the replacement-preparation lease and proves the real Storage import flow does not persist/mount new bytes or replace the provider until old-provider preparation resolves; lease release follows provider replacement. Audit §11.52.
