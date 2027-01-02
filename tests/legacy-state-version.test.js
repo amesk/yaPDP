@@ -25,11 +25,13 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE_PATH = path.join(ROOT, "src", "snapshots.js");
 const SF_SOURCE = fs.readFileSync(path.join(ROOT, "src", "state-format.js"), "utf8");
 const FRAME_SOURCE = fs.readFileSync(path.join(ROOT, "src", "state-frame.js"), "utf8");
+const SNAPSHOT_SERVICE_SOURCE = fs.readFileSync(path.join(ROOT, "src", "snapshot-service.js"), "utf8");
 
 const SHA_V1 = "a".repeat(64);
 const SHA_V2 = "b".repeat(64);
@@ -130,6 +132,7 @@ function buildSandbox(options) {
 
   const windowObj = {
     localStorage,
+    __yapdpMediaLifecycleLock: MediaLifecycleLock.create(),
     __yapdpLoadImage: function (url, versionInfo) {
       calls.push({ url, versionInfo });
       resources.set(url, new Uint8Array([1, 2, 3, 4]));
@@ -179,6 +182,7 @@ function buildSandbox(options) {
 function loadSnapshotStore(sb) {
   const code = extractIIFE(fs.readFileSync(SOURCE_PATH, "utf8"), "var SnapshotStore = (() => {");
   vm.createContext(sb);
+  vm.runInContext(SNAPSHOT_SERVICE_SOURCE, sb);
   vm.runInContext(SF_SOURCE, sb);
   sb.StateFormat = vm.runInContext("StateFormat", sb);
   vm.runInContext(FRAME_SOURCE, sb);

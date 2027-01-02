@@ -5,6 +5,7 @@
  *
  * Usage:
  *   node tools/validate.js                  run every suite (this is `npm run validate`)
+ *   node tools/validate.js --shard 1/4      run one round-robin shard
  *   node tools/validate.js e2e:os           run the suites matching the given names
  *                                           (exact suite name wins, otherwise a substring;
  *                                           any number of filters is allowed) — this is what
@@ -18,7 +19,7 @@
  * e2e:* tasks and a run of CI steps — and they had already diverged, so each
  * side skipped suites the other ran.)
  *
- * Why not let wireit run the suites as separate tasks (which is how this began):
+ * Why not let wireit run suites as separate tasks (which is how this began):
  * wireit runs independent scripts in PARALLEL by default (WIREIT_PARALLEL =
  * os.cpus().length * 2), but every browser suite binds the SAME static-server
  * port (1170, tools/serve.js) and calls ensureServer() on startup / server.kill()
@@ -26,8 +27,8 @@
  * die with EADDRINUSE (spawned with stdio:"ignore", so invisibly), and the
  * moment the winner finishes it kills the server the others are still using —
  * leaving a suite to fail halfway through with "net::ERR_CONNECTION_REFUSED".
- * CI never had that: it starts ONE server and runs each suite as a sequential
- * step. This file is that model, shared.
+ * Each invocation here uses one server and runs its suites sequentially. CI
+ * invokes this file once per independent shard, each on its own runner/server.
  *
  * The suites keep their own ensureServer(), so each still runs standalone and
  * simply REUSES the server started here (ensureServer() returns null when the
@@ -89,6 +90,41 @@ const SUITES = [
     ["e2e:maintenance",        ["tests/e2e-maintenance.js"]],
 ];
 
+// Approximate seconds measured from the preceding CI run. Keep slow suites
+// evenly spread when new runs show the estimates have drifted.
+const SUITE_DURATION_ESTIMATES_SECONDS = new Map([
+    ["e2e:quickboot-manifest", 4],
+    ["e2e:quickboot-deeplink", 13],
+    ["e2e:quickboot-scenario", 6],
+    ["e2e:snapshots", 39],
+    ["e2e:startup-cls", 291],
+    ["e2e:poweron", 6],
+    ["e2e:os", 116],
+    ["e2e:teletype", 67],
+    ["e2e:teletype-tape", 52],
+    ["e2e:bsd", 114],
+    ["e2e:bsd29", 33],
+    ["e2e:xxdp", 9],
+    ["e2e:xxdp:kfp", 39],
+    ["e2e:xxdp:halt", 21],
+    ["e2e:panel", 1],
+    ["e2e:snapshot-image", 6],
+    ["e2e:state", 28],
+    ["e2e:vt100", 18],
+    ["e2e:mobile", 37],
+    ["e2e:share", 5],
+    ["e2e:import-export", 11],
+    ["e2e:state:disk-access", 43],
+    ["e2e:unmount", 28],
+    ["e2e:core-param", 4],
+    ["e2e:firstrun-deeplink", 2],
+    ["e2e:quickboot-take-control", 1],
+    ["e2e:quickboot-drive-swap", 2],
+    ["e2e:diskstore", 1],
+    ["e2e:maintenance", 9],
+]);
+const DEFAULT_SUITE_DURATION_SECONDS = 10;
+
 function serverAlive() {
     return new Promise((resolve) => {
         const req = http.get(`${BASE}/pdp11.html`, (res) => {
@@ -136,6 +172,36 @@ function selectSuites(filters) {
     return { selected, missing };
 }
 
+function selectShard(suites, shardNumber, shardCount) {
+    if (!Number.isInteger(shardNumber) || !Number.isInteger(shardCount) ||
+        shardCount < 1 || shardNumber < 1 || shardNumber > shardCount) {
+        throw new Error("Shard must be a number from 1 through the shard count");
+    }
+    const shards = Array.from({ length: shardCount }, () => ({
+        duration: 0,
+        suites: []
+    }));
+    const weighted = suites.map((suite, index) => ({
+        suite,
+        index,
+        duration: SUITE_DURATION_ESTIMATES_SECONDS.get(suite[0]) ??
+            DEFAULT_SUITE_DURATION_SECONDS
+    })).sort((a, b) => b.duration - a.duration || a.index - b.index);
+
+    for (const item of weighted) {
+        let destination = 0;
+        for (let i = 1; i < shards.length; i++) {
+            if (shards[i].duration < shards[destination].duration) destination = i;
+        }
+        shards[destination].suites.push(item);
+        shards[destination].duration += item.duration;
+    }
+
+    return shards[shardNumber - 1].suites
+        .sort((a, b) => a.index - b.index)
+        .map(({ suite }) => suite);
+}
+
 async function main(suites) {
     const server = await ensureServer();
     const failed = [];
@@ -166,7 +232,7 @@ async function main(suites) {
     console.log(`\nvalidate: all ${suites.length} e2e suite(s) passed`);
 }
 
-module.exports = { SUITES, selectSuites, ensureServer, serverAlive };
+module.exports = { SUITES, selectSuites, selectShard, ensureServer, serverAlive };
 
 if (require.main === module) {
     const args = process.argv.slice(2);
@@ -174,14 +240,40 @@ if (require.main === module) {
         SUITES.forEach(([name]) => console.log(name));
         process.exit(0);
     }
-    const filters = args.filter((a) => !a.startsWith("-"));
+    const filters = [];
+    let shard;
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === "--shard") {
+            const match = /^(\d+)\/(\d+)$/.exec(args[++i] || "");
+            if (!match) {
+                console.error("Expected --shard <number>/<count>, e.g. --shard 1/4");
+                process.exit(1);
+            }
+            shard = [Number(match[1]), Number(match[2])];
+        } else if (args[i].startsWith("-")) {
+            console.error(`Unknown option: ${args[i]}`);
+            process.exit(1);
+        } else {
+            filters.push(args[i]);
+        }
+    }
     const { selected, missing } = selectSuites(filters);
     if (missing.length) {
         console.error(`No suite matches: ${missing.join(", ")}`);
         console.error("Known suites: node tools/validate.js --list");
         process.exit(1);
     }
-    main(selected).catch((err) => {
+    let suites = selected;
+    if (shard) {
+        try {
+            suites = selectShard(selected, shard[0], shard[1]);
+        } catch (err) {
+            console.error(err.message);
+            process.exit(1);
+        }
+        console.log(`Running e2e shard ${shard[0]}/${shard[1]} (${suites.length} suites)`);
+    }
+    main(suites).catch((err) => {
         console.error(err && err.stack ? err.stack : err);
         process.exit(1);
     });

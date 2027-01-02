@@ -1,0 +1,208 @@
+"use strict";
+
+/**
+ * Characterization tests for front-panel command click handlers.
+ *
+ * These tests pin the current DOM adapter contract before command semantics
+ * are moved into the DOM-independent Panel Controller.
+ */
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const source = fs.readFileSync(
+    path.join(__dirname, "..", "src", "pdp11-panel.js"), "utf8");
+
+function bindClickHandler(startMarker, endMarker, selector, context) {
+    const start = source.indexOf(startMarker);
+    const end = source.indexOf(endMarker, start);
+    assert.ok(start >= 0 && end > start,
+        "production handler block exists: " + startMarker);
+
+    let handler = null;
+    const element = {
+        style: {},
+        dataset: {},
+        addEventListener(event, callback) {
+            assert.strictEqual(event, "click");
+            handler = callback;
+        }
+    };
+    const window = Object.assign({}, context.window || {});
+    const sandbox = Object.assign({
+        document: {
+            querySelector(query) {
+                assert.strictEqual(query, selector);
+                return element;
+            }
+        },
+        window,
+        setTimeout(callback, delay) {
+            (context.timers || []).push({ callback, delay });
+            return 1;
+        }
+    }, context);
+
+    // The click-handler block calls the production momentary-switch helper.
+    // Load that helper from its own source range so the test exercises its real
+    // press sound, spring-return timer and release sound behaviour.
+    const helperStart = source.indexOf("function toggleSwitch(id) {");
+    const helperEnd = source.indexOf("\n}\n", helperStart) + 2;
+    assert.ok(helperStart >= 0 && helperEnd > helperStart,
+        "production toggleSwitch helper exists");
+    vm.runInNewContext(source.slice(helperStart, helperEnd), sandbox);
+
+    vm.runInNewContext(source.slice(start, end), sandbox);
+    assert.strictEqual(typeof handler, "function",
+        "production click handler is registered");
+    return function click() {
+        handler.call(element, {});
+    };
+}
+
+function createContext(overrides) {
+    const calls = [];
+    const timers = [];
+    const panel = Object.assign({
+        powerSwitch: 0,
+        halt: 0,
+        autoIncr: 0
+    }, overrides && overrides.panel);
+    const CPU = Object.assign({
+        switchRegister: 0x1234,
+        displayAddress: 0,
+        runState: 3,
+        registerVal: []
+    }, overrides && overrides.CPU);
+    return {
+        calls,
+        timers,
+        panel,
+        CPU,
+        STATE_HALT: 3,
+        STATE_RUN: 1,
+        STATE_STEP: 2,
+        moveSwitch(element, position) {
+            calls.push(["move", position]);
+        },
+        playPanelPress() { calls.push(["press"]); },
+        playPanelRelease() { calls.push(["release"]); },
+        window: {
+            playPanelPress() { calls.push(["press"]); },
+            playPanelRelease() { calls.push(["release-sound"]); },
+            yapdpMachinePanel: {
+                examine() { calls.push(["examine"]); },
+                deposit(value) { calls.push(["deposit", value]); },
+                continue() { calls.push(["continue"]); },
+                start(address) { calls.push(["start", address]); },
+                loadAddressFromSwitches() {
+                    CPU.displayAddress = CPU.switchRegister;
+                    panel.autoIncr = 0;
+                    calls.push(["loadAddressFromSwitches"]);
+                }
+            },
+        yapdpMachineControl: {
+                run() { calls.push(["run"]); },
+                step() { calls.push(["step"]); },
+                halt() { calls.push(["halt"]); }
+            },
+            Hum: { update() { calls.push(["hum"]); } }
+        }
+    };
+}
+
+(function loadAddressCopiesSwitchRegisterAndClearsAutoIncrement() {
+    const c = createContext({
+        panel: { powerSwitch: 1, autoIncr: 3 },
+        CPU: { switchRegister: 0xabcd, runState: 1, displayAddress: 0x1111 }
+    });
+    const click = bindClickHandler(
+        '  // --- LOAD ADRS (class="switch redBase"',
+        '  // --- EXAM (class="switch purpleBase"',
+        '[data-action="loadAdrs"]',
+        c);
+
+    click();
+    assert.strictEqual(c.CPU.displayAddress, 0xabcd);
+    assert.strictEqual(c.panel.autoIncr, 0);
+    assert.deepStrictEqual(c.calls, [
+        ["move", 1], ["press"], ["loadAddressFromSwitches"]
+    ], "LOAD ADRS delegates its machine-side address copy to Panel Controller");
+    assert.deepStrictEqual(c.timers.map(timer => timer.delay), [350],
+        "the momentary switch springs back after 350 ms");
+})();
+
+(function examineAndDepositDelegateToController() {
+for(const cmd of [
+{name:"EXAM",marker:'  // --- EXAM (class="switch purpleBase"',end:'  // --- DEP',selector:'[data-action="examine"]',expected:-1},
+{name:"DEP",marker:'  // --- DEP (class="switch redBase"',end:'  // --- CONT',selector:'[data-action="deposit"]',expected:0x1234}]) {
+const c=createContext();bindClickHandler(cmd.marker,cmd.end,cmd.selector,c)();
+assert.deepStrictEqual(c.calls.filter(x=>x[0]==="examine"||x[0]==="deposit"),cmd.name==="EXAM"?[["examine"]]:[["deposit",cmd.expected]]);
+assert.deepStrictEqual(c.calls.filter(x=>x[0]==="move"||x[0]==="press"),[["move",1],["press"]]);
+assert.deepStrictEqual(c.timers.map(t=>t.delay),[350]);
+}
+})();
+
+(function continueHonoursPowerGuestHaltAndPhysicalHaltInterlock() {
+    for (const testCase of [
+        { halt: 0, expected: "run" },
+        { halt: 1, expected: "step" }
+    ]) {
+        const c = createContext({ panel: { halt: testCase.halt } });
+        bindClickHandler(
+            '  // --- CONT (class="switch purpleBase"',
+            '  // --- ENABLE/HALT',
+            '[data-action="cont"]',
+            c)();
+        assert.deepStrictEqual(c.calls.filter(call =>
+            call[0] === "continue"), [["continue"]]);
+    }
+
+    for (const powerSwitch of [-1, 1]) {
+        const c = createContext({ panel: { powerSwitch } });
+        bindClickHandler(
+            '  // --- CONT (class="switch purpleBase"',
+            '  // --- ENABLE/HALT',
+            '[data-action="cont"]',
+            c)();
+        assert.deepStrictEqual(c.calls.filter(call =>
+            call[0] === "continue"), [["continue"]]);
+    }
+
+    const running = createContext({ CPU: { runState: 1 } });
+    bindClickHandler(
+        '  // --- CONT (class="switch purpleBase"',
+        '  // --- ENABLE/HALT',
+        '[data-action="cont"]',
+        running)();
+    assert.deepStrictEqual(running.calls.filter(call =>
+        call[0] === "continue"), [["continue"]],
+        "CONT delegates guest-state and interlock decisions to Panel Controller");
+})();
+
+(function startDelegatesToControllerAndKeepsPresentationFeedback() {
+    const c = createContext({
+        panel: { halt: 1 },
+        CPU: { displayAddress: 0x123456, registerVal: [] }
+    });
+    const click = bindClickHandler(
+        '  // --- START (class="switch redBase"',
+        '  // --- REBOOT button',
+        '[data-action="start"]',
+        c);
+
+    click();
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "start"),
+        [["start", 0x123456]],
+        "START delegates the display address to the Panel Controller");
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "hum"), [["hum"]],
+        "START refreshes ambient hum even when the command is rejected");
+    assert.deepStrictEqual(c.calls.filter(call => call[0] === "move" || call[0] === "press"),
+        [["move", 1], ["press"]],
+        "the DOM adapter retains momentary switch feedback");
+    assert.deepStrictEqual(c.timers.map(timer => timer.delay), [350],
+        "the momentary switch springs back after 350 ms");
+})();
+
+console.log("Panel command handler characterization tests: all passed");

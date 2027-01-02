@@ -17,6 +17,8 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const SnapshotService = require("../src/snapshot-service.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const SOURCE_PATH = path.join(__dirname, "..", "src", "snapshots.js");
 const STATE_FORMAT_PATH = path.join(__dirname, "..", "src", "state-format.js");
@@ -192,6 +194,22 @@ function buildSandbox() {
     TextEncoder, TextDecoder,
     STATE_HALT: 3,
     STATE_RUN: 0,
+    STATE_WAIT: 2,
+    EmulationControl: {
+      _leases: 0,
+      _userPaused: false,
+      isPaused() { return this._userPaused || this._leases > 0; },
+      acquirePause() {
+        this._leases++;
+        let released = false;
+        return () => {
+          if (released) return false;
+          released = true;
+          this._leases--;
+          return true;
+        };
+      },
+    },
     CPU: cpu,
     DataLoader: {
       _resources: new Map(),
@@ -252,6 +270,8 @@ function buildSandbox() {
 function loadSnapshotStore(sb) {
   const src = fs.readFileSync(SOURCE_PATH, "utf8");
   const code = extractIIFE(src, "var SnapshotStore = (() => {");
+  sb.SnapshotService = SnapshotService;
+  sb.window.__yapdpMediaLifecycleLock = MediaLifecycleLock.create();
   vm.createContext(sb);
   // The shared state container first: SnapshotStore delegates the FORMAT to
   // it (src/state-format.js), so it must be in the sandbox before the store.
@@ -1182,6 +1202,426 @@ async function run() {
     }
 
     console.log("PASS test 21: desktop states come from the resource dir, nothing else");
+  }
+
+
+  // ---- Test 22: restore orders binding/provider/media reconciliation before resume
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const events = [];
+    let bindings = { rk0: "previous.dsk", rl0: "keep.dsk" };
+    sb.window.localStorage = sb.localStorage;
+    sb.MountMap = {
+      applySnapshot(table) {
+        events.push("mountmap.apply");
+        // Production MountMap.applySnapshot is replace-not-merge.
+        bindings = Object.assign({}, table || {});
+      },
+      save() { events.push("mountmap.save"); },
+      list() { return Object.assign({}, bindings); },
+    };
+    sb.window.__yapdpMountProvider = (url) => events.push("provider:" + url);
+    sb.window.__yapdpSyncDriveMotors = () => {
+      events.push("drive-motors.sync");
+      assert.strictEqual(sb.CPU.memory[20], (20 * 7) & 0xffff,
+        "drive mechanics are reconciled only after restored RAM is present");
+    };
+    const originalFingerprintOf = sb.DiskStore.fingerprintOf.bind(sb.DiskStore);
+    sb.DiskStore.fingerprintOf = (url) => {
+      events.push("image-compatibility:" + url);
+      return originalFingerprintOf(url);
+    };
+    const originalRestoreCPU = sb.StateFormat.restoreCPU;
+    sb.StateFormat.restoreCPU = function () {
+      events.push("cpu.restore");
+      return originalRestoreCPU.apply(this, arguments);
+    };
+    const originalRestoreDevices = sb.iopage.restoreDevices.bind(sb.iopage);
+    sb.iopage.restoreDevices = (state) => {
+      events.push("devices.restore");
+      return originalRestoreDevices(state);
+    };
+    const originalClearAll = sb.DiskStore.clearAll.bind(sb.DiskStore);
+    sb.DiskStore.clearAll = () => {
+      events.push("overlay.clear");
+      return originalClearAll();
+    };
+    sb.DiskStore.restoreOverlay = () => {
+      events.push("overlay.restore");
+      return Promise.resolve();
+    };
+
+    const snap = await SS.save("restore ordering");
+    const fingerprint = "a".repeat(64);
+    sb.DataLoader.mount("rk0.dsk", new Uint8Array([1, 2, 3]), "local");
+    sb.DiskStore.setFingerprint("rk0.dsk", fingerprint);
+    snap.mounted = ["rk0.dsk"];
+    snap.imageFingerprints = { "rk0.dsk": fingerprint };
+    snap.mountmap = { rk1: "state-rk1.dsk" };
+    snap.cpu.runState = 0;
+    sb.CPU.memory[20] = 0;
+
+    let runState = sb.CPU.runState;
+    Object.defineProperty(sb.CPU, "runState", {
+      configurable: true,
+      get() { return runState; },
+      set(value) {
+        events.push("cpu.runState:" + value);
+        runState = value;
+      },
+    });
+
+    const ok = await SS.restore(snap);
+    assert.strictEqual(ok, true, "the compatible snapshot restores");
+    assert.deepStrictEqual(bindings, { rk1: "state-rk1.dsk" },
+      "a present snapshot table replaces prior drive assignments");
+
+    const at = (name) => {
+      const index = events.indexOf(name);
+      assert.notStrictEqual(index, -1, "missing event: " + name + " in " + events.join(", "));
+      return index;
+    };
+    assert.ok(at("image-compatibility:rk0.dsk") < at("mountmap.apply"),
+      "image identity preflight precedes any binding mutation");
+    assert.ok(at("mountmap.apply") < at("mountmap.save"),
+      "the replacement binding is persisted after application");
+    assert.ok(at("mountmap.save") < at("provider:state-rk1.dsk"),
+      "providers for snapshot-bound drives are registered after the table is applied");
+    assert.ok(at("provider:state-rk1.dsk") < at("cpu.restore"),
+      "the state drive table is established before device state is restored");
+    assert.ok(at("cpu.restore") < at("devices.restore"),
+      "device registers restore after CPU state");
+    assert.ok(at("devices.restore") < at("overlay.clear"),
+      "old disk overlays are cleared after device/RAM restore");
+    assert.ok(at("overlay.clear") < at("provider:rk0.dsk"),
+      "mounted media providers are registered after the stale overlay is cleared");
+    assert.ok(at("provider:rk0.dsk") < at("drive-motors.sync"),
+      "drive mechanics reconcile after media providers are ready");
+    assert.ok(at("drive-motors.sync") < at("overlay.restore"),
+      "the snapshot overlay is applied after media reconciliation");
+    assert.ok(at("overlay.restore") < at("cpu.runState:0"),
+      "the restored guest is released only after overlay restoration");
+    assert.strictEqual(sb.CPU.memory[20], (20 * 7) & 0xffff,
+      "RAM is restored before the guest resumes");
+    console.log("PASS test 22: restore orders compatibility, bindings, media and resume");
+  }
+
+  // ---- Test 23: capture leases freeze WAIT across asynchronous work ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_WAIT;
+    let finishOverlay;
+    let markOverlayStarted;
+    const overlayStarted = new Promise((resolve) => { markOverlayStarted = resolve; });
+    sb.DiskStore.captureOverlay = () => {
+      markOverlayStarted();
+      return new Promise((resolve) => { finishOverlay = resolve; });
+    };
+
+    let bindings = { rk0: "before.dsk" };
+    sb.MountMap = { list() { return Object.assign({}, bindings); } };
+    let mounted = ["rk0.dsk"];
+    sb.DataLoader.list = () => mounted.slice();
+    sb.CPU.registerVal[0] = 0x1234;
+    sb.CPU.memory[20] = 0x2345;
+    sb.iopage._devices["17777560"].rcsr = 0x55;
+    sb.Config.set({ consoleType: "vt100" });
+
+    const pending = SS.save("WAIT capture barrier");
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "save acquires a host-pause lease synchronously");
+    assert.strictEqual(sb.CPU.runState, sb.STATE_WAIT,
+      "capture does not rewrite guest-visible WAIT");
+    await overlayStarted;
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "capture reaches the asynchronous disk-overlay phase while still paused");
+    assert.strictEqual(sb.EmulationControl.isPaused(), true,
+      "host remains paused while disk overlay is captured");
+    // Simulate operator-facing state changes during asynchronous storage work.
+    // The saved snapshot must retain the synchronous capture-boundary values.
+    sb.CPU.registerVal[0] = 0x9999;
+    sb.CPU.memory[20] = 0x8888;
+    sb.iopage._devices["17777560"].rcsr = 0x66;
+    bindings = { rk0: "after.dsk" };
+    mounted = ["rk1.dsk"];
+    sb.Config.set({ consoleType: "vt52" });
+    finishOverlay({});
+    const saved = await pending;
+    assert.strictEqual(saved.cpu.runState, sb.STATE_WAIT,
+      "the snapshot preserves WAIT");
+    assert.strictEqual(saved.cpu.registerVal.d[0], 0x1234,
+      "CPU registers are captured before asynchronous compression");
+    assert.strictEqual(saved.devices["17777560"].rcsr, 0x55,
+      "device registers are captured at the same synchronous boundary");
+    assert.strictEqual(saved.mountmap.rk0, "before.dsk",
+      "drive bindings are captured before asynchronous overlay reads");
+    assert.deepStrictEqual(saved.mounted, ["rk0.dsk"],
+      "the mounted-media list is captured at the boundary");
+    assert.strictEqual(saved.config.consoleType, "vt100",
+      "machine profile is captured at the boundary");
+    const savedDs = new DecompressionStream("gzip");
+    const savedWriter = savedDs.writable.getWriter();
+    savedWriter.write(new Uint8Array(saved.memory.data));
+    savedWriter.close();
+    const savedRaw = await new Response(savedDs.readable).arrayBuffer();
+    const savedWords = sb.StateFormat.bytesToMemory(new Uint8Array(savedRaw));
+    assert.strictEqual(savedWords[20], 0x2345,
+      "RAM is captured from the same boundary as the CPU/device projection");
+    assert.strictEqual(sb.EmulationControl.isPaused(), false,
+      "the temporary pause lease is released after save");
+
+    const exportSb = buildSandbox();
+    const exportSS = loadSnapshotStore(exportSb);
+    exportSb.CPU.runState = exportSb.STATE_WAIT;
+    let exportBindings = { rk0: "export-before.dsk" };
+    exportSb.MountMap = { list() { return Object.assign({}, exportBindings); } };
+    let exportMounted = ["rk0.dsk"];
+    exportSb.DataLoader.list = () => exportMounted.slice();
+    const originalDisk = new Uint8Array([1, 2, 3, 4]);
+    const capturedDiskBytes = Array.from(originalDisk);
+    exportSb.DataLoader.mount("rk0.dsk", originalDisk);
+    exportSb.CPU.registerVal[0] = 0x1357;
+    exportSb.CPU.memory[21] = 0x2468;
+    exportSb.iopage._devices["17777560"].rcsr = 0x44;
+    exportSb.Config.set({ consoleType: "vt100" });
+    let finishExportOverlay;
+    let markExportOverlayStarted;
+    const exportOverlayStarted = new Promise((resolve) => { markExportOverlayStarted = resolve; });
+    exportSb.DiskStore.captureOverlay = () => {
+      markExportOverlayStarted();
+      return new Promise((resolve) => { finishExportOverlay = resolve; });
+    };
+    const exporting = exportSS.exportBytes("WAIT export");
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
+      "exportBytes acquires the same host-pause barrier");
+    assert.strictEqual(exportSb.CPU.runState, exportSb.STATE_WAIT);
+    await exportOverlayStarted;
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), true,
+      "export reaches asynchronous overlay capture while still paused");
+    exportSb.CPU.registerVal[0] = 0x9999;
+    exportSb.CPU.memory[21] = 0x8888;
+    exportSb.iopage._devices["17777560"].rcsr = 0x66;
+    exportBindings = { rk0: "export-after.dsk" };
+    exportMounted = ["rk1.dsk"];
+    exportSb.DataLoader.mount("rk0.dsk", new Uint8Array([9, 9, 9, 9]));
+    exportSb.Config.set({ consoleType: "vt52" });
+    // DataLoader exposes a mutable Uint8Array. Mutating the original buffer
+    // while export waits for asynchronous overlay/version work must not alter
+    // the bytes belonging to the already-established snapshot boundary.
+    originalDisk[0] = 0xff;
+    finishExportOverlay({});
+    const bytes = await exporting;
+    assert.ok(bytes && bytes.length > 0);
+    const imported = await exportSS.importState(new Uint8Array(bytes));
+    assert.strictEqual(imported.ok, true, "the exported boundary snapshot can be imported");
+    const exportedSnap = exportSb.indexedDB._store.get(imported.id);
+    assert.strictEqual(exportedSnap.cpu.registerVal.d[0], 0x1357,
+      "export captures CPU registers before async packaging");
+    assert.strictEqual(exportedSnap.devices["17777560"].rcsr, 0x44,
+      "export captures device registers before async packaging");
+    assert.strictEqual(exportedSnap.mountmap.rk0, "export-before.dsk",
+      "export captures drive bindings before async packaging");
+    assert.strictEqual(Array.from(exportedSnap.mounted).join(","), "rk0.dsk",
+      "export captures mounted-media identity before async packaging");
+    assert.strictEqual(exportedSnap.config.consoleType, "vt100",
+      "export captures the machine profile before async packaging");
+    assert.deepStrictEqual(Array.from(new Uint8Array(exportedSnap.embeddedResources["rk0.dsk"])),
+      capturedDiskBytes,
+      "embedded media bytes are copied at the snapshot boundary before async packaging");
+    const exportDs = new DecompressionStream("gzip");
+    const exportWriter = exportDs.writable.getWriter();
+    exportWriter.write(new Uint8Array(exportedSnap.memory.data));
+    exportWriter.close();
+    const exportRaw = await new Response(exportDs.readable).arrayBuffer();
+    const exportWords = exportSb.StateFormat.bytesToMemory(new Uint8Array(exportRaw));
+    assert.strictEqual(exportWords[21], 0x2468,
+      "export RAM is copied before asynchronous media packaging");
+    assert.strictEqual(exportSb.EmulationControl.isPaused(), false,
+      "export releases its lease after packing");
+    console.log("PASS test 23: capture/export hold transient host pause through async work");
+  }
+
+  // ---- Test 24: exportBytes restores the guest after capture failures ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.iopage.snapshotDevices = () => {
+      throw new Error("device snapshot failed");
+    };
+    await assert.rejects(SS.exportBytes("sync failure"), /device snapshot failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+      "a synchronous peripheral snapshot failure must release the temporary pause");
+
+    const asyncSb = buildSandbox();
+    const asyncSS = loadSnapshotStore(asyncSb);
+    asyncSb.CPU.runState = asyncSb.STATE_RUN;
+    asyncSb.DiskStore.captureOverlay = () =>
+      Promise.reject(new Error("overlay capture failed"));
+    await assert.rejects(asyncSS.exportBytes("async failure"), /overlay capture failed/);
+    assert.strictEqual(asyncSb.CPU.runState, asyncSb.STATE_RUN,
+      "an asynchronous overlay capture failure must release the temporary pause");
+    console.log("PASS test 24: exportBytes restores guest run state after sync/async failure");
+  }
+  // ---- Test 25: capture() releases its pause lease if memory capture throws synchronously ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.StateFormat.memoryToBytes = () => {
+      throw new Error("memory capture failed");
+    };
+    await assert.rejects(async () => SS.save("sync memory failure"), /memory capture failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+      "a synchronous memory-capture failure must release the temporary pause");
+    console.log("PASS test 25: capture() releases its pause lease after synchronous memory failure");
+  }
+  // ---- Test 26: capture waits for disk callbacks and dirty-block handoff ----
+  {
+    for (const method of ["save", "exportBytes"]) {
+      const sb = buildSandbox();
+      const SS = loadSnapshotStore(sb);
+      sb.CPU.runState = sb.STATE_RUN;
+      const order = [];
+      let releaseQuiesce;
+      let releaseFlush;
+      sb.iopage.quiesceDiskIO = () => {
+        order.push("quiesce:start");
+        return new Promise((resolve) => { releaseQuiesce = () => {
+          order.push("quiesce:done"); resolve();
+        }; });
+      };
+      sb.iopage.flushDirtyDisks = () => {
+        order.push("flush:start");
+        return new Promise((resolve) => { releaseFlush = () => {
+          order.push("flush:done"); resolve();
+        }; });
+      };
+      sb.iopage.snapshotDevices = () => {
+        order.push("snapshot:devices");
+        return {};
+      };
+      const pending = method === "save" ? SS.save("disk quiescence") : SS.exportBytes("disk quiescence");
+      assert.deepStrictEqual(order, ["quiesce:start"],
+        method + " must not read device state before disk callbacks settle");
+      releaseQuiesce();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.deepStrictEqual(order, ["quiesce:start", "quiesce:done", "flush:start"],
+        method + " must hand dirty blocks to DiskStore before snapshot projection");
+      releaseFlush();
+      await pending;
+      assert.deepStrictEqual(order, [
+        "quiesce:start", "quiesce:done", "flush:start", "flush:done", "snapshot:devices"
+      ], method + " captures devices only after the complete disk barrier");
+      assert.strictEqual(sb.EmulationControl.isPaused(), false,
+        method + " releases the pause lease after the capture");
+    }
+    console.log("PASS test 26: capture/export quiesce disk callbacks and flush dirty blocks first");
+  }
+  // ---- Test 27: a drained device completion determines the captured run state ----
+  {
+    for (const method of ["save", "exportBytes"]) {
+      const sb = buildSandbox();
+      const SS = loadSnapshotStore(sb);
+      sb.CPU.runState = sb.STATE_WAIT;
+      sb.iopage.quiesceDiskIO = () => {
+        sb.CPU.runState = sb.STATE_RUN; // completion callback wakes WAIT
+        return Promise.resolve();
+      };
+      let exportedManifest = null;
+      if (method === "exportBytes") {
+        const pack = sb.StateFormat.pack;
+        sb.StateFormat.pack = function (manifest) {
+          exportedManifest = manifest;
+          return pack.apply(this, arguments);
+        };
+      }
+      const result = method === "save"
+        ? await SS.save("completion wakes guest")
+        : await SS.exportBytes("completion wakes guest");
+      if (method === "save") {
+        assert.strictEqual(result.cpu.runState, sb.STATE_RUN,
+          "saved snapshot records the post-callback RUN state");
+      } else {
+        assert.ok(result && result.length > 0, "export returns a state container");
+        assert.strictEqual(exportedManifest.cpu.runState, sb.STATE_RUN,
+          "exported state records the post-callback RUN state");
+      }
+      assert.strictEqual(sb.CPU.runState, sb.STATE_RUN,
+        method + " leaves the guest in the state established by the completion");
+    }
+    console.log("PASS test 27: capture records run state after draining disk completions");
+  }
+  // ---- Test 28: disk-barrier setup failures release the capture lease ----
+  {
+    const syncSb = buildSandbox();
+    const syncSS = loadSnapshotStore(syncSb);
+    syncSb.CPU.runState = syncSb.STATE_RUN;
+    syncSb.iopage.quiesceDiskIO = () => {
+      throw new Error("disk quiescence setup failed");
+    };
+    await assert.rejects(syncSS.save("quiescence setup failure"),
+      /disk quiescence setup failed/);
+    assert.strictEqual(syncSb.EmulationControl.isPaused(), false,
+      "a synchronous quiescence setup failure releases the capture lease");
+
+    const asyncSb = buildSandbox();
+    const asyncSS = loadSnapshotStore(asyncSb);
+    asyncSb.CPU.runState = asyncSb.STATE_RUN;
+    asyncSb.iopage.quiesceDiskIO = () => Promise.resolve();
+    asyncSb.iopage.flushDirtyDisks = () =>
+      Promise.reject(new Error("dirty disk flush failed"));
+    await assert.rejects(asyncSS.exportBytes("dirty flush failure"),
+      /dirty disk flush failed/);
+    assert.strictEqual(asyncSb.EmulationControl.isPaused(), false,
+      "an asynchronous dirty-disk flush failure releases the capture lease");
+    console.log("PASS test 28: capture lease is released after disk-barrier setup failures");
+  }
+  // ---- Test 28: a post-mutation restore failure remains safely halted ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const snap = await SS.save("partial restore failure");
+    snap.cpu.runState = sb.STATE_RUN;
+    snap.mountmap = { rk0: "restored.dsk" };
+    sb.CPU.runState = sb.STATE_RUN;
+
+    let appliedBindings = null;
+    sb.MountMap = {
+      applySnapshot(table) { appliedBindings = Object.assign({}, table || {}); },
+      save() {},
+      list() { return Object.assign({}, appliedBindings || {}); },
+    };
+    sb.DiskStore.restoreOverlay = () =>
+      Promise.reject(new Error("overlay restore failed"));
+
+    await assert.rejects(SS.restore(snap), /overlay restore failed/);
+    assert.deepStrictEqual(appliedBindings, { rk0: "restored.dsk" },
+      "the test reaches a failure after the snapshot's live binding table was applied");
+    assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
+      "a failure after partial application must leave the guest halted");
+    console.log("PASS test 29: partial restore failure remains halted");
+  }
+
+  // ---- Test 30: synchronous presentation failure after CPU release fails closed ----
+  {
+    const sb = buildSandbox();
+    const SS = loadSnapshotStore(sb);
+    const snap = await SS.save("presentation restore failure");
+    snap.cpu.runState = sb.STATE_RUN;
+    sb.CPU.runState = sb.STATE_RUN;
+    sb.window.__yapdpPanelState = {
+      capture() { return null; },
+      restore() { throw new Error("panel restore failed"); },
+    };
+
+    await assert.rejects(SS.restore(snap), /panel restore failed/);
+    assert.strictEqual(sb.CPU.runState, sb.STATE_HALT,
+      "a synchronous presentation failure after run-state release must fail closed");
+    console.log("PASS test 30: synchronous presentation restore failure leaves guest halted");
   }
 
   console.log("\nAll SnapshotStore tests passed.");

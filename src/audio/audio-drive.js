@@ -21,7 +21,7 @@
         // it does not gate guest I/O or claim controller-level READY timing.
         AudioEngine.prototype._startDriveMotor = function (driveId) {
             var name = "drive-spindle-" + driveId;
-            if (this._disposed || this._loops[name]) return !!this._loops[name];
+            if (this._disposed || this._drivePaused || this._loops[name]) return !!this._loops[name];
             var bus = this._bus("drives");
             if (!bus) return false;
             var ctx = this._context;
@@ -126,6 +126,16 @@
                         } catch (err) {}
                         return true;
                     },
+                    // Host pause is not a media unmount: stop the current
+                    // source immediately but keep the desired motor state in
+                    // the engine so resume can start one fresh spindle.
+                    pause: function () {
+                        if (ended) return;
+                        var at = ctx.currentTime;
+                        sources.forEach(function (source) {
+                            try { source.stop(at); } catch (err) {}
+                        });
+                    },
                     stop: function () {
                         if (coastDown || ended) return;
                         coastDown = true;
@@ -188,6 +198,9 @@
                 return true;
             }
             this._driveMotors[driveId] = true;
+            // Keep the requested state while host-paused, but do not create
+            // an audible source until the host resumes virtual execution.
+            if (this._drivePaused) return true;
             if (!this._ensureGraph()) return false;
             if (existing && typeof existing.start === "function") {
                 if (existing.start()) return true;
@@ -199,6 +212,34 @@
                 if (this._loops[name] === existing) delete this._loops[name];
             }
             return this._startDriveMotor(driveId);
+        };
+
+        // Host pause freezes virtual machine activity. Stop spindle sources
+        // immediately (not via the physical unmount coast-down) while
+        // preserving desired motor state separately from media mechanics.
+        AudioEngine.prototype.pauseDriveMotors = function () {
+            if (this._disposed) return false;
+            this._drivePaused = true;
+            var engine = this;
+            Object.keys(this._loops).forEach(function (name) {
+                if (name.indexOf("drive-spindle-") !== 0) return;
+                var handle = engine._loops[name];
+                delete engine._loops[name];
+                if (handle && typeof handle.pause === "function") handle.pause();
+            });
+            return true;
+        };
+
+        AudioEngine.prototype.resumeDriveMotors = function () {
+            if (this._disposed) return false;
+            this._drivePaused = false;
+            var ok = true;
+            var engine = this;
+            Object.keys(this._driveMotors).forEach(function (driveId) {
+                if (!engine._driveMotors[driveId]) return;
+                if (!engine._startDriveMotor(driveId)) ok = false;
+            });
+            return ok;
         };
     
         // Experimental physical drive model.

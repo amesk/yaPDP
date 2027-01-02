@@ -70,29 +70,56 @@ function makeFakeIndexedDB() {
   const objectStore = {
     put(value, key) { store.set(key, value); },
     get(key) {
-      const req = { onsuccess: null, onerror: null, result: store.get(key) };
-      setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, 0);
+      const req = { onsuccess: null, onerror: null, result: this._view.get(key) };
+      const delay = indexedDB._delayGetForKey ? indexedDB._delayGetForKey(key) : 0;
+      setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, delay);
       return req;
     },
-    delete(key) { store.delete(key); },
+    delete(key) { this._view.delete(key); },
     getAllKeys() {
       const req = {
-        onsuccess: null, onerror: null, result: Array.from(store.keys()),
+        onsuccess: null, onerror: null, result: Array.from(this._view.keys()),
       };
       setTimeout(() => { if (req.onsuccess) req.onsuccess(); }, 0);
       return req;
     },
-    clear() { store.clear(); },
+    clear() { this._view.clear(); },
     _store: store
   };
 
   const fakeDB = {
     objectStoreNames: { contains: () => true },
     createObjectStore: () => objectStore,
-    transaction: () => {
+    transaction: (_name, mode) => {
       const tx = { oncomplete: null, onerror: null };
-      setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
-      tx.objectStore = () => objectStore;
+      const view = mode === "readonly" ? new Map(store) : store;
+      const txStore = Object.create(objectStore);
+      txStore._view = view;
+      // Writes from a readwrite transaction must target the shared store.
+      if (mode !== "readonly") {
+        txStore.put = (value, key) => store.set(key, value);
+        txStore.delete = (key) => {
+          if (indexedDB._failNextDelete) {
+            indexedDB._failNextDelete = false;
+            tx.error = new Error("simulated IndexedDB delete failure");
+            return;
+          }
+          store.delete(key);
+        };
+        txStore.clear = () => {
+          if (indexedDB._failNextClear) {
+            indexedDB._failNextClear = false;
+            tx.error = new Error("simulated IndexedDB clear failure");
+            return;
+          }
+          store.clear();
+        };
+      }
+      setTimeout(() => {
+        if (tx.error) { if (tx.onerror) tx.onerror(); }
+        else if (tx.oncomplete) tx.oncomplete();
+      }, 0);
+      tx.objectStore = () => txStore;
       return tx;
     }
   };
@@ -113,6 +140,9 @@ function makeFakeIndexedDB() {
     },
     _store: store,
   };
+  indexedDB._delayGetForKey = null;
+  indexedDB._failNextDelete = false;
+  indexedDB._failNextClear = false;
   return indexedDB;
 }
 
@@ -380,6 +410,137 @@ async function run() {
     assert.strictEqual(blockKeys.indexOf("1"), -1, "zero-length block 1 should be skipped");
     assert.strictEqual(blockKeys.length, 1, "only one block in overlay");
     console.log("PASS test 8: captureOverlay skips zero-length blocks");
+  }
+
+  // ---- Test 9: captureOverlay snapshots cache bytes while IDB flush is pending ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("rk0.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0x1357;
+    DiskStore.markDirty(ctrl, 0);
+
+    // flush() snapshots the dirty index and starts asynchronous IndexedDB
+    // writes. captureOverlay() must still capture the authoritative live
+    // cache bytes without waiting for that unrelated persistence operation.
+    let flushSettled = false;
+    const flushing = DiskStore.flush("rk0.dsk").then(() => { flushSettled = true; });
+    const capture = DiskStore.captureOverlay();
+    ctrl.cache[0][0] = 0x2468; // prove captureOverlay copied the bytes synchronously
+    const overlay = await capture;
+
+    assert.strictEqual(flushSettled, false,
+      "the IndexedDB flush is still pending when the cache-backed overlay is captured");
+    assert.strictEqual(overlay["rk0.dsk"].blocks["0"][0], 0x57,
+      "captureOverlay copies the low byte from the cache at its capture boundary");
+    assert.strictEqual(overlay["rk0.dsk"].blocks["0"][1], 0x13,
+      "captureOverlay copies the high byte from the cache at its capture boundary");
+
+    await flushing;
+    assert.strictEqual(flushSettled, true, "the independent IndexedDB flush eventually settles");
+    console.log("PASS test 9: captureOverlay copies authoritative cache bytes during an IDB flush");
+  }
+
+  // ---- Test 10: captureOverlay is stable against concurrent image deletion ----
+  {
+    const sb = buildSandbox();
+    const idb = sb.indexedDB;
+    const url = "rk3.dsk";
+    const bytes0 = new Uint8Array([0x10, 0x11, 0x12, 0x13]);
+    const bytes1 = new Uint8Array([0x20, 0x21, 0x22, 0x23]);
+    idb._store.set(url + "::0", { v: null, b: bytes0.buffer, t: 1 });
+    idb._store.set(url + "::1", { v: null, b: bytes1.buffer, t: 1 });
+    idb._store.set(url + "::meta", { v: null, blocks: [0, 1], t: 1 });
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    // Delay the first block read. A concurrent delete can complete while
+    // captureOverlay is awaiting that read; the capture must nevertheless
+    // represent the complete overlay as it existed when capture began.
+    idb._delayGetForKey = (key) => key === url + "::0" ? 30 : 0;
+    const capture = DiskStore.captureOverlay();
+    const deletion = DiskStore.clear(url);
+    const overlay = await capture;
+    await deletion;
+
+    assert.deepStrictEqual(
+      Object.keys((overlay[url] && overlay[url].blocks) || {}).sort(),
+      ["0", "1"],
+      "the in-flight snapshot must retain every saved block despite concurrent clear");
+    assert.deepStrictEqual(
+      Array.from(overlay[url].blocks["0"]),
+      Array.from(bytes0),
+      "block zero comes from the pre-clear image overlay");
+    assert.deepStrictEqual(
+      Array.from(overlay[url].blocks["1"]),
+      Array.from(bytes1),
+      "block one comes from the same pre-clear image overlay");
+    console.log("PASS test 10: captureOverlay is stable against concurrent image deletion");
+  }
+
+  // ---- Test 11: failed clear rejects and preserves in-memory state ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("delete-failure.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0xCAFE;
+    DiskStore.markDirty(ctrl, 0);
+    await DiskStore.flush("delete-failure.dsk");
+    const idb = sb.indexedDB;
+    assert.ok(idb._store.has("delete-failure.dsk::0"));
+
+    idb._failNextDelete = true;
+    await assert.rejects(
+      DiskStore.clear("delete-failure.dsk"),
+      /simulated IndexedDB delete failure/,
+      "clear must reject when its readwrite transaction fails"
+    );
+    assert.strictEqual(DiskStore.dirtyBlockCount("delete-failure.dsk"), 1,
+      "the in-memory saved index is retained after failed persistent deletion");
+    assert.ok(idb._store.has("delete-failure.dsk::0"),
+      "the failed transaction leaves the persistent overlay intact");
+    assert.ok(await DiskStore.getBlock("delete-failure.dsk", 0),
+      "the saved block remains readable after failed clear");
+    console.log("PASS test 11: failed clear rejects without discarding overlay state");
+  }
+
+  // ---- Test 12: clearAll rejects and preserves state on IDB failure ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("clear-all-failure.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0xCAFE;
+    DiskStore.markDirty(ctrl, 0);
+    await DiskStore.flush("clear-all-failure.dsk");
+    assert.strictEqual(DiskStore.changedBlockCount("clear-all-failure.dsk"), 1);
+    assert.ok(sb.indexedDB._store.has("clear-all-failure.dsk::0"));
+
+    sb.indexedDB._failNextClear = true;
+    await assert.rejects(
+      DiskStore.clearAll(),
+      /simulated IndexedDB clear failure/,
+      "clearAll must reject when its persistent transaction fails"
+    );
+    assert.strictEqual(DiskStore.changedBlockCount("clear-all-failure.dsk"), 1,
+      "clearAll must retain its in-memory index after a failed transaction");
+    assert.ok(sb.indexedDB._store.has("clear-all-failure.dsk::0"),
+      "the failed transaction must leave the persisted overlay intact");
+    assert.ok(await DiskStore.getBlock("clear-all-failure.dsk", 0),
+      "the persisted block must remain readable after failed clearAll");
+    console.log("PASS test 12: failed clearAll rejects and preserves overlay state");
   }
 
   console.log("\nAll DiskStore tests passed.");

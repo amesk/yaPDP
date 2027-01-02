@@ -37,6 +37,8 @@ const ORDER = [
     "headless-machine.test.js",
     "unix-v5-ttys-boot.test.js",
     "config.test.js",
+    "snapshot-service.test.js",
+    "media-lifecycle-lock.test.js",
     "snapshotstore.test.js",
     "image-fingerprint.test.js",
     "image-fingerprint-invalidation.test.js",

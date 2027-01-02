@@ -33,10 +33,12 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const ROOT = path.join(__dirname, "..");
 const DISKSTORE_PATH = path.join(ROOT, "src", "diskstore.js");
 const FINGERPRINT_PATH = path.join(ROOT, "src", "imagefingerprint.js");
+const SNAPSHOT_SERVICE_PATH = path.join(ROOT, "src", "snapshot-service.js");
 
 // Minimal brace-balancing extractor (same helper as the sibling suites).
 function extractBlock(src, startMarker, tail) {
@@ -113,6 +115,7 @@ function buildDiskStoreSandbox(indexedDB) {
         indexedDB: indexedDB || makeFakeIndexedDB()
     };
     vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(SNAPSHOT_SERVICE_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(FINGERPRINT_PATH, "utf8"), sandbox);
     vm.runInContext(
         extractBlock(fs.readFileSync(DISKSTORE_PATH, "utf8"),
@@ -128,6 +131,9 @@ function buildSnapshotStoreSandbox(fingerprints, extra) {
     const sandbox = {
         console, Uint8Array, ArrayBuffer, Map, Set, Date, JSON, String, Number,
         setTimeout, Promise, Math,
+        // restoreApply builds its service port before preflight runs.
+        STATE_HALT: 0,
+        window: { __yapdpMediaLifecycleLock: MediaLifecycleLock.create() },
         indexedDB: makeFakeIndexedDB(),
         // The only DiskStore surface incompatibleImages() uses.
         DiskStore: {
@@ -137,6 +143,7 @@ function buildSnapshotStoreSandbox(fingerprints, extra) {
     // Optional collaborators (DataLoader, window) for the source-aware paths.
     if (extra) Object.keys(extra).forEach((key) => { sandbox[key] = extra[key]; });
     vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(SNAPSHOT_SERVICE_PATH, "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(FINGERPRINT_PATH, "utf8"), sandbox);
     vm.runInContext(
         extractBlock(src, "var SnapshotStore = (() => {", ")();"),

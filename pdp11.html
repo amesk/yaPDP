@@ -2664,6 +2664,15 @@ Hello world
   <script src='src/last-boot.js'></script>
   <script src='src/viewer-config.js'></script>
   <script src='src/config-apply.js'></script>
+  <!-- Operator-panel state model and pure telemetry projection; required by the CPU panel renderer. -->
+  <script src='src/panel/panel-state.js'></script>
+  <script src='src/panel/panel-controller.js'></script>
+  <script src='src/panel/panel-telemetry.js'></script>
+  <!-- Host wake-up lifecycle for the CPU runtime; must load before pdp11.js. -->
+  <script src='src/core/host-scheduler.js'></script>
+  <script src='src/core/cpu-runtime-driver.js'></script>
+  <script src='src/core/machine-control.js'></script>
+  <script src='src/core/front-panel-memory.js'></script>
   <script src='src/pdp11.js'></script>
   <script src='src/fpp.js'></script>
   <script src='src/pasteutil.js'></script>
@@ -2698,9 +2707,15 @@ Hello world
   <script src='src/devices/tm11.js'></script>
   <script src='src/devices/uda50.js'></script>
   <script src='src/devices/ptr11.js'></script>
+  <script src='src/lp11-presentation-adapter.js'></script>
   <script src='src/devices/lp11.js'></script>
   <script src='src/devices/drive-mechanics.js'></script>
+  <!-- Serializes snapshot restore and destructive media retirement; guest pause is not a host-side lock. -->
+  <script src='src/media-lifecycle-lock.js'></script>
   <script src='src/browser-machine.js'></script>
+  <!-- Operator Text Input: bounded DL11 coordinator and clipboard lifecycle adapter. -->
+  <script src='src/paste-coordinator.js'></script>
+  <script src='src/paste-clipboard-adapter.js'></script>
   <!-- The Boot ROM's "booted device" mailbox: a one-register I/O device the
        ROM writes so a manual "BOOT <dev>" can be remembered for 'last'. Loads
        after the machine layer (needs iopage.register). -->
@@ -2742,6 +2757,7 @@ Hello world
        its DOM/CSS adapter from src/pdp11-app.js via Toasts.configure(). -->
   <script src='src/toasts.js'></script>
   <script src='src/pdp11-app.js'></script>
+  <script src='src/snapshot-service.js'></script>
   <script src='src/snapshots.js'></script>
   <script src='src/html2canvas.min.js'></script>
   <script src='src/screenshot.js'></script>

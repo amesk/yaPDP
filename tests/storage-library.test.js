@@ -68,7 +68,8 @@ const SELECT_IDS = [
 // pages, which is exactly what "after a reload" means here: a new sandbox with
 // the same stored data. Requests resolve on a microtask, the way the real API
 // does, so the page's promise chains run in their normal order.
-function makeIndexedDB(backends) {
+function makeIndexedDB(backends, options) {
+    const opts = options || {};
     function queue(fn) { Promise.resolve().then(fn); }
 
     return {
@@ -80,7 +81,8 @@ function makeIndexedDB(backends) {
                 createObjectStore() {},
                 close() {},
                 transaction() {
-                    const tx = { oncomplete: null, onerror: null };
+                    let failed = false;
+                    const tx = { oncomplete: null, onerror: null, error: null };
                     // Operations mutate the backing map synchronously; the
                     // transaction completes on a microtask, AFTER the caller
                     // assigned tx.oncomplete (the real API's contract). A
@@ -88,10 +90,22 @@ function makeIndexedDB(backends) {
                     // DiskStore.clear() on an image with no saved blocks
                     // awaits that completion.
                     queue(() => queue(() => {
-                        if (typeof tx.oncomplete === "function") tx.oncomplete();
+                        if (failed) {
+                            if (typeof tx.onerror === "function") tx.onerror();
+                        } else if (typeof tx.oncomplete === "function") {
+                            tx.oncomplete();
+                        }
                     }));
                     const objectStore = {
-                        put(value, key) { store.set(key, value); return {}; },
+                        put(value, key) {
+                            if (typeof opts.failPut === "function" && opts.failPut(name, key, value)) {
+                                failed = true;
+                                tx.error = new Error("simulated IndexedDB put failure");
+                                return {};
+                            }
+                            store.set(key, value);
+                            return {};
+                        },
                         get(key) {
                             const req = {};
                             queue(() => {
@@ -138,6 +152,8 @@ function makeStorage() {
 function makeElement(tag) {
     const listeners = {};
     const classes = new Set();
+    let html = "";
+    const queryChildren = {};
     const el = {
         tagName: tag,
         id: "", value: "", textContent: "", title: "", hidden: false,
@@ -188,7 +204,12 @@ function makeElement(tag) {
         },
         setAttribute(name, value) { el[name] = value; },
         getAttribute(name) { return el[name] === undefined ? null : el[name]; },
-        querySelector() { return null; },
+        querySelector(selector) {
+            const match = /^#([\w-]+)$/.exec(String(selector || ""));
+            if (!match || html.indexOf('id="' + match[1] + '"') === -1) return null;
+            if (!queryChildren[match[1]]) queryChildren[match[1]] = makeElement("span");
+            return queryChildren[match[1]];
+        },
         querySelectorAll() { return []; },
         focus() {}, blur() {}, remove() {},
         click() { fire(el, "click"); },
@@ -196,11 +217,13 @@ function makeElement(tag) {
         _listeners: listeners
     };
     Object.defineProperty(el, "innerHTML", {
-        get() { return ""; },
+        get() { return html; },
         set(v) {
+            html = String(v || "");
             if (!v) {
                 el.children.length = 0;
                 el.options.length = 0;
+                Object.keys(queryChildren).forEach((key) => delete queryChildren[key]);
                 if (tag === "select") el.value = "";
             }
         }
@@ -229,7 +252,10 @@ function makePage(opts) {
     const options = opts || {};
     const backends = options.backends || {};
     const storage = options.storage || makeStorage();
-    const calls = { boot: [], exportDiskImage: [], provider: [], imageError: [], page: [], forget: [] };
+    const calls = {
+        boot: [], exportDiskImage: [], provider: [], providerActive: new Set(),
+        imageError: [], page: [], forget: []
+    };
     const els = {};
     const documentListeners = {};
 
@@ -286,10 +312,27 @@ function makePage(opts) {
             return Promise.resolve(new Uint8Array([1, 2, 3]));
         },
         reportImageLoadError: (url, reason) => { calls.imageError.push({ url, reason }); },
-        __yapdpMountProvider: (url) => { calls.provider.push(url); },
+        __yapdpMountProvider: (url) => {
+            calls.provider.push(url);
+            calls.providerActive.add(String(url));
+        },
+        __yapdpPrepareDiskImageReplacement: options.prepareDiskImageReplacement ||
+            (() => Promise.resolve(null)),
+        __yapdpReplaceMountProvider: options.replaceMountProvider || ((url) => {
+            calls.provider.push(url);
+            calls.providerActive.add(String(url));
+        }),
         // The invalidation seam browser-machine.js publishes: without it a
         // drive keeps serving the medium cached by an earlier boot.
         __yapdpForgetDriveMounts: (drive) => { calls.forget.push(String(drive)); },
+        // Model the browser-machine async pause/quiesce/retire lease. The unit
+        // harness has no live DiskService; make lease acquisition/release visible.
+        __yapdpRetireDiskImage: (url) => {
+            calls.retire = (calls.retire || []).concat([String(url)]);
+            return Promise.resolve(() => {
+                calls.retireRelease = (calls.retireRelease || []).concat([String(url)]);
+            });
+        },
         // Shipped inventory the row dropdowns merge (media/manifest.json stand-in
         // for this unit test): a pristine bundled disk never imported by hand.
         __yapdpShippedMedia: ["rk1.dsk"]
@@ -301,7 +344,7 @@ function makePage(opts) {
         window: window,
         document: document,
         console: console,
-        indexedDB: makeIndexedDB(backends),
+        indexedDB: makeIndexedDB(backends, options),
         setTimeout: setTimeout,
         clearTimeout: clearTimeout,
         setInterval: () => 0,            // must not keep the process alive
@@ -325,11 +368,14 @@ function makePage(opts) {
     vm.createContext(sandbox);
 
     // The real storage layer, in the page's own load order.
-    ["dataloader.js", "mountmap.js", "drive-geometry.js", "diskstore.js", "dragdrop.js"]
+    ["dataloader.js", "mountmap.js", "drive-geometry.js", "diskstore.js", "media-lifecycle-lock.js", "dragdrop.js"]
         .forEach((file) => {
             vm.runInContext(fs.readFileSync(path.join(SRC_DIR, file), "utf8"), sandbox,
                 { filename: "src/" + file });
         });
+    if (options.failDiskClear) {
+        sandbox.DiskStore.clear = () => Promise.reject(new Error("simulated overlay deletion failure"));
+    }
 
     const page = {
         sandbox: sandbox,
@@ -343,6 +389,7 @@ function makePage(opts) {
         settle: () => settle(),
         loader: () => sandbox.DataLoader,
         mountMap: () => sandbox.MountMap,
+        mountProvider: (url) => sandbox.window.__yapdpMountProvider(url),
         diskStore: () => sandbox.DiskStore,
         geometry: () => sandbox.DriveGeometry,
         libraryUrls() {
@@ -597,8 +644,14 @@ async function run() {
     row = page.pick(1, "mine.dsk", "rk4");
     assert.strictEqual(row.toggle.textContent, "Unmount",
         "an assigned and mounted image offers Unmount on its row");
+    const unmountLock = page.sandbox.window.__yapdpMediaLifecycleLock;
+    const releaseUnmount = await unmountLock.acquire();
     fire(row.toggle, "click");
-    await settlePage(page);
+    await settlePage(page, 4);
+    assert.strictEqual(page.loader().has("mine.dsk"), true,
+        "Unmount waits while a concurrent media lifecycle operation owns the lock");
+    releaseUnmount();
+    await settlePage(page, 8);
 
     assert.strictEqual(page.loader().has("mine.dsk"), false,
         "Unmount takes the medium out of the machine");
@@ -770,7 +823,48 @@ async function run() {
         "Reset all discards the changes of every image (DiskStore.clearAll)");
     assert.strictEqual(page.el("persist-count").textContent, "",
         "and the counter clears");
-    console.log("PASS 9: Reset image and Reset all clear the write-back overlay");
+
+    // Reset owns the shared lifecycle lock across flush/cache-drop and overlay
+    // clear. While another lifecycle operation holds the lock, neither clear
+    // operation may begin.
+    {
+        const lock = page.sandbox.window.__yapdpMediaLifecycleLock;
+        const release = await lock.acquire();
+        const originalClear = DiskStore.clear;
+        let clearCalls = 0;
+        DiskStore.clear = function (url) {
+            clearCalls++;
+            return originalClear.call(DiskStore, url);
+        };
+        page.selectLibrary("rk5.dsk");
+        fire(page.el("persist-reset"), "click");
+        await settlePage(page, 4);
+        assert.strictEqual(clearCalls, 0,
+            "Reset image waits for the lifecycle lock before clearing its overlay");
+        release();
+        await settlePage(page, 8);
+        assert.strictEqual(clearCalls, 1,
+            "Reset image clears after it acquires the lifecycle lock");
+        DiskStore.clear = originalClear;
+
+        const releaseAll = await lock.acquire();
+        const originalClearAll = DiskStore.clearAll;
+        let clearAllCalls = 0;
+        DiskStore.clearAll = function () {
+            clearAllCalls++;
+            return originalClearAll.call(DiskStore);
+        };
+        fire(page.el("persist-reset-all"), "click");
+        await settlePage(page, 4);
+        assert.strictEqual(clearAllCalls, 0,
+            "Reset all waits for the lifecycle lock before clearing overlays");
+        releaseAll();
+        await settlePage(page, 8);
+        assert.strictEqual(clearAllCalls, 1,
+            "Reset all clears after it acquires the lifecycle lock");
+        DiskStore.clearAll = originalClearAll;
+    }
+    console.log("PASS 9b: Reset image and Reset all serialize with media deletion");
 
     // =====================================================================
     // 14. An auto-loaded image with saved writes is selectable for Reset
@@ -849,6 +943,10 @@ async function run() {
     fire(dialog, "click", { target: { getAttribute: () => "delete" } });
     await settlePage(page, 8);
 
+    assert.deepStrictEqual(page.calls.retire, ["mine.dsk"],
+        "Delete first retires and quiesces the detached disk provider");
+    assert.deepStrictEqual(page.calls.retireRelease, ["mine.dsk"],
+        "the emulation pause lease is released after persistent deletion");
     assert.ok(page.libraryUrls().indexOf("mine.dsk") === -1,
         "the deleted image leaves the library");
     assert.strictEqual(page.api.userImages["mine.dsk"], undefined,
@@ -868,6 +966,371 @@ async function run() {
     assert.ok(/Only an image you imported/.test(String(page.el("mounted-delete").title)),
         "and the tooltip says why: " + page.el("mounted-delete").title);
     console.log("PASS 10: Delete is gated while assigned and erases the stored copy");
+
+    // =====================================================================
+    // 11. Delete failure: dialog stays open, catalogue is retained, lease released
+    // =====================================================================
+    const failurePage = makePage();
+    await settlePage(failurePage);
+    failurePage.importFiles([importFile("failure.dsk", RK05)]);
+    await settlePage(failurePage);
+    // Let import's intentional stale-overlay cleanup succeed. Inject the
+    // failure only for the subsequent explicit Delete operation.
+    let overlayClearAttempts = 0;
+    failurePage.sandbox.DiskStore.clear = () => {
+        overlayClearAttempts++;
+        return overlayClearAttempts === 1
+            ? Promise.reject(new Error("simulated overlay deletion failure"))
+            : Promise.resolve();
+    };
+    failurePage.selectLibrary("failure.dsk");
+    fire(failurePage.el("mounted-delete"), "click");
+    await settlePage(failurePage);
+    const failureDialog = failurePage.sandbox.document.body.children
+        .filter((c) => c.id === "imagedelete-overlay")[0];
+    assert.ok(failureDialog, "failure case opens the delete dialog");
+    fire(failureDialog, "click", { target: { getAttribute: () => "delete" } });
+    await settlePage(failurePage, 8);
+    assert.strictEqual(failureDialog.classList.contains("visible"), true,
+        "the dialog remains open when persistent overlay deletion fails");
+    assert.ok(/Could not delete failure\.dsk/.test(String(
+        failureDialog.querySelector("#imagedelete-warn").textContent)),
+        "the dialog presents the deletion failure");
+    assert.ok(failurePage.libraryUrls().indexOf("failure.dsk") !== -1,
+        "failed deletion keeps the image in the library");
+    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), true,
+        "the base image is restored when overlay deletion fails");
+    assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk"],
+        "the emulation pause lease is released after a failed delete");
+    assert.strictEqual(failureDialog.querySelector("#imagedelete-confirm").disabled, false,
+        "the operator can retry after the error");
+
+    // The failed attempt must be recoverable: a later successful retry removes
+    // both stores and the catalogue entry rather than getting stuck half-deleted.
+    fire(failureDialog, "click", { target: { getAttribute: () => "delete" } });
+    await settlePage(failurePage, 8);
+    assert.strictEqual(failureDialog.classList.contains("visible"), false,
+        "a successful retry closes the confirmation dialog");
+    assert.strictEqual(failurePage.backends["yapdp-images"].has("failure.dsk"), false,
+        "the successful retry deletes the restored base image");
+    assert.strictEqual(failurePage.libraryUrls().indexOf("failure.dsk"), -1,
+        "the successful retry removes the image from the library");
+    assert.deepStrictEqual(failurePage.calls.retireRelease, ["failure.dsk", "failure.dsk"],
+        "each attempt releases its pause lease exactly once");
+    console.log("PASS 11: failed Delete restores bytes and a retry completes deletion");
+
+    // =====================================================================
+    // 11a. Delete compensation snapshots bytes after queued imports finish
+    // =====================================================================
+    {
+        const queuedPage = makePage();
+        await settlePage(queuedPage);
+        queuedPage.importFiles([importFile("queued-reimport.dsk", RK05, 0x42)]);
+        await settlePage(queuedPage, 8);
+
+        let finishReimportClear;
+        let clearAttempts = 0;
+        queuedPage.sandbox.DiskStore.clear = () => {
+            clearAttempts++;
+            if (clearAttempts === 1) {
+                return new Promise((resolve) => { finishReimportClear = resolve; });
+            }
+            if (clearAttempts === 2) {
+                return Promise.reject(new Error("simulated delete overlay failure"));
+            }
+            return Promise.resolve();
+        };
+        queuedPage.importFiles([importFile("queued-reimport.dsk", RK05, 0x99)]);
+        await settlePage(queuedPage, 5);
+        assert.strictEqual(typeof finishReimportClear, "function",
+            "the replacement import owns the lifecycle lock while clearing its prior overlay");
+
+        queuedPage.selectLibrary("queued-reimport.dsk");
+        fire(queuedPage.el("mounted-delete"), "click");
+        await settlePage(queuedPage);
+        const queuedDialog = queuedPage.sandbox.document.body.children
+            .filter((c) => c.id === "imagedelete-overlay")[0];
+        fire(queuedDialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(queuedPage, 4);
+        assert.deepStrictEqual(queuedPage.calls.retire || [], [],
+            "delete cannot retire the image before the earlier import releases the lock");
+
+        finishReimportClear();
+        await settlePage(queuedPage, 12);
+        const restoredBytes = new Uint8Array(
+            queuedPage.backends["yapdp-images"].get("queued-reimport.dsk"));
+        assert.strictEqual(restoredBytes[0], 0x99,
+            "if overlay deletion then fails, compensation restores the latest imported bytes, not the pre-import copy");
+        assert.strictEqual(queuedDialog.classList.contains("visible"), true,
+            "the failed delete remains retryable after compensation");
+        assert.deepStrictEqual(queuedPage.calls.retireRelease, ["queued-reimport.dsk"],
+            "the delete pause lease is released after the failed compensation path");
+        console.log("PASS 11a: queued import completes before delete captures compensation bytes");
+    }
+
+    // =====================================================================
+    // 11b. Snapshot media mutation waits until destructive deletion completes
+    // =====================================================================
+    {
+        const racePage = makePage();
+        await settlePage(racePage);
+        racePage.importFiles([importFile("racing-delete.dsk", RK05)]);
+        await settlePage(racePage);
+        let finishOverlayClear;
+        racePage.sandbox.DiskStore.clear = () => new Promise((resolve) => {
+            finishOverlayClear = resolve;
+        });
+        racePage.selectLibrary("racing-delete.dsk");
+        fire(racePage.el("mounted-delete"), "click");
+        await settlePage(racePage);
+        const raceDialog = racePage.sandbox.document.body.children
+            .filter((c) => c.id === "imagedelete-overlay")[0];
+        fire(raceDialog, "click", { target: { getAttribute: () => "delete" } });
+        await settlePage(racePage);
+        assert.strictEqual(typeof finishOverlayClear, "function",
+            "deletion holds the shared lifecycle lock while asynchronous persistence is pending");
+
+        // Snapshot restore acquires the SAME lock before preflight and retains
+        // it through MountMap/provider application. Its media mutation must
+        // queue rather than interleave with the in-flight delete.
+        let restoreEntered = false;
+        const restore = racePage.sandbox.window.__yapdpMediaLifecycleLock.acquire()
+            .then((release) => {
+                restoreEntered = true;
+                racePage.mountMap().set("rk3", "racing-delete.dsk");
+                racePage.mountMap().save(racePage.storage);
+                racePage.mountProvider("racing-delete.dsk");
+                release();
+            });
+        await Promise.resolve();
+        assert.strictEqual(restoreEntered, false,
+            "restore cannot register a provider while deletion owns the lifecycle lock");
+        assert.strictEqual(racePage.calls.providerActive.has("racing-delete.dsk"), false,
+            "no concurrent restore provider is visible during the delete transaction");
+
+        finishOverlayClear();
+        await settlePage(racePage, 8);
+        await restore;
+        assert.strictEqual(restoreEntered, true,
+            "restore proceeds after deletion releases the lifecycle lock");
+        assert.strictEqual(racePage.mountMap().get("rk3"), "racing-delete.dsk",
+            "the later restore wins in the serialized delete-then-restore order");
+        assert.strictEqual(racePage.calls.providerActive.has("racing-delete.dsk"), true,
+            "the provider is registered by the later restore, not during deletion");
+        assert.deepStrictEqual(racePage.calls.forget, [],
+            "delete sees no raced binding to invalidate; restore applies its own binding afterward");
+        assert.strictEqual(racePage.libraryUrls().indexOf("racing-delete.dsk"), -1,
+            "the persistent library deletion completes before the later restore operation");
+        assert.deepStrictEqual(racePage.calls.retireRelease, ["racing-delete.dsk"],
+            "the browser pause lease is released before the queued restore enters");
+        console.log("PASS 11b: snapshot media mutation serializes after destructive deletion");
+    }
+
+    // =====================================================================
+    // 12. Import must not replace an image when stale-overlay retirement fails
+    // =====================================================================
+    const importFailurePage = makePage({ failDiskClear: true });
+    await settlePage(importFailurePage);
+    importFailurePage.importFiles([importFile("blocked-import.dsk", RK05)]);
+    await settlePage(importFailurePage, 8);
+    assert.ok(importFailurePage.libraryUrls().indexOf("blocked-import.dsk") === -1,
+        "an import is not published to the library when old overlay retirement fails");
+    assert.strictEqual(importFailurePage.api.userImages["blocked-import.dsk"], undefined,
+        "the failed replacement is not marked as an operator-owned image");
+    assert.strictEqual(importFailurePage.loader().has("blocked-import.dsk"), false,
+        "the replacement bytes are not mounted after overlay retirement fails");
+    assert.strictEqual(
+        (importFailurePage.backends["yapdp-images"] || new Map()).has("blocked-import.dsk"),
+        false,
+        "the replacement bytes are not persisted after overlay retirement fails");
+    assert.deepStrictEqual(importFailurePage.calls.imageError.map((item) => item.url),
+        ["blocked-import.dsk"],
+        "the import failure is reported through the image error seam");
+    console.log("PASS 12: failed overlay retirement prevents an unsafe image replacement");
+
+    // =====================================================================
+    // 13. Import waits for the shared media lifecycle lock
+    // =====================================================================
+    {
+        const importPage = makePage();
+        await settlePage(importPage);
+        const releaseLifecycle = await importPage.sandbox.window
+            .__yapdpMediaLifecycleLock.acquire();
+        importPage.importFiles([importFile("serialized-import.dsk", RK05)]);
+        await settlePage(importPage, 8);
+        assert.strictEqual(importPage.libraryUrls().indexOf("serialized-import.dsk"), -1,
+            "an import cannot publish its library entry while another lifecycle operation owns the lock");
+        assert.strictEqual(
+            (importPage.backends["yapdp-images"] || new Map()).has("serialized-import.dsk"),
+            false,
+            "an import cannot persist bytes before it acquires the shared lock");
+
+        // Model the restore that currently owns the lock: it mounts the URL
+        // and registers the provider before the queued import can enter.
+        importPage.loader().mount("serialized-import.dsk",
+            new Uint8Array(RK05).fill(0x11), "embedded");
+        importPage.mountProvider("serialized-import.dsk");
+        const providerCallsAfterRestore = importPage.calls.provider.length;
+        releaseLifecycle();
+        await settlePage(importPage, 8);
+        assert.ok(importPage.libraryUrls().indexOf("serialized-import.dsk") !== -1,
+            "the queued import completes after the lifecycle lock is released");
+        assert.strictEqual(importPage.calls.provider.length, providerCallsAfterRestore + 1,
+            "the import observes the restore-mounted URL and registers/replaces its provider under the lock");
+        assert.strictEqual(importPage.loader().get("serialized-import.dsk")[0], 0x42,
+            "the import replaces the bytes mounted by the earlier restore, rather than leaving stale DataLoader bytes");
+        console.log("PASS 13: media import serializes after restore and rechecks residency inside the lock");
+    }
+
+    // =====================================================================
+    // 14. Same-URL import waits for the old provider flush/lease before replacement
+    // =====================================================================
+    {
+        const events = [];
+        let finishPreparation;
+        const replacementPage = makePage({
+            prepareDiskImageReplacement: (url) => {
+                events.push("prepare:" + url);
+                return new Promise((resolve) => {
+                    finishPreparation = () => resolve(() => events.push("release:" + url));
+                });
+            },
+            replaceMountProvider: (url) => {
+                events.push("replace:" + url);
+                replacementPagePlaceholder.calls.provider.push(url);
+            }
+        });
+        // The callback above is invoked only after the new base bytes have
+        // been persisted. Capture the page through a stable outer reference.
+        const replacementPagePlaceholder = replacementPage;
+        await settlePage(replacementPage);
+        replacementPage.loader().mount("same-image.dsk", new Uint8Array(RK05).fill(0x11));
+        replacementPage.importFiles([importFile("same-image.dsk", RK05, 0x42)]);
+        await settlePage(replacementPage, 3);
+
+        assert.deepStrictEqual(events, ["prepare:same-image.dsk"],
+            "the import must wait for the old-provider preparation before clearing/persisting/replacing");
+        assert.strictEqual(
+            (replacementPage.backends["yapdp-images"] || new Map()).has("same-image.dsk"),
+            false,
+            "the new base image is not persisted while the old provider flush is unresolved");
+        assert.strictEqual(replacementPage.loader().get("same-image.dsk")[0], 0x11,
+            "the old mounted bytes remain visible until the replacement handshake completes");
+
+        finishPreparation();
+        await settlePage(replacementPage, 10);
+        assert.strictEqual(replacementPage.loader().get("same-image.dsk")[0], 0x42,
+            "the new base bytes become visible after the old provider flush and overlay cleanup");
+        assert.ok(events.indexOf("replace:same-image.dsk") > events.indexOf("prepare:same-image.dsk"),
+            "the new provider is installed after preparation");
+        assert.ok(events.indexOf("release:same-image.dsk") > events.indexOf("replace:same-image.dsk"),
+            "the guest pause lease is released only after provider replacement");
+        console.log("PASS 14: Storage import waits for old-provider flush before replacing same-URL media");
+    }
+
+    // =====================================================================
+    // 15. Same-URL replacement: provider-install failure splits persisted and live state
+    // =====================================================================
+    {
+        const failedBackends = {};
+        const failedPage = makePage({
+            backends: failedBackends,
+            replaceMountProvider: () => {
+                throw new Error("simulated provider installation failure");
+            }
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("replace-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        const oldBytes = new Uint8Array(RK05).fill(0x11);
+        failedPage.loader().mount("replace-failure.dsk", oldBytes);
+        failedPage.importFiles([importFile("replace-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(failedBackends["yapdp-images"].get("replace-failure.dsk"));
+        assert.strictEqual(persisted[0], 0x42,
+            "the base-image write commits before provider installation is attempted");
+        assert.strictEqual(failedPage.loader().get("replace-failure.dsk")[0], 0x11,
+            "a provider-install failure leaves the old DataLoader medium live");
+        assert.ok(failedPage.calls.imageError.some(item =>
+            String(item.reason).indexOf("provider installation failure") !== -1),
+            "the import reports the provider-install failure");
+        console.log("PASS 15: characterize partial same-URL replacement when provider installation fails");
+    }
+
+    // =====================================================================
+    // 16. Same-URL replacement: ordinary dbPut swallows a transaction failure
+    // =====================================================================
+    {
+        const failedBackends = {};
+        let failWrites = false;
+        const failedPage = makePage({
+            backends: failedBackends,
+            failPut: (database, key) =>
+                failWrites && database === "yapdp-images" && key === "put-failure.dsk"
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("put-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        failedPage.loader().mount("put-failure.dsk", new Uint8Array(RK05).fill(0x11));
+        failWrites = true;
+        failedPage.importFiles([importFile("put-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(failedBackends["yapdp-images"].get("put-failure.dsk"));
+        assert.strictEqual(persisted[0], 0x11,
+            "the injected IndexedDB transaction failure leaves the old persisted base bytes");
+        assert.strictEqual(failedPage.loader().get("put-failure.dsk")[0], 0x42,
+            "the current import path still mounts the new bytes in memory");
+        assert.strictEqual(failedPage.calls.imageError.length, 0,
+            "dbPut resolves on transaction error, so the import does not report the persistence failure");
+        console.log("PASS 16: characterize swallowed base-image persistence failure during replacement");
+    }
+
+    
+    // =====================================================================
+    // 17. Same-URL replacement: old-provider preparation failure is fail-closed
+    // =====================================================================
+    {
+        const failedBackends = {};
+        const events = [];
+        let failPreparation = false;
+        const failedPage = makePage({
+            backends: failedBackends,
+            prepareDiskImageReplacement: (url) => {
+                events.push("prepare:" + url);
+                return failPreparation
+                    ? Promise.reject(new Error("simulated old-provider flush failure"))
+                    : Promise.resolve(null);
+            },
+            replaceMountProvider: (url) => events.push("replace:" + url)
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("prepare-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        failedPage.loader().mount("prepare-failure.dsk", new Uint8Array(RK05).fill(0x11));
+
+        // Preparation is requested for every import. Fail only the second,
+        // same-URL import so the fixture really starts with a persisted image.
+        failPreparation = true;
+        events.length = 0;
+        failedPage.importFiles([importFile("prepare-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(
+            failedBackends["yapdp-images"].get("prepare-failure.dsk")
+        );
+        assert.strictEqual(persisted[0], 0x11,
+            "a failed old-provider preparation leaves the persisted base image unchanged");
+        assert.strictEqual(failedPage.loader().get("prepare-failure.dsk")[0], 0x11,
+            "a failed old-provider preparation leaves the live DataLoader medium unchanged");
+        assert.deepStrictEqual(events, ["prepare:prepare-failure.dsk"],
+            "overlay clearing and provider replacement are not attempted after preparation fails");
+        assert.ok(failedPage.calls.imageError.some(item =>
+            String(item.reason).indexOf("old-provider flush failure") !== -1),
+            "the import reports the preparation failure");
+        console.log("PASS 17: fail closed when old-provider preparation fails");
+    }
 
     // =====================================================================
     // 2. Reload: the library is rebuilt from persisted storage

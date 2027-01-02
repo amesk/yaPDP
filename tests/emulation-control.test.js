@@ -107,6 +107,60 @@ function run() {
         assert.strictEqual(env.control.isPaused(), false);
     }
 
+    {
+        const env = loadControl(false);
+        const calls = [];
+        env.control.register("leased-device", {
+            pause: function () { calls.push("pause"); },
+            resume: function () { calls.push("resume"); }
+        });
+        const release = env.control.acquirePause();
+        assert.strictEqual(env.control.isPaused(), true);
+        assert.strictEqual(env.store.has("yapdp.emulation-paused"), false,
+            "a temporary lease must not persist the operator's pause preference");
+        assert.deepStrictEqual(calls, ["pause"]);
+        assert.strictEqual(release(), true);
+        assert.strictEqual(release(), false, "lease release is idempotent");
+        assert.strictEqual(env.control.isPaused(), false);
+        assert.deepStrictEqual(calls, ["pause", "resume"]);
+    }
+
+    {
+        const env = loadControl(true);
+        const release = env.control.acquirePause();
+        env.control.resume();
+        assert.strictEqual(env.control.isPaused(), true,
+            "an active lease keeps execution paused after user resume");
+        release();
+        assert.strictEqual(env.control.isPaused(), false);
+        assert.strictEqual(env.store.has("yapdp.emulation-paused"), false);
+    }
+
+    {
+        const env = loadControl(false);
+        const release = env.control.acquirePause();
+        env.control.pause();
+        release();
+        assert.strictEqual(env.control.isPaused(), true,
+            "a user pause requested during a lease survives lease release");
+        assert.strictEqual(env.store.get("yapdp.emulation-paused"), "1");
+        env.control.resume();
+        assert.strictEqual(env.control.isPaused(), false);
+    }
+
+    {
+        const env = loadControl(false);
+        const release = env.control.acquirePause();
+        env.control.toggle();
+        assert.strictEqual(env.control.isPaused(), true,
+            "the UI Resume toggle cannot defeat an active capture lease");
+        assert.strictEqual(env.store.has("yapdp.emulation-paused"), false,
+            "clicking Resume during a transient lease does not persist a user pause");
+        release();
+        assert.strictEqual(env.control.isPaused(), false,
+            "the machine resumes when the lease ends if the user was not paused");
+    }
+
     console.log("emulation-control.test.js: all tests passed");
 }
 

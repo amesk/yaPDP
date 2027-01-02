@@ -49,6 +49,7 @@
             this.csr = KW_CSR_MON; // MON set, IE clear
             this.iMask = 0;
             this.tickTimer = null;
+            this.tickDeadlineId = null;
             this.emulationPaused = !!(global.EmulationControl &&
                 global.EmulationControl.isPaused());
             if (global.EmulationControl && global.EmulationControl.register) {
@@ -66,17 +67,51 @@
             this._startTimer();
         }
 
+        _deadlines() {
+            const io = this.machine ? this.machine.io : null;
+            return io && io.deadlines && typeof io.deadlines.set === "function"
+                ? io.deadlines : null;
+        }
+
+        _now() {
+            const io = this.machine ? this.machine.io : null;
+            if (io && typeof io.now === "function") return io.now();
+            return (typeof performance !== "undefined" && performance &&
+                typeof performance.now === "function")
+                ? performance.now() : Date.now();
+        }
+
+        _tick() {
+            this.csr |= KW_CSR_MON;
+            if (this.csr & KW_CSR_IE) {
+                this.iMask = 1;
+                this._requestInterrupt();
+            }
+        }
+
+        _armDeadline(delayMs, dueMs) {
+            const queue = this._deadlines();
+            if (!queue || this.emulationPaused) return;
+            const due = dueMs === undefined ? this._now() + delayMs : dueMs;
+            this.tickDeadlineId = queue.set(() => {
+                this.tickDeadlineId = null;
+                if (this.emulationPaused) return;
+                this._tick();
+                // Keep the 50 Hz cadence tied to the previous deadline,
+                // rather than accumulating host callback/drain latency.
+                this._armDeadline(this.tickMs, due + this.tickMs);
+            }, due);
+        }
+
         _startTimer() {
             this._stopTimer();
             if (this.emulationPaused) return;
+            if (this._deadlines()) {
+                this._armDeadline(this.tickMs);
+                return;
+            }
             const io = this.machine ? this.machine.io : null;
-            const tick = () => {
-                this.csr |= KW_CSR_MON;
-                if (this.csr & KW_CSR_IE) {
-                    this.iMask = 1;
-                    this._requestInterrupt();
-                }
-            };
+            const tick = () => this._tick();
             if (io && typeof io.setInterval === "function") {
                 this.tickTimer = io.setInterval(tick, this.tickMs);
             } else if (typeof setInterval === "function") {
@@ -85,6 +120,11 @@
         }
 
         _stopTimer() {
+            const queue = this._deadlines();
+            if (this.tickDeadlineId !== null) {
+                if (queue) queue.clear(this.tickDeadlineId);
+                this.tickDeadlineId = null;
+            }
             if (this.tickTimer !== null) {
                 const io = this.machine ? this.machine.io : null;
                 if (io && typeof io.clearInterval === "function") {

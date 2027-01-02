@@ -165,16 +165,156 @@
         return machineIO ? machineIO.now() : Date.now();
     };
 
-    // Shared device-deadline queue (refactor step 1) — drained from the CPU
-    // loop through iopage.processPendingTimers(). Nothing schedules into it
-    // yet; devices keep their host timers until the next step, so the queue
-    // stays empty and the per-instruction call costs one length check.
+    // Shared device-deadline queue — drained from the CPU loop through
+    // iopage.processPendingTimers(). ConsoleDL11 uses it for receive-feed and
+    // transmit-completion pacing; other device timer paths are migrated separately.
     var deadlineQueue = (core && typeof core.createDeadlineQueue === "function")
         ? core.createDeadlineQueue(monotonicNow)
         : null;
     if (machineIO) machineIO.deadlines = deadlineQueue;
 
     var machine = new core.Machine({}, host, machineIO);
+
+    // Adapter-owned output observers are deliberately separate from the
+    // synchronous legacy outputHook slot. Observers are delivered in FIFO
+    // microtask batches so prompt processing cannot extend the DL11 callback.
+    function createOutputObserverRegistry(schedule) {
+        var observers = [];
+        var pending = [];
+        var scheduled = false;
+        var disposed = false;
+        var nextId = 1;
+
+        if (typeof schedule !== "function") {
+            schedule = function (callback) {
+                if (typeof queueMicrotask === "function") queueMicrotask(callback);
+                else Promise.resolve().then(callback);
+            };
+        }
+
+        function drain() {
+            scheduled = false;
+            if (disposed) {
+                pending.length = 0;
+                return;
+            }
+            var batch = pending;
+            pending = [];
+            batch.forEach(function (record) {
+                observers.slice().forEach(function (entry) {
+                    if (!entry.active || entry.unit !== record.unit) return;
+                    try { entry.callback(record.byte, record.unit); }
+                    catch (e) { /* isolate observers */ }
+                });
+            });
+            if (pending.length && !scheduled && !disposed) {
+                scheduled = true;
+                schedule(drain);
+            }
+        }
+
+        return {
+            subscribe: function (callback, unit) {
+                if (typeof callback !== "function") {
+                    throw new TypeError("output observer must be a function");
+                }
+                var entry = {
+                    id: nextId++,
+                    callback: callback,
+                    unit: unit === undefined ? 0 : unit,
+                    active: true
+                };
+                observers.push(entry);
+                var released = false;
+                return function () {
+                    if (released) return;
+                    released = true;
+                    entry.active = false;
+                    var index = observers.indexOf(entry);
+                    if (index !== -1) observers.splice(index, 1);
+                };
+            },
+            publish: function (unit, byte) {
+                if (disposed) return;
+                pending.push({ unit: unit, byte: byte & 0x7F });
+                if (scheduled) return;
+                scheduled = true;
+                schedule(drain);
+            },
+            dispose: function () {
+                if (disposed) return;
+                disposed = true;
+                pending.length = 0;
+                observers.forEach(function (entry) { entry.active = false; });
+                observers.length = 0;
+            }
+        };
+    }
+
+    var outputObservers = createOutputObserverRegistry();
+
+    // Input queue-drained notifications form a separate observer lane. They
+    // identify the DL11 unit whose typeAhead queue emptied after the final
+    // byte entered RBUF; they do not imply guest consumption.
+    function createInputQueueDrainedObserverRegistry(schedule) {
+        var observers = [];
+        var pending = [];
+        var scheduled = false;
+
+        if (typeof schedule !== "function") {
+            schedule = function (callback) {
+                if (typeof queueMicrotask === "function") queueMicrotask(callback);
+                else Promise.resolve().then(callback);
+            };
+        }
+
+        function drain() {
+            scheduled = false;
+            var batch = pending;
+            pending = [];
+            batch.forEach(function (record) {
+                observers.slice().forEach(function (entry) {
+                    if (!entry.active || entry.unit !== record.unit) return;
+                    try { entry.callback(record.unit); }
+                    catch (e) { /* isolate observers */ }
+                });
+            });
+            if (pending.length && !scheduled) {
+                scheduled = true;
+                schedule(drain);
+            }
+        }
+
+        return {
+            subscribe: function (callback, unit) {
+                if (typeof callback !== "function") {
+                    throw new TypeError("input queue-drained observer must be a function");
+                }
+                var entry = {
+                    callback: callback,
+                    unit: unit === undefined ? 0 : unit,
+                    active: true
+                };
+                observers.push(entry);
+                var released = false;
+                return function () {
+                    if (released) return;
+                    released = true;
+                    entry.active = false;
+                    var index = observers.indexOf(entry);
+                    if (index !== -1) observers.splice(index, 1);
+                };
+            },
+            publish: function (unit) {
+                pending.push({ unit: unit });
+                if (scheduled) return;
+                scheduled = true;
+                schedule(drain);
+            }
+        };
+    }
+
+    var inputQueueDrainedObservers = createInputQueueDrainedObserverRegistry();
 
     // ------------------------------------------------------------------
     // Console DL11 (tty0) + user terminals (tty1/tty2)
@@ -183,26 +323,40 @@
         if (unit === 0) {
             // Every video console (DECscope VT52, 15IE-00-013, VT100) takes
             // the byte through its own writer; a teletype prints it on the
-            // Model 33 paper instead.
-            if (cfg && (cfg.consoleType === 'vt52' ||
-                        cfg.consoleType === 'ie15' ||
-                        cfg.consoleType === 'vt100')) {
-                vt52Write(0, ch);
-            } else if (typeof g60ConsoleWrite !== 'undefined') {
-                g60ConsoleWrite(ch);
-            }
+            // Model 33 paper instead. Keep rendering synchronous for legacy
+            // presentation behavior, but isolate it from other consumers.
+            try {
+                if (cfg && (cfg.consoleType === 'vt52' ||
+                            cfg.consoleType === 'ie15' ||
+                            cfg.consoleType === 'vt100')) {
+                    vt52Write(0, ch);
+                } else if (typeof g60ConsoleWrite !== 'undefined') {
+                    g60ConsoleWrite(ch);
+                }
+            } catch (e) { /* isolate renderer */ }
+
+            // Public legacy hook keeps its historical same-stack timing and
+            // replacement semantics. It is intentionally not the observer API.
             if (outputHook) {
                 try { outputHook(ch); } catch (e) { /* fire-and-forget */ }
             }
+
+            // Adapter-owned observers are queued and cannot block DL11 output.
+            outputObservers.publish(0, ch);
+
             if (typeof NavActivity !== 'undefined') {
-                NavActivity.pulseConsole(cfg && cfg.consoleType);
+                try { NavActivity.pulseConsole(cfg && cfg.consoleType); }
+                catch (e) { /* isolate activity indication */ }
             }
         } else {
-            vt52Write(unit, ch);
+            try { vt52Write(unit, ch); } catch (e) { /* isolate renderer */ }
+            outputObservers.publish(unit, ch);
             if (typeof NavActivity !== 'undefined') {
-                NavActivity.pulseTerminal(unit);
+                try { NavActivity.pulseTerminal(unit); }
+                catch (e) { /* isolate activity indication */ }
             }
-        }    }
+        }
+    }
 
     var cfg = (typeof Config !== 'undefined') ? Config.get() : null;
     var userTerminals = cfg && cfg.userTerminals ? cfg.userTerminals : 0;
@@ -226,6 +380,9 @@
                     try { window.onConsoleInputDrained(); } catch (e) { /* ignore */ }
                 }
             },
+            onQueueDrained: function (drainedUnit) {
+                inputQueueDrainedObservers.publish(drainedUnit);
+            },
             onFlush: function () {
                 if (typeof flushG60Console === 'function') flushG60Console();
             },
@@ -242,9 +399,9 @@
     // The legacy window.dlReceiveQueue / dlConsoleBreak /
     // __consoleOutputHook surface is ?bridge=1-gated (external tooling).
     var bridgeEnabled = /[?&]bridge=1/.test(location.search);
-    function bridgeReceive(unit, bytes) {
+    function bridgeReceive(unit, bytes, owner) {
         var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
-        if (dev) dev.receive(bytes);
+        if (dev) dev.receive(bytes, owner);
     }
     // Installed DL11 units in console/tty1/tty2 order; a missing terminal is
     // skipped so the index still names the unit (TT2 cannot exist without TT1).
@@ -254,11 +411,37 @@
     }
     window.__yapdpBridge = {
         dlReceiveQueue: bridgeReceive,
+        // Cancel only the pending bytes belonging to one host producer. Bytes
+        // already accepted into RBUF and unrelated input sources are untouched.
+        cancelInput: function (unit, owner) {
+            if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+                throw new RangeError("serial unit must be 0, 1 or 2");
+            }
+            var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
+            if (!dev) throw new RangeError("serial unit is not configured");
+            return dev.cancelReceive(owner);
+        },
         dlConsoleBreak: function () { consoleDev.breakSignal(); },
         setOutputHook: function (fn) {
             var prev = outputHook;
             outputHook = fn;
             return prev; // chain: caller can re-install the old hook
+        },
+        // Adapter-owned observers have independent lifetime and queued delivery.
+        // This does not change the legacy setOutputHook single-slot contract.
+        subscribeOutput: function (fn, unit) {
+            return outputObservers.subscribe(fn, unit);
+        },
+        // Independent input backpressure signal; PaperTape AUTO retains the
+        // legacy unit-0 onConsoleInputDrained callback above.
+        subscribeInputQueueDrained: function (fn, unit) {
+            unit = unit === undefined ? 0 : unit;
+            if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+                throw new RangeError("serial unit must be 0, 1 or 2");
+            }
+            var dev = unit === 0 ? consoleDev : machine.findDevice("tty" + unit);
+            if (!dev) throw new RangeError("serial unit is not configured");
+            return inputQueueDrainedObservers.subscribe(fn, unit);
         },
         // Per-channel line speed bridge (contract of dlReceiveQueue).
         setSerialBauds: function (list) {
@@ -612,16 +795,44 @@
         };
     }
 
-    // ensureProvider(url) — attach (or replace) the lazy DataLoader provider
-    // of one image url. Exposed as window.__yapdpMountProvider so the UI
-    // layer (dragdrop.js) can register a provider for a user image whose url
-    // is not one of the well-known defaults below — required when a MountMap
-    // override points a drive at that url.
+    // ensureProvider(url) — attach the lazy DataLoader provider only when
+    // the DiskService has no record yet. Ordinary Eject/Unmount only removes
+    // DataLoader residency; the provider is lazy and survives that operation.
+    // Replacing an existing record here would silently discard its dirty cache.
     function ensureProvider(url) {
-        if (!url) return;
+        if (!url || machine.disk.hasDrive(url)) return;
         machine.mountDrive(url, dataLoaderProvider(url));
     }
     window.__yapdpMountProvider = ensureProvider;
+
+    // Prepare an intentional same-URL content replacement. Unlike ordinary
+    // remount, replacement must persist the old dirty cache before its overlay
+    // is cleared. Keep guest execution paused until Storage has committed the
+    // new base bytes and installed the replacement provider.
+    window.__yapdpPrepareDiskImageReplacement = async function (url) {
+        if (!url || !machine.disk || !machine.disk.hasDrive(url)) return null;
+        if (typeof EmulationControl === "undefined" ||
+            !EmulationControl || typeof EmulationControl.acquirePause !== "function") {
+            throw new Error("Cannot safely replace disk image without an emulation pause lease");
+        }
+        var release = EmulationControl.acquirePause();
+        try {
+            await iopage.quiesceDiskIO();
+            await machine.disk.flushDrive(url);
+            await machine.disk.waitForIdle();
+            return release;
+        } catch (error) {
+            release();
+            throw error;
+        }
+    };
+
+    // Called only after Storage has retired the old overlay and persisted the
+    // replacement bytes. The caller still owns the pause lease at this point.
+    window.__yapdpReplaceMountProvider = function (url) {
+        if (!url) return;
+        machine.mountDrive(url, dataLoaderProvider(url));
+    };
 
     // forgetDriveMounts(drive) — drop the cached control blocks of the
     // controller serving this drive, so the next I/O re-resolves the image url
@@ -1083,11 +1294,32 @@
         window.lp11OnLine = function () { lp11.onLine(); };
     }
 
+    // The LP11 READY LED and sidebar lamp are browser presentation state,
+    // not guest-device timing. The device creates its optional G60 renderer
+    // above; this adapter owns the host polling lifecycle.
+    var lp11ReadyPresentation = null;
+    if (lp11 && core && typeof core.Lp11ReadyPresentation === "function") {
+        lp11ReadyPresentation = new core.Lp11ReadyPresentation({
+            printer: lp11.lp11Printer,
+            led: document.getElementById("lp11-ready-led"),
+            navActivity: window.NavActivity,
+            setInterval: machineIO.setInterval.bind(machineIO),
+            clearInterval: machineIO.clearInterval.bind(machineIO),
+            intervalMs: 120
+        }).start();
+        // Explicit teardown seam for a future browser-machine replacement.
+        window.__yapdpDisposeLp11ReadyPresentation = function () {
+            lp11ReadyPresentation.dispose();
+        };
+    }
+
     // ------------------------------------------------------------------
     // The global iopage adapter — the CPU's only view of the I/O page
     // ------------------------------------------------------------------
     window.iopage = {
         access: function (pa, d, b) { return machine.bus.access(pa, d, b); },
+        // CPU scheduler and device deadlines share this host monotonic clock.
+        now: function () { return monotonicNow(); },
         poll: function () { return machine.bus.poll(); },
         reset: function () {
             var result = machine.bus.reset();
@@ -1126,6 +1358,32 @@
                 item.fn.apply(null, item.args);
             }
         },
+        // Freeze the callback side of disk I/O while SnapshotStore holds its
+        // host-pause lease. A provider read only queues a CPU-context callback;
+        // the callback may itself start another cache miss, so repeat until
+        // both the DiskService continuation set and callback queue are empty.
+        quiesceDiskIO: async function () {
+            while (true) {
+                await machine.disk.waitForIdle();
+                iopage.processPendingCallbacks();
+                if (machine.disk.pendingIOCount() === 0 && pendingCallbacks.length === 0) {
+                    return;
+                }
+            }
+        },
+        // Move every dirty DiskService cache block through its provider into
+        // DiskStore before SnapshotStore captures the persistent overlay.
+        flushDirtyDisks: function () {
+            var drives = machine.disk.drives || {};
+            var pending = [];
+            Object.keys(drives).forEach(function (url) {
+                var drive = drives[url];
+                if (drive && drive.dirty && drive.dirty.size > 0) {
+                    pending.push(machine.disk.flushDrive(url));
+                }
+            });
+            return Promise.all(pending).then(function () {});
+        },
         processPendingTimers: function () {
             // Due device deadlines run here, in CPU context. drain() returns
             // immediately without reading the clock while the queue is empty.
@@ -1148,6 +1406,41 @@
             if (ptrSelect) mountSelectedTape();
             return result;
         },
+    };
+
+    // Retire a detached disk image before its persistent bytes/overlay are
+    // erased. The pause lease prevents new guest I/O; quiesceDiskIO drains
+    // provider continuations and their CPU-context callbacks (including
+    // writes already in flight) before the provider/cache record is dropped.
+    // Dirty cache contents are intentionally discarded here: this operation
+    // is called only after the operator confirms destructive image deletion.
+    window.__yapdpRetireDiskImage = async function (url) {
+        if (!url || !machine.disk || typeof machine.disk.unmountDrive !== "function") {
+            return false;
+        }
+        if (typeof EmulationControl === "undefined" ||
+            !EmulationControl || typeof EmulationControl.acquirePause !== "function") {
+            throw new Error("Cannot safely delete disk image without an emulation pause lease");
+        }
+        var release = EmulationControl.acquirePause();
+        try {
+            await iopage.quiesceDiskIO();
+            var bindings = (typeof MountMap !== "undefined" && MountMap &&
+                typeof MountMap.list === "function") ? MountMap.list() : {};
+            if (Object.keys(bindings || {}).some(function (drive) {
+                return bindings[drive] === url;
+            })) {
+                release();
+                return null;
+            }
+            machine.disk.unmountDrive(url);
+            // The caller owns the lease through persistent overlay/base-byte
+            // deletion, so no guest operation can recreate the deleted data.
+            return release;
+        } catch (error) {
+            release();
+            throw error;
+        }
     };
 
     window.__coreMachine = machine; // diagnostics / future tools

@@ -216,6 +216,153 @@ async function main() {
 
         // ---- 1. the rig states its dialect, and it is the VT100's ----------
         await showPage(page, PAGES.console);
+
+        // ---- Native textarea paste uses the Text Input adapter -------------
+        const nativePaste = await page.evaluate(async () => {
+            const bridge = window.__yapdpBridge;
+            const originalEnqueue = bridge.dlReceiveQueue;
+            const originalSubscribe = bridge.subscribeInputQueueDrained;
+            const calls = [];
+            let drainEvents = 0;
+            bridge.dlReceiveQueue = function (unit, bytes, owner) {
+                calls.push({ unit, bytes: Array.from(bytes), hasOwner: !!owner });
+                return originalEnqueue(unit, bytes, owner);
+            };
+            bridge.subscribeInputQueueDrained = function (fn, unit) {
+                return originalSubscribe(function (drainedUnit) {
+                    drainEvents++;
+                    fn(drainedUnit);
+                }, unit);
+            };
+
+            try {
+                const textarea = document.getElementById("console_vt52_textarea");
+                if (!textarea) return { error: "console textarea missing" };
+                const event = new Event("paste", { bubbles: true, cancelable: true });
+                Object.defineProperty(event, "clipboardData", {
+                    value: { getData: () => "A" }
+                });
+                const dispatched = textarea.dispatchEvent(event);
+                const deadline = Date.now() + 5000;
+                while ((!calls.length || !drainEvents) && Date.now() < deadline) {
+                    await new Promise(resolve => setTimeout(resolve, 10));
+                }
+                return {
+                    calls,
+                    drainEvents,
+                    defaultPrevented: !dispatched
+                };
+            } finally {
+                bridge.dlReceiveQueue = originalEnqueue;
+                bridge.subscribeInputQueueDrained = originalSubscribe;
+            }
+        });
+        check("native textarea paste is prevented from editing the textarea",
+            nativePaste && nativePaste.defaultPrevented === true);
+        check("native VT100 paste is delivered through the owner-aware DL11 bridge",
+            nativePaste && nativePaste.calls && nativePaste.calls.length === 1 &&
+            nativePaste.calls[0].unit === 0 &&
+            nativePaste.calls[0].bytes.join(",") === "65" &&
+            nativePaste.calls[0].hasOwner === true,
+            JSON.stringify(nativePaste));
+        check("native VT100 paste waits for the queue-drained boundary",
+            nativePaste && nativePaste.drainEvents > 0,
+            JSON.stringify(nativePaste));
+
+        // Ctrl+V is handled by the active terminal's document-level keyboard
+        // listener. Activate tty1 before dispatching the event on its canvas;
+        // otherwise the still-active console correctly receives it as unit 0.
+        await showPage(page, PAGES.tt1);
+
+        // ---- Canvas Ctrl+V and a direct canvas paste event share Text Input --
+        const canvasPaste = await page.evaluate(async () => {
+            const bridge = window.__yapdpBridge;
+            const originalEnqueue = bridge.dlReceiveQueue;
+            const originalSubscribe = bridge.subscribeInputQueueDrained;
+            const hadOwnClipboard = Object.prototype.hasOwnProperty.call(navigator, "clipboard");
+            const previousClipboard = navigator.clipboard;
+            const calls = [];
+            let drainEvents = 0;
+            let readCalls = 0;
+            bridge.dlReceiveQueue = function (unit, bytes, owner) {
+                calls.push({ unit, bytes: Array.from(bytes), hasOwner: !!owner });
+                return originalEnqueue(unit, bytes, owner);
+            };
+            bridge.subscribeInputQueueDrained = function (fn, unit) {
+                return originalSubscribe(function (drainedUnit) {
+                    drainEvents++;
+                    fn(drainedUnit);
+                }, unit);
+            };
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: { readText: () => { readCalls++; return Promise.resolve("B"); } }
+            });
+
+            try {
+                // Use separate serial units: the preceding native textarea
+                // paste leaves its byte in console RBUF until the guest reads
+                // it. Backpressure must not be bypassed merely to make this
+                // test's second operation drain.
+                const ctrlCanvas = document.querySelector("#page-vt52 canvas");
+                const directCanvas = document.querySelector("#page-vt52-2 canvas");
+                if (!ctrlCanvas || !directCanvas) {
+                    return { error: "one of the user-terminal canvases is missing" };
+                }
+                const keyEvent = new KeyboardEvent("keydown", {
+                    bubbles: true, cancelable: true, key: "v", ctrlKey: true
+                });
+                const keyDispatched = ctrlCanvas.dispatchEvent(keyEvent);
+
+                const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+                Object.defineProperty(pasteEvent, "clipboardData", {
+                    value: { getData: () => "C" }
+                });
+                const pasteDispatched = directCanvas.dispatchEvent(pasteEvent);
+
+                const deadline = Date.now() + 5000;
+                while ((calls.length < 2 || drainEvents < 2) && Date.now() < deadline) {
+                    await new Promise(resolve => setTimeout(resolve, 10));
+                }
+                return {
+                    calls, drainEvents, readCalls,
+                    keyDefaultPrevented: !keyDispatched,
+                    pasteDefaultPrevented: !pasteDispatched
+                };
+            } finally {
+                bridge.dlReceiveQueue = originalEnqueue;
+                bridge.subscribeInputQueueDrained = originalSubscribe;
+                if (hadOwnClipboard) {
+                    Object.defineProperty(navigator, "clipboard", {
+                        configurable: true, value: previousClipboard
+                    });
+                } else {
+                    delete navigator.clipboard;
+                }
+            }
+        });
+        check("canvas Ctrl+V reads the clipboard and prevents the browser default",
+            canvasPaste && canvasPaste.readCalls === 1 &&
+            canvasPaste.keyDefaultPrevented === true,
+            JSON.stringify(canvasPaste));
+        const ctrlCall = canvasPaste && canvasPaste.calls
+            ? canvasPaste.calls.find(call => call.unit === 1) : null;
+        const directCall = canvasPaste && canvasPaste.calls
+            ? canvasPaste.calls.find(call => call.unit === 2) : null;
+        check("canvas Ctrl+V and canvas paste event use owner-aware Text Input delivery",
+            canvasPaste && canvasPaste.calls && canvasPaste.calls.length === 2 &&
+            ctrlCall && ctrlCall.bytes.join(",") === "66" &&
+            ctrlCall.hasOwner === true &&
+            directCall && directCall.bytes.join(",") === "67" &&
+            directCall.hasOwner === true,
+            JSON.stringify(canvasPaste));
+        check("canvas paste paths wait for queue-drained acceptance",
+            canvasPaste && canvasPaste.drainEvents >= 2,
+            JSON.stringify(canvasPaste));
+        check("direct canvas paste prevents native browser insertion",
+            canvasPaste && canvasPaste.pasteDefaultPrevented === true,
+            JSON.stringify(canvasPaste));
+
         const consoleRig = await readRig(page, PAGES.console);
         check("console rig exists", !!consoleRig);
         check("console rig states the vt100 dialect",

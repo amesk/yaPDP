@@ -223,6 +223,8 @@ function makePage() {
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
 
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "src", "media-lifecycle-lock.js"), "utf8"), sandbox,
+        { filename: "src/media-lifecycle-lock.js" });
     vm.runInContext(fs.readFileSync(SRC, "utf8"), sandbox,
         { filename: "src/dragdrop.js" });
 

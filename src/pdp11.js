@@ -1639,9 +1639,91 @@ function branch(instruction) {
 // • JavaScript requires periodic yielding to allow timers, screen updates, etc.
 
 
+// Return the machine's monotonic clock. Hosts expose the same clock used by
+// device deadlines; the fallback keeps standalone/legacy CPU harnesses working.
+function pdp11MonotonicNow() {
+    if (typeof iopage !== "undefined" && iopage &&
+        typeof iopage.now === "function") {
+        return iopage.now();
+    }
+    if (typeof performance !== "undefined" && performance &&
+        typeof performance.now === "function") {
+        return performance.now();
+    }
+    return Date.now();
+}
+
+// Tracks the guest-visible RESET interval using a monotonic clock. Host pause
+// freezes the remaining duration; completion is observed by the CPU scheduler.
+function createResetDelayController(nowFn) {
+    const clock = (typeof nowFn === "function") ? nowFn : function () {
+        return (typeof performance !== "undefined" && performance &&
+            typeof performance.now === "function")
+            ? performance.now() : Date.now();
+    };
+    let deadline = null;
+    let remaining = 0;
+    let paused = false;
+
+    function start(durationMs) {
+        remaining = Math.max(0, Number(durationMs) || 0);
+        deadline = paused ? null : clock() + remaining;
+    }
+
+    function pause() {
+        if (paused) return;
+        paused = true;
+        if (deadline !== null) {
+            remaining = Math.max(0, deadline - clock());
+            deadline = null;
+        }
+    }
+
+    function resume() {
+        if (!paused) return;
+        paused = false;
+        if (remaining > 0) deadline = clock() + remaining;
+    }
+
+    function clear() {
+        deadline = null;
+        remaining = 0;
+    }
+
+    function isDue() {
+        return !paused && deadline !== null && clock() >= deadline;
+    }
+
+    function getRemainingMs() {
+        return deadline === null ? remaining : Math.max(0, deadline - clock());
+    }
+
+    return { start, pause, resume, clear, isDue, getRemainingMs };
+}
+
+var resetDelayController = createResetDelayController();
+
+// The host scheduler owns only the pending wake-up handle. The CPU loop
+// remains here and is invoked synchronously by the injected host callback.
+// Keep the inline fallback for legacy harnesses that load pdp11.js alone.
 var pdp11ProcessorTimer = null;
+var pdp11HostScheduler = (typeof window !== "undefined" &&
+    window.yapdpCore && typeof window.yapdpCore.createHostScheduler === "function")
+    ? window.yapdpCore.createHostScheduler({
+        setTimeout: function (fn, delay) { return setTimeout(fn, delay); },
+        clearTimeout: function (handle) { clearTimeout(handle); },
+        isPaused: function () {
+            return typeof EmulationControl !== "undefined" && EmulationControl.isPaused();
+        },
+        onWake: function () { pdp11Processor(); }
+    })
+    : null;
 
 function schedulePdp11Processor(delay) {
+    if (pdp11HostScheduler) {
+        pdp11HostScheduler.schedule(delay);
+        return;
+    }
     if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
     if (pdp11ProcessorTimer !== null) return;
     pdp11ProcessorTimer = setTimeout(function () {
@@ -1651,39 +1733,26 @@ function schedulePdp11Processor(delay) {
 }
 
 function cancelPdp11Processor() {
+    if (pdp11HostScheduler) {
+        pdp11HostScheduler.cancel();
+        return;
+    }
     if (pdp11ProcessorTimer !== null) {
         clearTimeout(pdp11ProcessorTimer);
         pdp11ProcessorTimer = null;
     }
 }
 
-function pdp11Processor() {
+function executePdp11Instructions() {
     "use strict";
-    if (typeof EmulationControl !== "undefined" && EmulationControl.isPaused()) return;
     let dst, instruction, src, reg, result, virtualAddress;
     let loopTime, loopCount;
-
-    // Arm/disarm the STEP marker for this batch: STATE_STEP runs one
-    // instruction and leaves the CPU halted by design (see notifyCpuHalt).
-    CPU.stepActive = (CPU.runState === STATE_STEP) ? 1 : 0;
-    // Resuming clears the "last stop" record, whichever control did it
-    // (panel CONT/START, boot, state restore) — no caller has to remember.
-    if (CPU.runState === STATE_RUN && CPU.haltReason) CPU.haltReason = null;
-
-    // Deliver due device deadlines (shared queue) before the state switch, so
-    // a deadline that matures while the CPU waits or halts can still wake it
-    // (the loop re-arms every 4 ms in every state). Adapters without the
-    // method — older test builds — are tolerated, and an empty queue costs
-    // one length check.
-    if (typeof iopage !== 'undefined' && typeof iopage.processPendingTimers === 'function') {
-        iopage.processPendingTimers();
-    }
 
     switch (CPU.runState) {
         case STATE_STEP:
             CPU.runState = STATE_HALT; // fall through to execute one instruction then halt
         case STATE_RUN:
-            loopTime = Date.now() + 12;
+            loopTime = pdp11MonotonicNow() + 12;
             loopCount = 2000;
             dst = 0;
             do {
@@ -1790,11 +1859,7 @@ function pdp11Processor() {
                                                         iopage.reset();
                                                         if (CPU.runState !== STATE_HALT) { // halt means instruction stepping
                                                             CPU.runState = STATE_RESET; // enter reset state for 60ms
-                                                            setTimeout(function() {
-                                                                if (CPU.runState == STATE_RESET) {
-                                                                    CPU.runState = STATE_RUN;
-                                                                }
-                                                            }, 60);
+                                                            resetDelayController.start(60);
                                                         }
                                                     }
                                                     break;
@@ -2717,7 +2782,7 @@ function pdp11Processor() {
                     }
                 }
                 if (--loopCount <= 0) {
-                    if (Date.now() >= loopTime) {
+                    if (pdp11MonotonicNow() >= loopTime) {
                         break;
                     }
                     loopCount = 2000;
@@ -2735,37 +2800,110 @@ function pdp11Processor() {
             }
     }
 
-    // Wake on the next device deadline instead of the fixed 4 ms idle tick:
-    // a WAITing guest gets its DL11 DONE interrupt from the shared queue, so
-    // a slower tick would pace console output at a fraction of 9600 baud.
-    // A due time that is already closer only shortens this idle wait.
-    let nextTick = 4;
-    if (typeof iopage !== 'undefined' && typeof iopage.nextTimerDelay === 'function') {
-        const due = iopage.nextTimerDelay();
-        if (typeof due === 'number' && due >= 0 && due < nextTick) nextTick = due;
+}
+
+// Expose guest CPU commands independently of the browser panel.
+var pdp11MachineControl = null;
+if (typeof window !== "undefined" && window.yapdpCore &&
+    typeof window.yapdpCore.createMachineControl === "function") {
+    pdp11MachineControl = window.yapdpCore.createMachineControl({
+        cpu: CPU,
+        states: { RUN: STATE_RUN, STEP: STATE_STEP, HALT: STATE_HALT }
+    });
+    window.yapdpMachineControl = pdp11MachineControl;
+}
+
+var pdp11CpuRuntimeDriver = null;
+
+function pdp11Processor() {
+    "use strict";
+    if (!pdp11CpuRuntimeDriver) {
+        const createDriver = typeof window !== "undefined" &&
+            window.yapdpCore && window.yapdpCore.createCpuRuntimeDriver;
+        if (typeof createDriver !== "function") {
+            throw new Error("CPU runtime driver module is not loaded");
+        }
+        pdp11CpuRuntimeDriver = createDriver({
+            cpu: CPU,
+            states: { RUN: STATE_RUN, RESET: STATE_RESET, WAIT: STATE_WAIT, HALT: STATE_HALT, STEP: STATE_STEP },
+            isPaused: function () {
+                return typeof EmulationControl !== "undefined" && EmulationControl.isPaused();
+            },
+            resetDelayController: resetDelayController,
+            processPendingTimers: function () {
+                if (typeof iopage !== "undefined" && typeof iopage.processPendingTimers === "function") iopage.processPendingTimers();
+            },
+            processPendingCallbacks: function () {
+                if (typeof iopage !== "undefined" && typeof iopage.processPendingCallbacks === "function") iopage.processPendingCallbacks();
+            },
+            executeInstructions: executePdp11Instructions,
+            nextTimerDelay: function () {
+                return typeof iopage !== "undefined" && typeof iopage.nextTimerDelay === "function" ? iopage.nextTimerDelay() : undefined;
+            },
+            schedule: schedulePdp11Processor,
+            updateLights: updateLights
+        });
     }
-    schedulePdp11Processor(nextTick);
-    updateLights();
+    pdp11CpuRuntimeDriver.runPass();
 }
 
 
-var panel = {
+var panelState = window.yapdpPanelState.createPanelState();
+
+var panel = window.yapdpPanelState.createPanelFacade(panelState, {
     LIGHTS_MODE: [0x10, 0x20, 0, 0x40], // Kernel, Super, Undefined, User -> Kernel, Super, User lights
     LIGHTS_STATE: [0x280, 0x300, 0x200, 0x80], // RUN, RESET, WAIT, HALT -> RUN, MASTER, PAUSE lights
     addressId: [], // DOM id's for addressLights
     addressLights: 0, // lamps the DOM shows lit right now (a0-a21); set by initPanel()
-    autoIncr: 0, // panel auto increment
     displayId: [], // DOM id's for displayLights
     displayLights: 0, // lamps the DOM shows lit right now (d0-d15); set by initPanel()
-    halt: 0, // halt switch position
-    lampTest: 0, // lamp switch test position
-    powerSwitch: 0, // -1 off, 0 run, 1 locked
-    rotary0: 0, // rotary switch 0 position
-    rotary1: 0, // rotary switch 1 position
-    statusId: [], //  DOM id's for statusLights
-    statusLights: 0, // lamps the DOM shows lit right now (s0-s25); set by initPanel()
-    step: 0 // S Inst / S Bus switch position
-};
+    statusId: [], // DOM id's for statusLights
+    statusLights: 0 // lamps the DOM shows lit right now (s0-s25); set by initPanel()
+});
+var frontPanelMemory = window.yapdpCore.createFrontPanelMemoryAccess({
+    cpu: CPU, panel: panel, cpuType: CPU_TYPE,
+    IOBASE_18BIT: IOBASE_18BIT, IOBASE_22BIT: IOBASE_22BIT,
+    IOBASE_UNIBUS: IOBASE_UNIBUS, MAX_MEMORY: MAX_MEMORY,
+    readWordByVirtual: readWordByVirtual, writeWordByVirtual: writeWordByVirtual,
+    readWordByPhysical: readWordByPhysical, writeWordByPhysical: writeWordByPhysical,
+    readPSW: readPSW, writePSW: writePSW
+});
+window.yapdpMachinePanel = window.yapdpPanelController.createPanelController({
+    state: panelState,
+    machine: {
+        isHalted: function () { return CPU.runState === STATE_HALT; },
+        run: function () {
+            if (pdp11MachineControl) pdp11MachineControl.run();
+            else CPU.runState = STATE_RUN;
+        },
+        step: function () {
+            if (pdp11MachineControl) pdp11MachineControl.step();
+            else CPU.runState = STATE_STEP;
+        },
+        start: function (address, shouldRun) {
+            iopage.reset();
+            CPU.registerVal[7] = address & 0xffff;
+            if (shouldRun) {
+                if (pdp11MachineControl) pdp11MachineControl.run();
+                else CPU.runState = STATE_RUN;
+            }
+        },
+        loadAddressFromSwitches: function () {
+            CPU.displayAddress = CPU.switchRegister;
+        },
+        getSwitchRegister: function () {
+            return CPU.switchRegister;
+        },
+        setSwitchRegister: function (value) {
+            CPU.switchRegister = value;
+        },
+        examineDeposit: frontPanelMemory.examineDeposit
+    },
+    getTelemetry: function () {
+        return window.yapdpPanelTelemetry.projectPanelTelemetry(CPU, panel);
+    }
+});
+
 
 function initPanel(idArray, idName, idCount) {
     "use strict";
@@ -2813,53 +2951,19 @@ function setLamp(lamp, lit) {
 
 function updateLights() {
     "use strict";
-    let addressLights, displayLights, statusLights;
+    const telemetry = window.yapdpMachinePanel.getTelemetry();
+    const addressLights = telemetry.addressLights;
+    const displayLights = telemetry.displayLights;
+    const statusLights = telemetry.statusLights;
 
-    function updatePanel(oldMask, newMask, idArray) { // Update lights to match newMask
-        let mask = newMask ^ oldMask; // difference mask
+    function updatePanel(oldMask, newMask, idArray) {
+        let mask = newMask ^ oldMask;
         for (let id = 0; mask; id++, mask >>>= 1) {
             while (!(mask & 1)) {
                 id++;
                 mask >>>= 1;
             }
             setLamp(idArray[id], (newMask & (1 << id)) !== 0);
-        }
-    }
-    if (panel.powerSwitch < 0) {
-        addressLights = 0;
-        displayLights = 0;
-        statusLights = 0;
-    } else {
-        if (panel.lampTest) {
-            addressLights = 0x3fffff;
-            displayLights = 0xffff;
-            statusLights = 0x3ffffff;
-        } else {
-            if (panel.rotary0 === 1) {
-                addressLights = CPU.displayPhysical & 0x3fffff; // Set by memory management
-            } else {
-                addressLights = CPU.displayAddress; // Set by memory management virtual address OR by console operations
-            }
-            switch (panel.rotary1) {
-                case 0:
-                    displayLights = CPU.displayDataPaths; // Approximated by random result calculations
-                    break;
-                case 1:
-                    displayLights = CPU.displayMicroAdrs; // Dummy micro address fpp/cpu display
-                    break;
-                case 2:
-                    displayLights = CPU.displayRegister; // Set by software write to @#17777570
-                    break;
-                case 3:
-                    displayLights = CPU.displayBusReg; // Dummy bus register display
-                    break;
-            }
-            // rotary1 rotary0 PAR PE AE Rn Pa Ma Us Su Ke Da 16 18 22
-            statusLights = (0x400000 << panel.rotary1) | (0x4000 << panel.rotary0) | 0x3000 |
-                (CPU.mmuEnable ? ((CPU.MMR3 & 0x10) ? 1 : 2) : 4) | (CPU.mmuLastPage & 8) | // MMU lights & Data light
-                panel.LIGHTS_STATE[CPU.runState] | // Run Pause and Master lights
-                panel.LIGHTS_MODE[CPU.mmuMode] | // User Super and Kernel lights
-                ((CPU.displayPhysical & 0x400000) >>> 12);
         }
     }
 
@@ -3083,10 +3187,12 @@ CPU.runState = STATE_RUN;
 if (typeof EmulationControl !== "undefined" && EmulationControl.register) {
     EmulationControl.register("pdp11", {
         pause: function () {
+            resetDelayController.pause();
             cancelPdp11Processor();
             updateLights();
         },
         resume: function () {
+            resetDelayController.resume();
             schedulePdp11Processor(0);
             updateLights();
         }

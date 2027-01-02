@@ -231,7 +231,7 @@ var SnapshotStore = (() => {
 
     function captureMounted() {
         if (typeof DataLoader === "undefined" || !DataLoader.list) return [];
-        return DataLoader.list();
+        return (DataLoader.list() || []).slice();
     }
 
     // Which page the operator was viewing at capture time (panel, teletype,
@@ -298,99 +298,121 @@ var SnapshotStore = (() => {
         return null;
     }
 
+    // Snapshot capture spans asynchronous compression and disk-overlay reads.
+    // A guest in WAIT can still receive a device deadline/completion and wake
+    // into RUN during that window, so changing runState alone is not a barrier.
+    // A transient host-pause lease freezes scheduler passes and pause-aware
+    // device timers without rewriting guest-visible RUN/WAIT/HALT state.
+    function beginCapturePause() {
+        var previousRunState = CPU.runState;
+        if (typeof EmulationControl !== "undefined" && EmulationControl &&
+            typeof EmulationControl.acquirePause === "function") {
+            var release = EmulationControl.acquirePause();
+            return {
+                previousRunState: previousRunState,
+                release: typeof release === "function" ? release : function () {}
+            };
+        }
+        if (typeof EmulationControl !== "undefined" && EmulationControl &&
+            typeof EmulationControl.isPaused === "function" &&
+            EmulationControl.isPaused()) {
+            return { previousRunState: previousRunState, release: function () {} };
+        }
+        if (previousRunState !== STATE_HALT) CPU.runState = STATE_HALT;
+        var released = false;
+        return {
+            previousRunState: previousRunState,
+            release: function () {
+                if (released) return;
+                released = true;
+                CPU.runState = previousRunState;
+            }
+        };
+    }
+
+    // Snapshot capture must first settle disk provider continuations and
+    // dispatch their CPU-context callbacks while the host-pause lease is held.
+    // Then move DiskService dirty blocks into DiskStore, which is the overlay
+    // source captured below. Legacy/headless test hosts without these optional
+    // adapter seams retain their previous behavior.
+    function prepareCapture() {
+        var settle;
+        try {
+            settle = (typeof iopage !== "undefined" &&
+                typeof iopage.quiesceDiskIO === "function")
+                ? iopage.quiesceDiskIO() : Promise.resolve();
+        } catch (err) {
+            return Promise.reject(err);
+        }
+        return Promise.resolve(settle).then(function () {
+            if (typeof iopage !== "undefined" &&
+                typeof iopage.flushDirtyDisks === "function") {
+                return iopage.flushDirtyDisks();
+            }
+        });
+    }
+
     function capture(name, steps, stepsMessage) {
-        // Stop-the-world: freeze the CPU for the duration of the capture so
-        // RAM, device registers and the disk overlay all come from the same
-        // instant. Without this the asynchronous gzip compression lets the
-        // guest keep running between the RAM capture (T0) and the device/
-        // overlay capture (T1); a snapshot whose RAM predates its disk makes
-        // the restored guest overwrite newer disk blocks with older metadata
-        // (mixed generations) — observed as "bad free count" / "file system
-        // full" corruption in 2.11 BSD after save+restore. The captured
-        // runState is overridden to RUN so the restored machine continues.
-        var prevRunState = CPU.runState;
-        var wasRunning = prevRunState === STATE_RUN;
-        if (wasRunning) CPU.runState = STATE_HALT;
-        return captureMemory().then(function (mem) {
-            var devices = null;
-            if (typeof iopage !== "undefined" && typeof iopage.snapshotDevices === "function") {
-                devices = iopage.snapshotDevices();
-            }
-            var punchtape = null;
-            if (typeof window !== "undefined" && window.paperTape &&
-                typeof window.paperTape.snapshot === "function") {
-                punchtape = window.paperTape.snapshot();
-            }
-            var readertape = null;
-            if (typeof window !== "undefined" && window.tapeReader &&
-                typeof window.tapeReader.snapshot === "function") {
-                readertape = window.tapeReader.snapshot();
-            }
-            var vt52 = null;
-            if (typeof window !== "undefined" && window.vt52SnapshotAll &&
-                typeof window.vt52SnapshotAll === "function") {
-                vt52 = window.vt52SnapshotAll();
-            }
-            // The Model 33 ASR paper and its pending character queue are part
-            // of the operator-visible machine state. Capture them in the
-            // ordinary local SnapshotStore path as well as in exported states.
-            var teletypepaper = null;
-            if (typeof window !== "undefined" && window.g60printer &&
-                typeof window.g60printer.snapshot === "function") {
-                teletypepaper = window.g60printer.snapshot();
-            }
-            // Disk write-back overlay: the blocks that differ from the
-            // pristine base image at capture time. Restoring them rolls the
-            // disks back to the same generation as the captured RAM, so the
-            // restored guest's filesystem metadata stays consistent with the
-            // disk contents.
-            var imageFingerprints = captureImageFingerprints();
-            var overlayPromise = (typeof DiskStore !== "undefined" &&
-                typeof DiskStore.captureOverlay === "function")
-                ? DiskStore.captureOverlay() : Promise.resolve({});
-            return Promise.all([overlayPromise, captureImageVersions(imageFingerprints)]).then(function (captured) {
-                var overlay = captured[0];
-                var imageVersions = captured[1];
-                var snap = {
-                    id: "snap-" + Date.now(),
+        return SnapshotService.captureLiveState({
+            acquirePause: function () { return beginCapturePause().release; },
+            prepareCapture: prepareCapture,
+            capture: function () {
+            // Draining a pending device completion can wake the guest from
+            // WAIT. The snapshot must record the run state after that callback,
+            // not the pre-drain state captured when the pause lease was taken.
+            var prevRunState = CPU.runState;
+            var memoryPromise, overlayPromise, imageVersionsPromise;
+            var snap;
+            try {
+                var mounted = captureMounted();
+                var imageFingerprints = captureImageFingerprints(mounted);
+                var capturedAt = Date.now();
+                var cpu = captureCPU();
+                if (cpu) cpu.runState = prevRunState;
+
+                var devices = null;
+                if (typeof iopage !== "undefined" && typeof iopage.snapshotDevices === "function") {
+                    devices = iopage.snapshotDevices();
+                }
+                var punchtape = null;
+                if (typeof window !== "undefined" && window.paperTape &&
+                    typeof window.paperTape.snapshot === "function") {
+                    punchtape = window.paperTape.snapshot();
+                }
+                var readertape = null;
+                if (typeof window !== "undefined" && window.tapeReader &&
+                    typeof window.tapeReader.snapshot === "function") {
+                    readertape = window.tapeReader.snapshot();
+                }
+                var vt52 = null;
+                if (typeof window !== "undefined" && window.vt52SnapshotAll &&
+                    typeof window.vt52SnapshotAll === "function") {
+                    vt52 = window.vt52SnapshotAll();
+                }
+                var teletypepaper = null;
+                if (typeof window !== "undefined" && window.g60printer &&
+                    typeof window.g60printer.snapshot === "function") {
+                    teletypepaper = window.g60printer.snapshot();
+                }
+
+                snap = {
+                    id: "snap-" + capturedAt,
                     name: name || defaultName(),
-                    createdAt: Date.now(),
+                    createdAt: capturedAt,
                     schemaVersion: SCHEMA_VERSION,
-                    // The app that took this snapshot, for the newer-version
-                    // warning when it is restored by an older build.
                     yaPDPVersion: currentYaPDPVersion(),
-                    // SHA-256 identity of every mounted image payload:
-                    // { "rk0.dsk": "<64 lowercase hex digits>", ... }. A
-                    // null/absent value means the identity was never learned
-                    // and never invalidates anything.
                     imageFingerprints: imageFingerprints,
-                    imageVersions: imageVersions,
-                    // Where each image's bytes came from. A local (drag & drop)
-                    // image has no published version to fetch, so a thin state
-                    // can only restore here — the save path warns about it.
-                    imageSources: captureImageSources(),
-                    // Which image each drive was bound to (a remapped drive).
-                    // The controllers read their url through MountMap, so a
-                    // state without this table resurrects the default image.
+                    imageVersions: {},
+                    imageSources: captureImageSources(mounted),
                     mountmap: captureMountMap(),
-                    cpu: captureCPU(),
-                    memory: mem,
-                    mounted: captureMounted(),
+                    cpu: cpu,
+                    memory: null,
+                    mounted: mounted,
                     config: captureConfig(),
-                    // The panel the operator left the machine in (POWER LOCK,
-                    // rotary switches, toggles) — the machine alone cannot
-                    // recreate it, so it travels with the state.
                     panel: capturePanelState(),
-                    // Model 33 ASR Call Control Unit selector. OFF removes
-                    // power from the complete peripheral; LINE and LOCAL
-                    // select its connection to the PDP-11.
                     asrMode: (typeof window !== "undefined" &&
                         (window.ttyMode === "off" || window.ttyMode === "local"))
                         ? window.ttyMode : "line",
-                    // Model 33 ASR paper-punch controls are operator state,
-                    // independent of the CCU selector and reader switch.
-                    // Older snapshots have no asrPunch block and restore to
-                    // the physical default: punch OFF, REL released.
                     asrPunch: (typeof window !== "undefined" &&
                         typeof window.getTtyPunchState === "function")
                         ? window.getTtyPunchState() : { enabled: false, relHeld: false },
@@ -400,25 +422,30 @@ var SnapshotStore = (() => {
                     readertape: readertape,
                     vt52: vt52,
                     teletypepaper: teletypepaper,
-                    overlay: overlay,
+                    overlay: {},
                     steps: steps || null,
                     stepsMessage: stepsMessage || null,
                     cpuBytes: 0,
-                    memBytes: mem.data.byteLength || 0
+                    memBytes: 0
                 };
-                // The CPU was frozen for the capture, so the recorded
-                // runState is HALT; the restored machine must RUN on.
-                if (wasRunning) snap.cpu.runState = STATE_RUN;
+
+                memoryPromise = captureMemory();
+                overlayPromise = (typeof DiskStore !== "undefined" &&
+                    typeof DiskStore.captureOverlay === "function")
+                    ? DiskStore.captureOverlay() : Promise.resolve({});
+                imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
+            } catch (err) {
+                return Promise.reject(err);
+            }
+
+            return Promise.all([memoryPromise, overlayPromise, imageVersionsPromise]).then(function (parts) {
+                snap.memory = parts[0];
+                snap.overlay = parts[1];
+                snap.imageVersions = parts[2];
+                snap.memBytes = snap.memory.data.byteLength || 0;
                 return snap;
             });
-        }).then(function (snap) {
-            // Resume the live machine (the CPU loop re-schedules itself, so
-            // flipping runState back is enough).
-            if (wasRunning) CPU.runState = prevRunState;
-            return snap;
-        }, function (err) {
-            if (wasRunning) CPU.runState = prevRunState;
-            throw err;
+            }
         });
     }
 
@@ -478,11 +505,11 @@ var SnapshotStore = (() => {
     // CPU first (or the CPU start timer must not have fired yet).
     // SHA-256 identities of the image payloads this machine is running on,
     // read from DiskStore. Falls back to null per URL, treated as "unknown".
-    function captureImageFingerprints() {
+    function captureImageFingerprints(mounted) {
         var out = {};
         if (typeof DiskStore === "undefined" ||
             typeof DiskStore.fingerprintOf !== "function") return out;
-        var urls = listMountedUrls(snapMountedList());
+        var urls = listMountedUrls(mounted || snapMountedList());
         urls.forEach(function (url) {
             var fp = DiskStore.fingerprintOf(url);
             if (fp != null) out[url] = fp;
@@ -494,11 +521,11 @@ var SnapshotStore = (() => {
     // "network", "published", "bundled" or "embedded". A thin state cannot
     // fetch local bytes back, so this is what lets it warn at save time and
     // say the truth when it refuses a restore.
-    function captureImageSources() {
+    function captureImageSources(mounted) {
         var out = {};
         if (typeof DataLoader === "undefined" ||
             typeof DataLoader.sourceOf !== "function") return out;
-        listMountedUrls(snapMountedList()).forEach(function (url) {
+        listMountedUrls(mounted || snapMountedList()).forEach(function (url) {
             var source = DataLoader.sourceOf(url);
             if (source) out[url] = String(source);
         });
@@ -513,16 +540,16 @@ var SnapshotStore = (() => {
     function captureMountMap() {
         if (typeof MountMap === "undefined" ||
             typeof MountMap.list !== "function") return {};
-        try { return MountMap.list() || {}; } catch (e) { return {}; }
+        try { return Object.assign({}, MountMap.list() || {}); } catch (e) { return {}; }
     }
 
     // Registry identity is recorded only when the mounted payload's
     // fingerprint exactly matches a published immutable version.
-    function captureImageVersions(fingerprints) {
+    function captureImageVersions(fingerprints, mounted) {
         if (typeof VersionedMedia === "undefined" ||
             typeof VersionedMedia.identify !== "function") return Promise.resolve({});
         var out = {};
-        var urls = listMountedUrls(snapMountedList());
+        var urls = listMountedUrls(mounted || snapMountedList());
         return Promise.all(urls.map(function (url) {
             var fp = fingerprints && fingerprints[url];
             if (!fp) return Promise.resolve();
@@ -816,11 +843,9 @@ var SnapshotStore = (() => {
         return restoreApply(snap);
     }
 
-    function restoreApply(snap) {
-        // Load and identify the snapshot's images BEFORE touching CPU/RAM.
-        // The current machine may not have these images loaded yet (notably
-        // for a shared ?state= URL), so checking first would see "unknown" and
-        // incorrectly accept a snapshot whose disk payload has changed.
+    // Resolve all required media and verify identity before the service
+    // establishes its first-live-mutation HALT barrier.
+    function preflightSnapshotRestore(snap) {
         if (snap.embeddedResources && typeof snap.embeddedResources === "object") {
             var embeddedRefs = {};
             var resourceBytes = {};
@@ -833,35 +858,27 @@ var SnapshotStore = (() => {
                 return Promise.resolve(false);
             }
         }
-        // The user's own images (drag & drop) are re-mounted from IndexedDB
-        // asynchronously at startup. Judging the state before they are back
-        // would compare it against the bundled image of the same name and
-        // refuse a state that is perfectly restorable. Wait, but never hang:
-        // the readiness seam bounds itself.
         var imagesReady = (typeof window !== "undefined" &&
             window.__yapdpImagesReady &&
             typeof window.__yapdpImagesReady.whenReady === "function")
             ? window.__yapdpImagesReady.whenReady() : Promise.resolve();
-        return imagesReady.then(function () {
-            // The state may need bytes this machine already has under another
-            // name (a dropped copy). Adopt them BEFORE the network is asked:
-            // fetching the published image would replace the very bytes the
-            // state was taken on.
+        return Promise.resolve(imagesReady).then(function () {
             adoptLocalImages(snap);
             return loadStateImages(snap.mounted, snap.imageVersions, snap.imageFingerprints);
         }).then(function () {
-            // Refuse before touching CPU/RAM: a snapshot whose disks changed
-            // under it cannot be restored consistently, and a half-applied
-            // restore (new RAM on an old disk) is worse than no restore at all.
             var bad = incompatibleImages(snap);
             if (bad.length > 0) {
                 showIncompatibleImageDialog(snap, bad);
                 return false;
             }
-            // Which image each drive holds is part of the machine, so it is
-            // applied after the image check (a refusal keeps the local table)
-            // and before restoreDevices()/the first I/O, where the controllers
-            // resolve their url.
+            return true;
+        });
+    }
+
+    // Runtime, memory, device, media and persistence mutations. The service
+    // sets HALT before entering this function and does not release runState
+    // until the complete machine-state sequence resolves.
+    function applySnapshotMachineState(snap) {
             applyStateMountMap(snap.mountmap);
             restoreCPU(snap.cpu);
             return restoreMemory(snap.memory).then(function () {
@@ -894,15 +911,14 @@ var SnapshotStore = (() => {
                     return DiskStore.restoreOverlay(snap.overlay);
                 }
             }).then(function () {
-                // Resume the CPU only after RAM is back in place: running with
-                    // the old memory contents (boot code / garbage) and the restored
-                    // PC traps instantly, and a trap inside a trap overflows the
-                    // stack. runState was deferred by restoreCPU() for this reason;
-                    // the trap() recursion guard makes this safe even if the restored
-                    // image is mid-garbage.
-                    if (snap.cpu && typeof snap.cpu.runState === "number") {
-                        CPU.runState = snap.cpu.runState;
-                    }
+            });
+        });
+    }
+
+    // Presentation callbacks intentionally run after the saved runState is
+    // restored, matching the established restore order. They remain inside
+    // SnapshotService's fail-closed catch.
+    function restoreSnapshotPresentation(snap) {
                     // The front panel comes back with the machine: POWER LOCK
                     // key, rotary switches and rockers. A state written before
                     // panel capture has no block — panelPowerOn() then powers a
@@ -1005,9 +1021,37 @@ var SnapshotStore = (() => {
                         typeof window.yapdpExportList.refreshMountedList === "function") {
                         window.yapdpExportList.refreshMountedList();
                     }
-                    return true;
-                });
-            });
+        return true;
+    }
+
+    function restoreApplyUnlocked(snap) {
+        return SnapshotService.restoreLiveState({
+            preflight: preflightSnapshotRestore,
+            getRunState: function () { return CPU.runState; },
+            setRunState: function (state) { CPU.runState = state; },
+            haltState: STATE_HALT,
+            resolveRunState: function (state, previousRunState) {
+                return state.cpu && typeof state.cpu.runState === "number"
+                    ? state.cpu.runState : previousRunState;
+            },
+            applyMachineState: applySnapshotMachineState,
+            restorePresentation: restoreSnapshotPresentation
+        }, snap);
+    }
+
+    function restoreApply(snap) {
+        var lifecycleLock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Snapshot restore requires the shared media lifecycle lock"
+            ));
+        }
+        // Hold the exclusive host-side media lock from before preflight begins:
+        // preflight can stage embedded media, while apply registers providers
+        // and replaces MountMap. A pause lease alone cannot serialize deletion.
+        return lifecycleLock.runExclusive(function () {
+            return restoreApplyUnlocked(snap);
         });
     }
 
@@ -1592,121 +1636,101 @@ var SnapshotStore = (() => {
     // Machine-state dialog's Export path is untouched.
     function exportBytes(name, opts) {
         opts = opts || {};
-        // Build the same manifest the file tools build, so a state taken here
-        // and one taken by tools/export-state.js are the same kind of thing.
-        var prevRunState = CPU.runState;
-        var wasRunning = prevRunState === STATE_RUN;
-        if (wasRunning) CPU.runState = STATE_HALT;
+        return SnapshotService.captureLiveState({
+            acquirePause: function () { return beginCapturePause().release; },
+            prepareCapture: prepareCapture,
+            capture: function () {
+            // A drained completion may have changed WAIT to RUN; capture the
+            // state at the actual quiescent boundary.
+            var prevRunState = CPU.runState;
+            var mounted, imageFingerprints, cpu, memoryWords, embeddedSources;
+            var devices, punchtape, readertape, vt52, teletypepaper;
+            var panel, profile, mountmap, page, overlayPromise, imageVersionsPromise;
+            var capturedAt = new Date().toISOString();
 
-        var devices = (typeof iopage !== "undefined" &&
-            typeof iopage.snapshotDevices === "function")
-            ? iopage.snapshotDevices() : null;
+            try {
+                mounted = captureMounted();
+                imageFingerprints = captureImageFingerprints(mounted);
+                cpu = captureCPU();
+                if (cpu) cpu.runState = prevRunState;
+                memoryWords = new Uint16Array(CPU.memory);
+                embeddedSources = {};
+                if (typeof DataLoader !== "undefined" && typeof DataLoader.get === "function") {
+                    mounted.forEach(function (url) {
+                        var bytes = DataLoader.get(url);
+                        if (bytes && bytes.length) embeddedSources[url] = new Uint8Array(bytes);
+                    });
+                }
 
-        // Everything restore() knows how to put back, not just the machine's
-        // silicon. A state that carried only cpu/devices/memory restored a
-        // guest with a BLANK SCREEN: the terminal's own contents live in these
-        // fields (measured: BASIC-11 came back alive but the teletype paper was
-        // empty, so the login banner and the *O prompt were gone). The set
-        // mirrors capture() — if it grows there, it grows here.
-        var punchtape = null;
-        if (typeof window !== "undefined" && window.paperTape &&
-            typeof window.paperTape.snapshot === "function") {
-            punchtape = window.paperTape.snapshot();
-        }
-        var readertape = null;
-        if (typeof window !== "undefined" && window.tapeReader &&
-            typeof window.tapeReader.snapshot === "function") {
-            readertape = window.tapeReader.snapshot();
-        }
-        var vt52 = null;
-        if (typeof window !== "undefined" && window.vt52SnapshotAll &&
-            typeof window.vt52SnapshotAll === "function") {
-            vt52 = window.vt52SnapshotAll();
-        }
-        // The TELETYPE's paper — the console screen for half the guests. It is
-        // not a VT52 (no screen snapshots exist for it), so without this a
-        // restored teletype guest comes back alive but BLIND: the boot banner
-        // and the prompt were printed on paper that nobody captured (measured:
-        // BASIC-11 restored with an empty screen).
-        var teletypepaper = null;
-        if (typeof window !== "undefined" && window.g60printer &&
-            typeof window.g60printer.snapshot === "function") {
-            teletypepaper = window.g60printer.snapshot();
-        }
+                devices = (typeof iopage !== "undefined" &&
+                    typeof iopage.snapshotDevices === "function")
+                    ? iopage.snapshotDevices() : null;
+                punchtape = (typeof window !== "undefined" && window.paperTape &&
+                    typeof window.paperTape.snapshot === "function")
+                    ? window.paperTape.snapshot() : null;
+                readertape = (typeof window !== "undefined" && window.tapeReader &&
+                    typeof window.tapeReader.snapshot === "function")
+                    ? window.tapeReader.snapshot() : null;
+                vt52 = (typeof window !== "undefined" && window.vt52SnapshotAll &&
+                    typeof window.vt52SnapshotAll === "function")
+                    ? window.vt52SnapshotAll() : null;
+                teletypepaper = (typeof window !== "undefined" && window.g60printer &&
+                    typeof window.g60printer.snapshot === "function")
+                    ? window.g60printer.snapshot() : null;
+                panel = capturePanelState();
+                profile = captureConfig();
+                mountmap = captureMountMap();
+                page = capturePage();
 
-        // Disk write-back overlay: the blocks that differ from the pristine
-        // base image at export time. Restoring them rolls the disks back to
-        // the same generation as the exported RAM, so the restored guest's
-        // filesystem metadata stays consistent with the disk contents.
-        // Mirror of capture() — if it grows there, it grows here.
-        var overlayPromise = (typeof DiskStore !== "undefined" &&
-            typeof DiskStore.captureOverlay === "function")
-            ? DiskStore.captureOverlay() : Promise.resolve({});
+                overlayPromise = (typeof DiskStore !== "undefined" &&
+                    typeof DiskStore.captureOverlay === "function")
+                    ? DiskStore.captureOverlay() : Promise.resolve({});
+                imageVersionsPromise = captureImageVersions(imageFingerprints, mounted);
+            } catch (err) {
+                return Promise.reject(err);
+            }
 
-        return overlayPromise.then(function (overlay) {
-            return captureImageFingerprintsAsync().then(function (fps) {
+            return Promise.all([overlayPromise, imageVersionsPromise]).then(function (parts) {
+                var overlay = parts[0];
+                var versions = parts[1];
                 var manifest = {
                     schemaVersion: SCHEMA_VERSION,
                     yaPDPVersion: currentYaPDPVersion(),
                     base: null,
                     device: name || "live",
                     label: opts.label || name || "live machine",
-                    createdAt: new Date().toISOString(),
-                    profile: captureConfig(),
-                    imageFingerprints: fps,
-                    cpu: captureCPU(),
+                    createdAt: capturedAt,
+                    profile: profile,
+                    imageFingerprints: imageFingerprints,
+                    imageVersions: versions,
+                    cpu: cpu,
                     devices: devices,
-                    // The operator's view of the machine, not just its state:
-                    // terminal screens, the paper in the teletype, the loaded
-                    // reader tape (and its read position).
                     punchtape: punchtape,
                     readertape: readertape,
                     vt52: vt52,
                     teletypepaper: teletypepaper,
-                    panel: capturePanelState(),
-                    mounted: captureMounted(),
-                    // Which image each drive was bound to at export time.
-                    mountmap: captureMountMap(),
+                    panel: panel,
+                    mounted: mounted,
+                    mountmap: mountmap,
                     overlay: serializeOverlay(overlay),
-                    page: capturePage(),
+                    page: page,
                     steps: null,
                     stepsMessage: opts.description || null,
                 };
-                // Only present when asked for: a state exported without a
-                // preview must stay byte-identical to what this function
-                // produced before the option existed.
                 if (opts.screenshot) manifest.screenshot = opts.screenshot;
-                // The CPU was frozen for the capture (stop-the-world, above), so
-                // the recorded runState is HALT. A state is a machine that was
-                // RUNNING — recording HALT would make every restored guest sit
-                // dead with a loaded memory (measured: BASIC-11 restored, runState
-                // 3, nothing happened). Same correction capture() makes.
-                if (wasRunning) manifest.cpu.runState = STATE_RUN;
-                return captureImageVersions(fps).then(function (versions) {
-                    manifest.imageVersions = versions;
-                    return collectEmbeddedResources(manifest.mounted, versions, null, false, true).then(function (resources) {
-                        manifest.embeddedImages = resources.embeddedImages;
-                        // The images were hashed when they were mounted; pack()
-                        // re-uses those digests instead of re-reading 150+ MiB.
-                        var packed = StateFormat.pack(manifest, CPU.memory, resources.blobs,
-                            { digests: StateFormat.knownBlobDigests(manifest.imageFingerprints,
-                                resources.embeddedImages) });
-                        // Compression is only an outer transport frame; the
-                        // inner v2 blob offsets refer to the decoded container.
-                        return gzipCompress(packed).then(function (bytes) {
-                            return bytes;
-                        }, function () {
-                            return packed;
-                        });
+                return collectEmbeddedResources(mounted, versions, embeddedSources, false, true).then(function (resources) {
+                    manifest.embeddedImages = resources.embeddedImages;
+                    var packed = StateFormat.pack(manifest, memoryWords, resources.blobs,
+                        { digests: StateFormat.knownBlobDigests(manifest.imageFingerprints,
+                            resources.embeddedImages) });
+                    return gzipCompress(packed).then(function (bytes) {
+                        return bytes;
+                    }, function () {
+                        return packed;
                     });
                 });
             });
-        }).then(function (bytes) {
-            if (wasRunning) CPU.runState = prevRunState;
-            return bytes;
-        }, function (err) {
-            if (wasRunning) CPU.runState = prevRunState;
-            throw err;
+            }
         });
     }
 
@@ -1743,8 +1767,8 @@ var SnapshotStore = (() => {
 
     // Fingerprints are read synchronously today; wrap for the export path so a
     // later async source does not change the signature.
-    function captureImageFingerprintsAsync() {
-        return Promise.resolve(captureImageFingerprints());
+    function captureImageFingerprintsAsync(mounted) {
+        return Promise.resolve(captureImageFingerprints(mounted));
     }
 
     // ---- Overlay (write-back disk blocks) serialisation ------------------
@@ -3132,10 +3156,29 @@ var SnapshotStore = (() => {
                 incompatStatus("The image loader is unavailable. Nothing was changed.", true);
                 return;
             }
-            DataLoader.mount(result.match.url, bytes);
+            // The first restore was refused before its mutation barrier and
+            // yielded QuickBoot back to the operator. Serialize the supplied
+            // bytes and the replay as one lifecycle operation: otherwise Delete
+            // could retire the image in the gap between DataLoader.mount() and
+            // restoreApply() acquiring its lock.
+            var lifecycleLock = (typeof window !== "undefined")
+                ? window.__yapdpMediaLifecycleLock : null;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                incompatStatus("The media lifecycle lock is unavailable. Nothing was changed.", true);
+                return;
+            }
             var snap = __snapIncompatSnap;
-            hideIncompatibleImageDialog();
-            if (snap && typeof restore === "function") restore(snap);
+            lifecycleLock.runExclusive(function () {
+                if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined") {
+                    CPU.runState = STATE_HALT;
+                }
+                DataLoader.mount(result.match.url, bytes);
+                hideIncompatibleImageDialog();
+                return snap ? restoreApplyUnlocked(snap) : false;
+            }).catch(function (error) {
+                incompatStatus("The supplied disk could not be restored: " +
+                    (error && error.message ? error.message : String(error)), true);
+            });
         };
         reader.readAsArrayBuffer(file);
     }

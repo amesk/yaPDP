@@ -29,8 +29,10 @@ const assert = require("assert");
 
 const ROOT = path.join(__dirname, "..");
 const SOURCE_PATH = path.join(ROOT, "src", "snapshots.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 const SF_SOURCE = fs.readFileSync(path.join(ROOT, "src", "state-format.js"), "utf8");
 const MOUNTMAP_SOURCE = fs.readFileSync(path.join(ROOT, "src", "mountmap.js"), "utf8");
+const SNAPSHOT_SERVICE_SOURCE = fs.readFileSync(path.join(ROOT, "src", "snapshot-service.js"), "utf8");
 
 // ------------------------------------------------------------------
 // Extract the SnapshotStore IIFE (balanced braces)
@@ -159,8 +161,10 @@ function buildSandbox(mountedUrls) {
 }
 
 function loadSnapshotStore(sb) {
+  sb.window.__yapdpMediaLifecycleLock = MediaLifecycleLock.create();
   const code = extractIIFE(fs.readFileSync(SOURCE_PATH, "utf8"), "var SnapshotStore = (() => {");
   vm.createContext(sb);
+  vm.runInContext(SNAPSHOT_SERVICE_SOURCE, sb);
   vm.runInContext(SF_SOURCE, sb);
   sb.StateFormat = vm.runInContext("StateFormat", sb);
   // The REAL registry, as the page loads it (before snapshots.js).
@@ -207,8 +211,16 @@ async function run() {
 
     const snap = await SS.save("teleport");
     snap.mountmap = { rk4: "rk5.dsk" };
-    const ok = await SS.restoreApply(snap);
-    assert.strictEqual(ok, true, "the state applies");
+    const releaseLifecycle = await sb.window.__yapdpMediaLifecycleLock.acquire();
+    const restoring = SS.restoreApply(snap);
+    await Promise.resolve();
+    assert.deepStrictEqual(plain(sb.MountMap.list()), { rk0: "local.dsk" },
+      "restore waits before mutating MountMap while another lifecycle operation owns the lock");
+    assert.deepStrictEqual(providers, [],
+      "restore does not register providers before acquiring the shared lock");
+    releaseLifecycle();
+    const ok = await restoring;
+    assert.strictEqual(ok, true, "the state applies after the lock is released");
 
     assert.deepStrictEqual(tableAtDevices, { rk4: "rk5.dsk" },
       "the restored table was in place before restoreDevices()");

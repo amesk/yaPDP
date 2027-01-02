@@ -48,6 +48,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mute/volume setting when the tab is visible again — no gesture and no restart
   needed. (`src/audio/audio-engine.js`, `docs/AUDIO-ENGINE.md`)
 
+### Fixed
+- **QuickBoot waits for the right prompt in the right boot phase.** A prompt
+  that appears before a guest reaches its system banner cannot trigger a later
+  login step; BSD 2.11 now waits up to 150 seconds for its post-banner getty prompt, rather than
+  falling back to sending credentials after the generic 45-second budget.
+  (`src/step-engine.js`, `src/osboot.js`, `tests/quickboot-wait.test.js`,
+  `tests/osboot.test.js`)
+
+
+- **Operator BREAK follows machine time.** The 150 ms BREAK interval is
+  delivered through the shared device-deadline queue, repeated signals restart
+  the interval, and host pause freezes its remaining time; RESET cancels it.
+  (\`src/devices/dl11.js\`, \`tests/dl11-break.test.js\`)
+
+- **Guest RESET timing now freezes during host pause.** The remaining 60 ms
+  reset interval is preserved across pause/resume, and the guest returns to RUN
+  only from the CPU scheduler's controlled execution context.
+  (`src/pdp11.js`, `tests/cpu-reset-pause.test.js`)
+
+- **Asynchronous disk I/O completions now wake a waiting guest.** Pending
+  `DiskService` callbacks are dispatched by the CPU scheduler while the
+  processor is in `WAIT`, allowing controller completion and interrupt
+  handling to resume the guest without executing machine mutations from an
+  asynchronous provider callback. (`src/pdp11.js`,
+  `tests/disk-callback-wait.test.js`)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

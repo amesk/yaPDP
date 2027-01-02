@@ -128,9 +128,9 @@ function moveSwitch(id, position) { // -1 up  0 centre   1 down  - will move 5/1
 }
 
 function setSwitch(id, weight) {
-  var mask = 1 << weight;
-  CPU.switchRegister ^= mask;
-  moveSwitch(id, (CPU.switchRegister & mask) ? -1 : 0);
+  var value = window.yapdpMachinePanel.toggleDataBit(weight);
+  if (value === false) return;
+  moveSwitch(id, (value & (1 << weight)) ? -1 : 0);
   // Mechanical toggle snick (press + release) so flipping a data/address
   // switch is audible, not just a visual rocker move.
   if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
@@ -145,80 +145,6 @@ function toggleSwitch(id) {
     moveSwitch(id, 0);
     if (typeof window.playPanelRelease === 'function') window.playPanelRelease();
   }, 350);
-}
-
-// ==================================================================
-// Examine / Deposit logic
-// ==================================================================
-
-function examineDeposit(data) {
-  var result, autoMask, trapState;
-  if (data < 0) {
-    autoMask = 1; // Examine auto increment mask
-  } else {
-    autoMask = 2; // Deposit auto increment mask
-  }
-  trapState = CPU.trapPSW;
-  CPU.trapPSW = -2; // Disable trap handling
-  if (panel.rotary0 >= 1 && panel.rotary0 <= 6) { // If a virtual address is selected...
-    if (panel.autoIncr & autoMask) {
-      CPU.displayAddress += 2; // auto increment if applicable
-    }
-    CPU.displayAddress &= 0xffff;
-    CPU.displayAddress |= [0, 0, 0, 0, 0x10000, 0x10000, 0x10000, 0][panel.rotary0];
-    CPU.mmuMode = [0, 0, 1, 3, 3, 1, 0, 0][panel.rotary0];
-    if (data < 0) { // examine (read)
-      result = readWordByVirtual(CPU.displayAddress);
-    } else { // deposit (write)
-      data &= 0xffff; // 16 bits only
-      result = writeWordByVirtual(CPU.displayAddress, data);
-      if (result >= 0) {
-        result = data; // Write return may just be a status
-      }
-    }
-    CPU.displayAddress &= 0xffff;
-  } else { // Physical address stuff...
-    CPU.displayAddress &= 0x3fffff; // 22 bits max
-    if (CPU_TYPE !== 70 && CPU.displayAddress >= IOBASE_18BIT) { // For 18 bit CPU map address to 22 bit
-      CPU.displayAddress |= IOBASE_22BIT;
-    }
-    if (panel.autoIncr & autoMask) {
-      if (CPU.displayAddress >= 017777700 && CPU.displayAddress <= 017777717) {
-        CPU.displayAddress++; // register addresses increment only by 1
-        if (CPU.displayAddress >= 017777720) {
-          CPU.displayAddress = 017777700; // and registers loop around! (!)
-        }
-      } else {
-        CPU.displayAddress += 2; // ordinary increment to next word
-      }
-    }
-    CPU.displayAddress &= 0x3fffff; // 22 bits only
-    if (CPU.displayAddress < IOBASE_UNIBUS && ((CPU.displayAddress & 1) || CPU.displayAddress >= MAX_MEMORY)) {
-      CPU.displayAddress |= 0x400000; // Set ADRS ERR light
-    } else {
-      if (data < 0) { // examine (read)
-        result = readWordByPhysical(CPU.displayAddress);
-      } else { // deposit (write)
-        data &= 0xffff; // 16 bits only
-        result = writeWordByPhysical(CPU.displayAddress, data);
-        if (result >= 0) {
-          result = data; // Write return may just be a status
-        } else {
-          if (CPU.displayAddress == 017777776) { // write to PSW
-            result = readPSW(); // PSW write return is a false error
-          }
-        }
-      }
-    }
-  }
-  CPU.trapPSW = trapState; // Reenable trap handling
-  writePSW(CPU.PSW); // Restore mode (CPU.mmuMode)
-  if (result >= 0) {
-    panel.autoIncr = autoMask; // Set auto increment for next time
-    CPU.displayDataPaths = result;
-  } else {
-    panel.autoIncr = 0;
-  }
 }
 
 // ==================================================================
@@ -293,7 +219,10 @@ function examineDeposit(data) {
     } else {
       // Fallback before pdp11-app.js has loaded (clicks only happen later).
       panel.powerSwitch = position;
-      if (!powerOn) CPU.runState = STATE_HALT;
+      if (!powerOn) {
+        if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+        else CPU.runState = STATE_HALT;
+      }
       if (window.Hum) window.Hum.update();
       if (typeof Config !== 'undefined') Config.set({ powerOn: powerOn });
     }
@@ -428,11 +357,7 @@ function examineDeposit(data) {
   if (rotary0) {
     rotary0.addEventListener('click', function (e) {
       if (typeof window.playSwitchClick === 'function') window.playSwitchClick();
-      if (e.shiftKey) {
-        if (--panel.rotary0 < 0) panel.rotary0 = 7;
-      } else {
-        if (++panel.rotary0 > 7) panel.rotary0 = 0;
-      }
+      window.yapdpMachinePanel.rotate(0, e.shiftKey ? -1 : 1);
       this.style.transform = 'rotate(' + (panel.rotary0 * 45 - 45) + 'deg)';
       panel.autoIncr = 0;
     });
@@ -443,11 +368,7 @@ function examineDeposit(data) {
   if (rotary1) {
     rotary1.addEventListener('click', function (e) {
       if (typeof window.playSwitchClick === 'function') window.playSwitchClick();
-      if (e.shiftKey) {
-        if (--panel.rotary1 < 0) panel.rotary1 = 3;
-      } else {
-        if (++panel.rotary1 > 3) panel.rotary1 = 0;
-      }
+      window.yapdpMachinePanel.rotate(1, e.shiftKey ? -1 : 1);
       this.style.transform = 'rotate(' + (panel.rotary1 * 45 - 45) + 'deg)';
       panel.autoIncr = 0;
     });
@@ -464,7 +385,7 @@ function examineDeposit(data) {
   var lampTest = document.querySelector('.switch.white');
   if (lampTest) {
     lampTest.addEventListener('click', function () {
-      moveSwitch(this, panel.lampTest = 1 - panel.lampTest);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("lampTest"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
       if (!panel.powerSwitch) {
         if (panel.lamp) panel.lamp = 1;
@@ -477,8 +398,7 @@ function examineDeposit(data) {
   if (loadAdrs) {
     loadAdrs.addEventListener('click', function () {
       toggleSwitch(this);
-      CPU.displayAddress = CPU.switchRegister;
-      panel.autoIncr = 0;
+      window.yapdpMachinePanel.loadAddressFromSwitches();
     });
   }
 
@@ -487,9 +407,7 @@ function examineDeposit(data) {
   if (exam) {
     exam.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) examineDeposit(-1);
-      }
+      window.yapdpMachinePanel.examine();
     });
   }
 
@@ -498,9 +416,7 @@ function examineDeposit(data) {
   if (dep) {
     dep.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) examineDeposit(CPU.switchRegister);
-      }
+      window.yapdpMachinePanel.deposit(CPU.switchRegister);
     });
   }
 
@@ -509,13 +425,7 @@ function examineDeposit(data) {
   if (cont) {
     cont.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch && CPU.runState === STATE_HALT) {
-        if (panel.halt) {
-          CPU.runState = STATE_STEP;
-        } else {
-          CPU.runState = STATE_RUN;
-        }
-      }
+      window.yapdpMachinePanel.continue();
     });
   }
 
@@ -523,11 +433,12 @@ function examineDeposit(data) {
   var enableHalt = document.querySelector('[data-action="enableHalt"]');
   if (enableHalt) {
     enableHalt.addEventListener('click', function () {
-      moveSwitch(this, panel.halt = 1 - panel.halt);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("halt"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
       if (!panel.powerSwitch) {
         if (panel.halt) {
-          CPU.runState = STATE_HALT;
+          if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+          else CPU.runState = STATE_HALT;
           // A halted machine must stop producing console output at once.
           flushG60Console();
         }
@@ -541,7 +452,7 @@ function examineDeposit(data) {
   var step = document.querySelector('[data-action="step"]');
   if (step) {
     step.addEventListener('click', function () {
-      moveSwitch(this, panel.step = 1 - panel.step);
+      moveSwitch(this, window.yapdpMachinePanel.toggle("step"));
       if (typeof window.playPanelToggle === 'function') window.playPanelToggle();
     });
   }
@@ -551,15 +462,7 @@ function examineDeposit(data) {
   if (start) {
     start.addEventListener('click', function () {
       toggleSwitch(this);
-      if (!panel.powerSwitch) {
-        if (CPU.runState === STATE_HALT) {
-          iopage.reset();
-          CPU.registerVal[7] = CPU.displayAddress & 0xffff;
-          if (!panel.halt) {
-            CPU.runState = STATE_RUN;
-          }
-        }
-      }
+      window.yapdpMachinePanel.start(CPU.displayAddress);
       // Starting the machine raises the hum back to full level at once.
       if (window.Hum) window.Hum.update();
     });
@@ -574,38 +477,40 @@ function examineDeposit(data) {
   // so a reboot cannot leave the panel inconsistent with the machine — e.g.
   // the ENABLE/HALT switch still in HALT while the RUN light is lit.
   function resetPanelControls() {
-    panel.halt = 0; // ENABLE/HALT switch -> ENABLE (run) position
+    // The controller owns operator-state reset and the CPU-owned switch
+    // register. This DOM adapter only repaints the physical controls and asks
+    // the application power service to synchronize the powered-on state.
+    if (!window.yapdpMachinePanel.resetControls()) {
+      throw new Error('Panel controls could not be reset by the machine adapter');
+    }
+
+    var operatorState = window.yapdpMachinePanel.getState();
+
     var enableHalt = document.querySelector('[data-action="enableHalt"]');
-    if (enableHalt) moveSwitch(enableHalt, 0);
+    if (enableHalt) moveSwitch(enableHalt, operatorState.halt);
 
-    panel.step = 0; // S INST/S BUS switch -> S INST position
     var step = document.querySelector('[data-action="step"]');
-    if (step) moveSwitch(step, 0);
+    if (step) moveSwitch(step, operatorState.step);
 
-    panel.lampTest = 0; // LAMP TEST switch -> off
     var lampTest = document.querySelector('.switch.white');
-    if (lampTest) moveSwitch(lampTest, 0);
+    if (lampTest) moveSwitch(lampTest, operatorState.lampTest);
 
-    CPU.switchRegister = 0; // Data/address switches -> all cleared
     document.querySelectorAll('.switch[data-weight]').forEach(function (el) {
       moveSwitch(el, 0);
     });
 
-    panel.rotary0 = 0; // Rotary switches -> position 0
-    panel.rotary1 = 0;
-    panel.autoIncr = 0;
     var rotary0 = document.querySelector('.rotaryTopPanel .rotarySwitch');
-    if (rotary0) rotary0.style.transform = 'rotate(-45deg)';
+    if (rotary0) rotary0.style.transform = 'rotate(' + (operatorState.rotary0 * 45 - 45) + 'deg)';
     var rotary1 = document.querySelector('.rotaryBottomPanel .rotarySwitch');
-    if (rotary1) rotary1.style.transform = 'rotate(-45deg)';
+    if (rotary1) rotary1.style.transform = 'rotate(' + (operatorState.rotary1 * 45 - 45) + 'deg)';
 
     // Processor state is reset by boot() itself, which performs a full
     // virtual power cycle (registers, PSW, MMU) while preserving main memory.
-    // The panel only resets the switches and the power lock.
-
+    // The panel only resets operator controls; reboot orchestration remains
+    // in doReboot() and power/configuration effects remain in Machine Control.
+    //
     // Power lock -> RUN position (powered on). skipAutoBoot: doReboot() starts
-    // the bootstrap itself, so resetting the panel must not trigger the
-    // auto-boot option again.
+    // the bootstrap itself, so resetting the panel must not trigger auto-boot.
     setPowerState('run', true);
 
     // Reflect the powered-on RUN state in the ambient hum immediately.
@@ -650,7 +555,8 @@ function examineDeposit(data) {
       // No bootstrap: halt the CPU so the machine really rests. Without this,
       // a bootstrap already loaded in RAM (e.g. from an earlier boot) would
       // keep running and print its prompt again.
-      CPU.runState = STATE_HALT;
+      if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+      else CPU.runState = STATE_HALT;
     }
   }
 

@@ -109,6 +109,8 @@ var StepEngine = (function () {
     // detect "login:" etc. instead of guessing timings.
     var MAX_BUFFER = 4096;
     var outputBuffer = "";
+    // Absolute output position distinguishes fresh prompts from earlier phases.
+    var outputPosition = 0;
 
     // Wait budget for a prompt; after this the step is sent anyway so the
     // sequence never stalls on a guest that does not print the expected text.
@@ -121,6 +123,7 @@ var StepEngine = (function () {
 
     function pushOutput(ch) {
         outputBuffer += String.fromCharCode(ch & 0x7F);
+        outputPosition++;
         if (outputBuffer.length > MAX_BUFFER) {
             outputBuffer = outputBuffer.slice(outputBuffer.length - MAX_BUFFER);
         }
@@ -132,6 +135,29 @@ var StepEngine = (function () {
 
     function outputContains(needle) {
         return !!needle && outputBuffer.indexOf(needle) !== -1;
+    }
+
+    function outputMark() {
+        return outputPosition;
+    }
+
+    function outputContainsSince(needle, mark) {
+        if (!needle) return false;
+        var bufferStart = outputPosition - outputBuffer.length;
+        var offset = Math.max(0, (Number(mark) || 0) - bufferStart);
+        return outputBuffer.indexOf(needle, offset) !== -1;
+    }
+
+    function outputContainsAfterSince(needle, after, mark) {
+        if (!needle || !after) return false;
+        var bufferStart = outputPosition - outputBuffer.length;
+        var offset = Math.max(0, (Number(mark) || 0) - bufferStart);
+        // A guest may print the same phase banner more than once (for
+        // example, before and after an automatic reboot). Only prompts after
+        // the most recent occurrence belong to the current phase.
+        var anchor = outputBuffer.lastIndexOf(after);
+        return anchor >= offset &&
+            outputBuffer.indexOf(needle, anchor + after.length) !== -1;
     }
 
     // ------------------------------------------------------------------
@@ -213,9 +239,15 @@ var StepEngine = (function () {
 
     // Wait for a prompt to appear in the console output, then send the step.
     // Calls onDone() when the step is sent, or onCancel() when cancelled.
-    function waitForPrompt(step, ctx, onDone, onCancel) {
+    function waitForPrompt(step, ctx, onDone, onCancel, sequenceOutputMark) {
         var startedAt = logicalNow();
-        var waitTimeoutMs = ctx.waitTimeoutMs || WAIT_TIMEOUT_MS;
+        // A phase marker may have appeared after this sequence began but before
+        // this particular prompt wait. Keep ordinary prompts scoped to the wait.
+        var outputStartedAt = outputMark();
+        var phaseOutputMark = (sequenceOutputMark === undefined || sequenceOutputMark === null)
+            ? outputStartedAt : sequenceOutputMark;
+        var waitTimeoutMs = (step.waitTimeoutMs !== undefined)
+            ? step.waitTimeoutMs : (ctx.waitTimeoutMs || WAIT_TIMEOUT_MS);
         var waitPollMs = ctx.waitPollMs || WAIT_POLL_MS;
 
         function poll() {
@@ -223,8 +255,10 @@ var StepEngine = (function () {
                 if (typeof onCancel === "function") onCancel();
                 return;
             }
-            if (outputContains(step.waitFor) ||
-                logicalNow() - startedAt > waitTimeoutMs) {
+            var promptSeen = step.waitForAfter
+                ? outputContainsAfterSince(step.waitFor, step.waitForAfter, phaseOutputMark)
+                : outputContainsSince(step.waitFor, outputStartedAt);
+            if (promptSeen || logicalNow() - startedAt > waitTimeoutMs) {
                 // Prompt seen (or timed out): optionally settle, then send the
                 // input and move on.
                 var settle = step.wait || 0;
@@ -257,6 +291,9 @@ var StepEngine = (function () {
     //   waitTimeoutMs   — number, optional, default 45000
     //   waitPollMs      — number, optional, default 200
     function runSteps(steps, ctx) {
+        // The sequence starts after its caller has cleared stale console output.
+        // Phase anchors can arrive between two steps, before a later wait begins.
+        var sequenceOutputMark = outputMark();
         return new Promise(function (resolve) {
             var stepIndex = 0;
 
@@ -290,7 +327,7 @@ var StepEngine = (function () {
                         next();
                     }, function () {
                         resolve();
-                    });
+                    }, sequenceOutputMark);
                 } else {
                     scheduleTimeout(function () {
                         if (typeof ctx.isCancelled === "function" && ctx.isCancelled()) {
@@ -307,13 +344,16 @@ var StepEngine = (function () {
     }
 
     // ------------------------------------------------------------------
-    // Install the console output hook
+    // Install the console output observer
     // ------------------------------------------------------------------
-    // Capture console output for prompt-waiting steps (called by the machine).
-    // In-page feature: install through the internal bridge; falls back to
-    // the legacy window.__consoleOutputHook surface when no bridge exists.
+    // Prefer the adapter-owned observer API: it has an independent lifetime
+    // and queued delivery, so StepEngine cannot displace legacy tooling hooks.
+    // Keep the old bridge/property path for older hosts that lack subscribeOutput.
     var bridge = (typeof window !== "undefined") ? window.__yapdpBridge : null;
-    if (bridge && bridge.setOutputHook) {
+    var outputObserverDisposer = null;
+    if (bridge && typeof bridge.subscribeOutput === "function") {
+        outputObserverDisposer = bridge.subscribeOutput(pushOutput, 0);
+    } else if (bridge && bridge.setOutputHook) {
         bridge.setOutputHook(pushOutput);
     } else if (typeof window !== "undefined") {
         window.__consoleOutputHook = pushOutput;
@@ -325,8 +365,19 @@ var StepEngine = (function () {
         clearConsole: clearConsole,
         clearOutput: clearOutput,
         outputContains: outputContains,
+        outputMark: outputMark,
+        outputContainsSince: outputContainsSince,
+        outputContainsAfterSince: outputContainsAfterSince,
         sendBytes: sendBytes,
         runSteps: runSteps,
+        // Release the adapter-owned observer when the host tears down the
+        // StepEngine instance. Safe to call more than once.
+        disposeOutputObserver: function () {
+            if (outputObserverDisposer) {
+                outputObserverDisposer();
+                outputObserverDisposer = null;
+            }
+        },
         WAIT_TIMEOUT_MS: WAIT_TIMEOUT_MS,
         WAIT_POLL_MS: WAIT_POLL_MS,
     };

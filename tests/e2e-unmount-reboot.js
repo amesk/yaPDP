@@ -408,6 +408,36 @@ async function main() {
         h.check("the dropped image binds to a drive",
             bound === "ok" && st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE,
             bound + " " + JSON.stringify(st.mountMap));
+
+        // Detach is only a binding change: the loaded bytes and library copy
+        // remain. Eject is a separate operation that drops only machine bytes.
+        h.check("Detach removes the binding without ejecting the loaded image",
+            (await detachDrive(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("a detached image remains loaded and stored",
+            st.mountMap[LOCAL_DRIVE] === undefined &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1,
+            JSON.stringify(st));
+        h.check("Eject is offered for a loaded unbound image",
+            (await unmount(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("Eject drops machine bytes but preserves the library copy",
+            st.mounted.indexOf(LOCAL_IMAGE) === -1 &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.mountMap[LOCAL_DRIVE] === undefined,
+            JSON.stringify(st));
+
+        h.check("the dropped image can be mounted again after Eject",
+            (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
+        await sleep(500);
+        st = await machineState(page);
+        h.check("remount after Eject restores the binding and machine bytes",
+            st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1,
+            JSON.stringify(st));
         h.check("the dropped image can be unmounted",
             (await unmount(page, LOCAL_IMAGE)) === "ok");
         await sleep(1000);
@@ -511,7 +541,81 @@ async function main() {
         h.check("Delete asks for confirmation",
             await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
             JSON.stringify(await machineState(page)));
+
+        // The confirmation is a delayed operator action. If the image is
+        // assigned after the dialog opens, confirming must re-check the live
+        // binding instead of deleting a medium that is now in a drive.
+        h.check("the image can be assigned while confirmation is open",
+            (await bindDrive(page, LOCAL_IMAGE, LOCAL_DRIVE)) === "ok");
+        await sleep(500);
+        // Confirm the already-open dialog after the binding has changed.
         await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
+        await sleep(100);
+        st = await machineState(page);
+        h.check("a stale delete confirmation cannot erase a newly assigned image",
+            st.mountMap[LOCAL_DRIVE] === LOCAL_IMAGE &&
+                st.libraryOptions.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.mounted.indexOf(LOCAL_IMAGE) !== -1 &&
+                st.deleteDialogShown === false,
+            JSON.stringify(st));
+
+        h.check("the image can be detached after stale confirmation is refused",
+            (await unmount(page, LOCAL_IMAGE)) === "ok");
+        await sleep(500);
+        await selectMounted(page, LOCAL_IMAGE);
+        st = await machineState(page);
+        h.check("Delete is offered again after the image is detached",
+            st.deleteEnabled === true && st.mountMap[LOCAL_DRIVE] === undefined,
+            JSON.stringify(st));
+        await page.evaluate(() => document.getElementById("mounted-delete").click());
+        h.check("a fresh Delete confirmation opens after detach",
+            await h.waitFor(async () => (await machineState(page)).deleteDialogShown, 5000),
+            JSON.stringify(await machineState(page)));
+        // Hold a real provider write-back in flight across the destructive
+        // boundary. Delete must pause the guest and wait for it before clearing
+        // the overlay and retiring the provider.
+        const pendingDeleteFlush = await page.evaluate((url) => {
+            const disk = window.__coreMachine && window.__coreMachine.disk;
+            const drive = disk && disk.drives[url];
+            if (!drive) throw new Error("detached image provider is unavailable");
+            const originalWriteBlock = drive.provider.writeBlock;
+            if (typeof originalWriteBlock !== "function") {
+                throw new Error("detached image provider has no writeBlock");
+            }
+            window.__releaseDeleteFlush = null;
+            drive.provider.writeBlock = function (block, bytes) {
+                return new Promise((resolve, reject) => {
+                    window.__releaseDeleteFlush = async function () {
+                        try { await originalWriteBlock(block, bytes); resolve(); }
+                        catch (error) { reject(error); throw error; }
+                    };
+                });
+            };
+            drive.cache[0] = new Uint16Array(65536);
+            drive.cache[0][0] = 0x5A5A;
+            drive.dirty.add(0);
+            drive.dirtyVersions.set(0, (drive.dirtyVersions.get(0) || 0) + 1);
+            disk.flushDrive(url);
+            return { hasDrive: disk.hasDrive(url), dirty: disk.dirtyBlockCount(url),
+                pendingFlushes: disk.pendingFlushCount() };
+        }, LOCAL_IMAGE);
+        h.check("detached image has an in-flight dirty write before deletion",
+            pendingDeleteFlush.hasDrive && pendingDeleteFlush.dirty === 1 &&
+                pendingDeleteFlush.pendingFlushes === 1,
+            JSON.stringify(pendingDeleteFlush));
+        await page.evaluate(() => document.getElementById("imagedelete-confirm").click());
+        h.check("Delete holds a host pause while the provider write is pending",
+            await h.waitFor(async () => page.evaluate(() =>
+                !!(window.EmulationControl && window.EmulationControl.isPaused())), 5000),
+            "emulation pause was not acquired");
+        await page.evaluate(async () => {
+            if (typeof window.__releaseDeleteFlush !== "function") {
+                throw new Error("pending provider write was not reached");
+            }
+            const release = window.__releaseDeleteFlush;
+            window.__releaseDeleteFlush = null;
+            await release();
+        });
         h.check("the deleted image leaves the library",
             await h.waitFor(async () => {
                 const s = await machineState(page);
@@ -519,6 +623,33 @@ async function main() {
                     s.mounted.indexOf(LOCAL_IMAGE) === -1;
             }, 15000),
             JSON.stringify(await machineState(page)));
+
+        // A delayed periodic flush after Delete must be harmless: the provider
+        // record and its dirty cache must already have been retired.
+        const deletedProvider = await page.evaluate(async (url) => {
+            const machine = window.__coreMachine;
+            const store = window.DiskStore;
+            if (!machine || !machine.disk || !store) {
+                throw new Error("core machine / DiskStore diagnostics are unavailable");
+            }
+            const disk = machine.disk;
+            const existedBefore = disk.hasDrive(url);
+            if (existedBefore) await disk.flushDrive(url);
+            return {
+                existedBefore,
+                existsAfter: disk.hasDrive(url),
+                dirtyAfterFlush: disk.dirtyBlockCount(url),
+                overlayBlocks: store.changedBlockCount(url),
+                dataLoaderHasBytes: DataLoader.has(url)
+            };
+        }, LOCAL_IMAGE);
+        h.check("image deletion retires its DiskService provider record",
+            !deletedProvider.existsAfter, JSON.stringify(deletedProvider));
+        h.check("a late dirty flush cannot recreate the deleted image overlay",
+            deletedProvider.overlayBlocks === 0 &&
+                deletedProvider.dirtyAfterFlush === 0 &&
+                deletedProvider.dataLoaderHasBytes === false,
+            JSON.stringify(deletedProvider));
         h.check("the deleted image loses its drive binding",
             (await machineState(page)).mountMap[LOCAL_DRIVE] === undefined,
             JSON.stringify(await machineState(page)));

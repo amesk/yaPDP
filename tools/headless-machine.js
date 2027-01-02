@@ -200,6 +200,13 @@ async function bootHeadless(opts = {}) {
   load(sb, "assets/vendor/fzstd.js");
   load(sb, "src/pdp11-panel.js");
   load(sb, "src/bootcode.js");
+  load(sb, "src/core/host-scheduler.js");
+  load(sb, "src/core/cpu-runtime-driver.js");
+  load(sb, "src/core/machine-control.js");
+  load(sb, "src/panel/panel-state.js");
+  load(sb, "src/panel/panel-controller.js");
+  load(sb, "src/panel/panel-telemetry.js");
+  load(sb, "src/core/front-panel-memory.js");
   load(sb, "src/pdp11.js");
   load(sb, "src/fpp.js");
 
@@ -498,6 +505,8 @@ async function bootHeadless(opts = {}) {
 
   // --- sandbox iopage adapter: the CPU's only view of the I/O page ---
   sb.iopage = {
+    // CPU scheduler and device deadlines share the machine IO clock.
+    now: () => io.now(),
     access: (pa, d, b) => machine.bus.access(pa, d, b),
     poll: () => machine.bus.poll(),
     reset: () => machine.bus.reset(),
@@ -630,13 +639,16 @@ async function bootHeadless(opts = {}) {
       getTtyOut: (unit) => (ttys[unit] ? ttys[unit].getOut() : ""),
       evalIn: (code) => vm.runInContext(code, sb),
       machine,
+      // Guest CPU commands, independent of the browser panel adapter.
+      machineControl: sb.window.yapdpMachineControl,
     // The CPU VM context — tests that preset Boot ROM globals after a boot
     // (a manual BOOT replayed by 'last') assign them here.
     sandbox: sb,
     // The (possibly written-back) boot image — pass to a later
     // bootHeadless({ imageBytes }) to continue from guest writes.
     imageBytes: raw,
-    halt: () => vm.runInContext("CPU.runState = CPU.STATE_HALT", sb),
+    // Preserve the convenience helper as an alias of the shared guest command contract.
+    halt: sb.window.yapdpMachineControl.halt,
   };
 }
 

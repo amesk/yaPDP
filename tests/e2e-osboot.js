@@ -79,7 +79,7 @@ const GUESTS = [
     // BSD 2.11 runs on a VT100 console now (1980-81, two years after the VT100).
     { device: "rp1",   name: "BSD 2.11",
         cfg: { consoleType: "vt100", printer: true, vt11: false },
-        readyWhen: "#", readyAfter: "login:", timeout: 180000 },
+        readyWhen: "#", readyAfter: "login:", timeout: 240000 },
     // RSTS/E v9.6 moved to a VT100 console (1982, four years after the VT100).
     { device: "rp2",   name: "RSTS/E v9.6",
         cfg: { consoleType: "vt100", printer: true, vt11: false },

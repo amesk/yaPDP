@@ -346,6 +346,25 @@ function model33UpperOnly(ch, upperCaseOnly) {
   return ch;
 }
 
+// Resolve Model 33 text-input routing without physical-key mechanics.
+// The caller supplies snapshots of CCU mode and Upper-Case-Only configuration.
+// This pure policy has no punch, modifier, repeat or bell side effects.
+function model33TextInputPolicy(text, mode, upperCaseOnly) {
+  if (mode !== 'off' && mode !== 'local' && mode !== 'line') {
+    throw new RangeError("invalid Model 33 CCU mode: " + mode);
+  }
+  if (mode === 'off') {
+    return { accepted: false, route: 'off', text: '' };
+  }
+  text = String(text).replace(/\r\n/g, "\r").replace(/\n/g, "\r");
+  if (upperCaseOnly) {
+    text = text.replace(/[a-z]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 0x20);
+    });
+  }
+  return { accepted: true, route: mode, text: text };
+}
+
 // Map a Model 33 key definition plus the current modifier state to the
 // byte it produces. `def` carries: code (base byte), shiftCode,
 // ctrlCode and `special` (esc|lf|cr|del|space|hereis|break|rept|ctrl|
@@ -809,9 +828,16 @@ var g60Keyboard = (function () {
       pane.addEventListener('paste', function (e) {
         e.preventDefault();
         var text = (e.clipboardData || window.clipboardData).getData('text');
-        // Route through the shared PasteUtil helper (CR/LF -> CR, 7-bit bytes);
-        // unit 0 is the operator console teletype.
-        if (text) PasteUtil.pasteIntoUnit(0, text);
+        // Model 33 Paste is Text Input, not a burst of physical key events:
+        // it obeys the captured CCU route and never punches or rings the bell.
+        if (text) {
+          try {
+            getPasteTextInputServices().pasteText(text, { profile: 'model33' })
+              .catch(reportPasteTextInputError);
+          } catch (error) {
+            reportPasteTextInputError(error);
+          }
+        }
       });
     }
   }
@@ -897,7 +923,7 @@ var g60Keyboard = (function () {
 // Routes physical keyboard input to a given VT52 unit while its page is
 // active. The global handler pattern keeps input consistent across the
 // console VT52 and every user terminal page.
-function installVT52Keyboard(unit, pageId) {
+function installVT52Keyboard(unit, pageId, dialect) {
   document.addEventListener('keydown', function (e) {
     if (/^(input|textarea)$/i.test(e.target.tagName)) return;
 
@@ -931,19 +957,23 @@ function installVT52Keyboard(unit, pageId) {
     if (code === 13) { sendToUnit([13]); e.preventDefault(); return; }
     if (code === 8) { sendToUnit([8]); e.preventDefault(); return; }
 
-    // Ctrl+V: paste from the native clipboard into the terminal. In canvas mode
-    // the browser has no native paste shortcut (focus sits on the canvas), so
-    // read the clipboard explicitly and feed the bytes through the receive
-    // queue with CR/LF normalization. In text mode this handler never runs
-    // (focus is on the textarea), where the native paste event is used instead.
+    // Ctrl+V: canvas mode has no editable target for the browser's native paste
+    // action, so read the clipboard explicitly. The shared Text Input adapter
+    // snapshots this terminal's policy before invoking the asynchronous read;
+    // text mode uses the native textarea paste event below.
     if (e.ctrlKey && !e.altKey && (e.key === 'v' || e.key === 'V' || code === 86)) {
       e.preventDefault();
       if (typeof navigator !== 'undefined' && navigator.clipboard &&
           typeof navigator.clipboard.readText === 'function') {
-        navigator.clipboard.readText().then(function (text) {
-          // PasteUtil normalizes CR/LF to CR and routes the bytes to the unit.
-          PasteUtil.pasteIntoUnit(unit, text);
-        }).catch(function () { /* clipboard permission denied: ignore */ });
+        try {
+          getPasteTextInputServices().readText(function () {
+            return navigator.clipboard.readText();
+          }, { unit: unit, dialect: dialect }).catch(function () {
+            // Preserve the canvas shortcut's existing quiet permission-denied behavior.
+          });
+        } catch (error) {
+          reportPasteTextInputError(error);
+        }
       }
       return;
     }
@@ -999,13 +1029,21 @@ function installVT52Keyboard(unit, pageId) {
     }
   });
 
-  // Paste handler for this VT52 page's canvas
+  // Direct paste events on the canvas use the same Text Input policy and
+  // pause-aware coordinator as Ctrl+V and native textarea paste.
   var crt = document.querySelector('#' + pageId + ' canvas');
   if (crt) {
     crt.addEventListener('paste', function (e) {
       e.preventDefault();
       var text = (e.clipboardData || window.clipboardData).getData('text');
-      if (text) PasteUtil.pasteIntoUnit(unit, text);
+      if (text) {
+        try {
+          getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })
+            .catch(reportPasteTextInputError);
+        } catch (error) {
+          reportPasteTextInputError(error);
+        }
+      }
     });
   }
 }
@@ -1095,6 +1133,167 @@ var TERMINAL_DIALECTS = {
   }
 };
 
+//
+// Shared operator Text Input services. The adapter/coordinator are page-lifetime
+// objects because EmulationControl registrations are keyed by handler name;
+// each paste operation carries its own terminal/unit request and captures an
+// immutable encoding context synchronously.
+//
+var pasteTextInputServices = null;
+
+function capturePasteTextInputContext(request) {
+  request = request || {};
+
+  // The Model 33 is the operator console, not a VT-family terminal. Capture
+  // its CCU and configured text policy at the paste gesture, before encoding.
+  if (request.profile === 'model33') {
+    var config = (typeof Config !== 'undefined' && Config &&
+      typeof Config.get === 'function') ? Config.get() : null;
+    return Object.freeze({
+      unit: 0,
+      profile: 'model33',
+      mode: window.ttyMode,
+      upperCaseOnly: !!(config && config.upperCaseOnly)
+    });
+  }
+
+  var unit = request.unit;
+  var dialect = request.dialect;
+  if (!Number.isInteger(unit) || unit < 0 || unit > 2) {
+    throw new RangeError("Paste terminal unit must be 0, 1 or 2");
+  }
+  if (dialect !== 'vt52' && dialect !== 'vt100' && dialect !== 'ie15') {
+    throw new RangeError("Unsupported Paste terminal dialect");
+  }
+
+  var registry = window.yapdpCore && window.yapdpCore.terminals;
+  var terminal = registry && registry.get(unit);
+  if (!terminal) throw new Error("Paste terminal is not initialized for unit " + unit);
+
+  var context = { unit: unit, dialect: dialect };
+  if (dialect === 'ie15') {
+    context.layout = terminal.kbdCyrillic ? 'rus' : 'lat';
+    context.n2 = !!terminal.n2;
+  }
+  return Object.freeze(context);
+}
+
+function encodePasteTextInput(text, context) {
+  if (!context) throw new TypeError("Paste encoding context is required");
+  if (context.profile === 'model33') {
+    var decision = model33TextInputPolicy(text, context.mode, context.upperCaseOnly);
+    return {
+      accepted: decision.accepted,
+      route: decision.route,
+      bytes: window.PasteUtil.textToBytes(decision.text, true)
+    };
+  }
+  if (context.dialect === 'ie15') {
+    var dialects = window.yapdpDialects;
+    var ie15 = dialects && dialects.IE15;
+    if (!ie15 || typeof ie15.encodeText !== 'function') {
+      throw new Error("15IE Text Input encoder is unavailable");
+    }
+    return ie15.encodeText(text, context.layout, context.n2);
+  }
+  if (context.dialect === 'vt52' || context.dialect === 'vt100') {
+    return window.PasteUtil.textToBytes(text, true);
+  }
+  throw new RangeError("Unsupported Paste terminal dialect");
+}
+
+function getPasteTextInputServices() {
+  if (pasteTextInputServices) return pasteTextInputServices;
+
+  var bridge = window.__yapdpBridge;
+  var control = window.EmulationControl;
+  if (!bridge || typeof bridge.dlReceiveQueue !== 'function' ||
+      typeof bridge.cancelInput !== 'function' ||
+      typeof bridge.subscribeInputQueueDrained !== 'function') {
+    throw new Error("The browser DL11 Text Input bridge is unavailable");
+  }
+  if (!control || typeof control.isPaused !== 'function' ||
+      typeof control.register !== 'function') {
+    throw new Error("EmulationControl is unavailable for Text Input");
+  }
+  if (!window.PasteCoordinator || !window.PasteClipboardAdapter) {
+    throw new Error("Paste Text Input modules are not loaded");
+  }
+
+  var isPaused = function () { return control.isPaused(); };
+  var registerPauseHandler = function (name, handler) {
+    return control.register(name, handler);
+  };
+  var coordinator = window.PasteCoordinator.create({
+    isPaused: isPaused,
+    registerPauseHandler: registerPauseHandler,
+    enqueue: function (unit, bytes, owner) {
+      return bridge.dlReceiveQueue(unit, bytes, owner);
+    },
+    cancelInput: function (unit, owner) {
+      return bridge.cancelInput(unit, owner);
+    },
+    subscribeQueueDrained: function (fn, unit) {
+      return bridge.subscribeInputQueueDrained(fn, unit);
+    }
+  });
+
+  var adapter;
+  try {
+    adapter = window.PasteClipboardAdapter.create({
+      isPaused: isPaused,
+      registerPauseHandler: registerPauseHandler,
+      captureContext: capturePasteTextInputContext,
+      encodeText: encodePasteTextInput,
+      deliver: function (context, encoded) {
+        if (context.profile === 'model33') {
+          if (!encoded.accepted) {
+            return Promise.resolve({ status: "rejected", reason: "off", count: 0 });
+          }
+          if (encoded.route === 'local') {
+            if (typeof g60Console === 'undefined' || !g60Console ||
+                typeof g60Console.writeChar !== 'function') {
+              throw new Error("Model 33 local paper output is unavailable");
+            }
+            return coordinator.paste({
+              unit: 0,
+              route: "local",
+              bytes: encoded.bytes,
+              localWriter: function (code) { g60Console.writeChar(code); }
+            });
+          }
+          return coordinator.paste({ unit: 0, bytes: encoded.bytes });
+        }
+        return coordinator.paste({ unit: context.unit, bytes: encoded });
+      }
+    });
+  } catch (error) {
+    coordinator.dispose();
+    throw error;
+  }
+
+  pasteTextInputServices = {
+    pasteText: function (text, request) {
+      return adapter.pasteText(text, request);
+    },
+    readText: function (readText, request) {
+      return adapter.read(readText, request);
+    },
+    dispose: function () {
+      adapter.dispose();
+      coordinator.dispose();
+      pasteTextInputServices = null;
+    }
+  };
+  return pasteTextInputServices;
+}
+
+function reportPasteTextInputError(error) {
+  if (window.console && typeof window.console.error === 'function') {
+    window.console.error("Text Input paste failed:", error);
+  }
+}
+
 /**
  * rigDialect(rig) — which terminal a rig shows, from the rig itself.
  *
@@ -1141,6 +1340,20 @@ function installCanvasMobileKeyboard(unit, canvas, pageId) {
   if (!canvas || canvas.__yapdpMobileBridge) return;
   var bridge = MobileInput.create({
     onBytes: function (bytes) { bridgeSendToUnit(unit, bytes); },
+    // Clipboard paste is Text Input, not physical typing. Resolve the current
+    // rig dialect at the gesture so a rebuilt terminal cannot retain stale
+    // encoding policy in this page-lifetime mobile bridge.
+    onPasteText: function (text) {
+      var rig = canvas.closest ? canvas.closest('.vt52-rig') : null;
+      var dialect = rig && rig.dataset && rig.dataset.dialect
+        ? rig.dataset.dialect : 'vt52';
+      try {
+        getPasteTextInputServices().pasteText(text, { unit: unit, dialect: dialect })
+          .catch(reportPasteTextInputError);
+      } catch (error) {
+        reportPasteTextInputError(error);
+      }
+    },
     // A dialect with an auto RUS/LAT follow (the 15IE) encodes each typed
     // character itself, so the on-screen keyboard sends KOI-7 bytes instead of
     // the masked `ch & 0x7F` (`0x441 & 0x7F` was a Latin 'A'). Resolved from
@@ -1258,13 +1471,20 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
     n2Mode: !!(cfg && (Array.isArray(cfg.ie15N2) ? cfg.ie15N2[unit] : cfg.ie15N2))
   });
 
-  // Intercept the native paste in the textarea (which would otherwise edit the
-  // textarea DOM) and feed the emulator the clipboard bytes through the shared
-  // PasteUtil helper (CR/LF normalization + DL11 receive-queue routing).
+  // Native textarea paste is operator Text Input: capture this terminal's
+  // profile/layout now, encode through its text policy, then deliver with
+  // pause-aware bounded DL11 backpressure. Canvas Ctrl+V remains a separate
+  // migration stage.
   textarea.addEventListener('paste', function (e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text');
-    if (text) PasteUtil.pasteIntoUnit(unit, text);
+    if (!text) return;
+    try {
+      getPasteTextInputServices().pasteText(text, { unit: unit, dialect: kind })
+        .catch(reportPasteTextInputError);
+    } catch (error) {
+      reportPasteTextInputError(error);
+    }
   });
 
   // Allow the native context menu on this textarea only, so right-click paste
@@ -1308,7 +1528,7 @@ function initVT52Page(unit, pageId, canvasId, textareaId, dialect) {
   textarea.addEventListener('click', onScreenClick);
 
   // Install keyboard handler for this page.
-  installVT52Keyboard(unit, pageId);
+  installVT52Keyboard(unit, pageId, kind);
 
   // Force terminal into screen mode with the right element visible immediately.
   // Without this, the terminal starts in hardcopy mode (output to the textarea)
@@ -2166,7 +2386,8 @@ function applyMachinePower(powerOn, skipAutoBoot) {
   var wasOn = panel.powerSwitch >= 0;
   panel.powerSwitch = powerOn ? 0 : -1;
   if (!powerOn && typeof CPU !== 'undefined') {
-    CPU.runState = STATE_HALT;
+    if (window.yapdpMachineControl) window.yapdpMachineControl.halt();
+    else CPU.runState = STATE_HALT;
   }
   var key = document.getElementById('key');
   if (key) key.style.transform = 'rotate(' + (panel.powerSwitch * 90 - 45) + 'deg)';

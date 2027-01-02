@@ -51,6 +51,19 @@ const {
     typeOnKeyboard,
 } = require("./e2e-teletype-harness.js");
 
+async function pasteOnTeletype(page, text) {
+    return page.evaluate(value => {
+        const pane = document.getElementById("punchkeypane");
+        if (!pane) return false;
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", {
+            value: { getData: type => type === "text" ? value : "" }
+        });
+        pane.dispatchEvent(event);
+        return event.defaultPrevented;
+    }, text);
+}
+
 async function main() {
     const server = await ensureServer();
     const browser = await puppeteer.launch({
@@ -161,6 +174,17 @@ async function main() {
         check("no output reaches the guest while OFF",
             outLenAfter === outLenBefore,
             "output: " + outLenBefore + " -> " + outLenAfter);
+
+        const offPastePaperBefore = (await paperText(page)).length;
+        const offPasteOutputBefore = await outputLength(page);
+        const offPastePrevented = await pasteOnTeletype(page, "OFF PASTE");
+        await sleep(500);
+        check("Model 33 Paste prevents native insertion while CCU is OFF",
+            offPastePrevented);
+        check("Model 33 Paste is rejected while CCU is OFF",
+            (await paperText(page)).length === offPastePaperBefore &&
+            (await outputLength(page)) === offPasteOutputBefore);
+
         // restore LINE for any later manual inspection
         await page.evaluate(() => {
             const line = document.querySelector('[data-tty-mode="line"]');
@@ -185,10 +209,30 @@ async function main() {
         check("LOCAL does not deliver to the guest",
             outLenA2 === outLenB2,
             "output: " + outLenB2 + " -> " + outLenA2);
+
+        const localPastePaperBefore = (await paperText(page)).length;
+        const localPasteOutputBefore = await outputLength(page);
+        const localPastePrevented = await pasteOnTeletype(page, "LOCAL PASTE");
+        check("Model 33 LOCAL Paste prevents native insertion", localPastePrevented);
+        check("Model 33 LOCAL Paste prints on the paper",
+            await waitFor(async () =>
+                (await paperText(page)).length > localPastePaperBefore, 15000),
+            "paper tail: " + JSON.stringify((await paperText(page)).slice(-50)));
+        check("Model 33 LOCAL Paste does not reach the guest",
+            await outputLength(page) === localPasteOutputBefore);
+
         await page.evaluate(() => {
             const line = document.querySelector('[data-tty-mode="line"]');
             if (line) line.click();
         });
+
+        const linePasteBefore = await paperCount(page, "FREE BLOCKS");
+        const linePastePrevented = await pasteOnTeletype(page, "DIR SYS*.*\r");
+        check("Model 33 LINE Paste prevents native insertion", linePastePrevented);
+        check("Model 33 LINE Paste is echoed and executed",
+            await waitFor(async () =>
+                (await paperCount(page, "FREE BLOCKS")) > linePasteBefore, 60000),
+            "FREE BLOCKS count: " + (await paperCount(page, "FREE BLOCKS")));
 
         // ---- 7. Force PDP Output Uppercase (CONFIG, ON by default) ------
         // A real Model 33 ASR print mechanism has no lower-case type: lower-case

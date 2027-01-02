@@ -111,10 +111,16 @@
     var tapeBytes = null; // Uint8Array of the loaded tape
     var pos = 0;          // index of the next byte to read
     var timer = null;     // START-mode feed timer
+    var timerDueAt = 0;   // wall-clock deadline for the START timer
+    var pausedStartRemaining = null;
+    var restoredStartWaitMs = null;
     var lastFeed = 0;     // timestamp of the last fed byte (AUTO pacing)
     var pendingAuto = false; // an AUTO feed is owed (pacing delay running)
     var autoTimer = null; // AUTO pacing timer (separate from START motor timer)
     var autoDueAt = 0;    // wall-clock deadline for the pending AUTO feed
+    var pausedAutoRemaining = null;
+    var readerEmulationPaused = false;
+    var readerPausedAt = 0;
     var restoredAutoWaiting = false; // AUTO/LINE snapshot awaiting DL11 drain
 
     /**
@@ -302,16 +308,17 @@
         pos = 0;
     }
 
-    function startTimer() {
+    function startTimer(firstDelay) {
         stopTimer();
-        if (!hasTape()) return;
-        // A self-re-scheduling timer so currentDelay() is re-read on every tick:
-        // switching the CONFIG teletype speed to 'fast' mid-run (the reader is
-        // already feeding) must take effect immediately, not only on the next
-        // START. setInterval captured the delay once at launch and ignored the
-        // live speed change.
-        (function tick() {
+        if (!hasTape() || readerEmulationPaused) return;
+        // A self-re-scheduling timer so currentDelay() is re-read on every tick.
+        // The first delay may be the remaining interval saved by host pause.
+        (function tick(delay) {
+            var wait = typeof delay === 'number' ? Math.max(0, delay) : currentDelay();
+            timerDueAt = Date.now() + wait;
             timer = setTimeout(function () {
+                timer = null;
+                timerDueAt = 0;
                 var mode = window.ttyReaderMode;
                 var autoLocal = (mode === 'auto' && window.ttyMode === 'local');
                 if ((mode === 'start' || autoLocal) && canFeedNow()) {
@@ -321,12 +328,67 @@
                     return;
                 }
                 tick();
-            }, currentDelay());
-        })();
+            }, wait);
+        })(firstDelay);
     }
 
     function stopTimer() {
-        if (timer) { clearTimeout(timer); timer = null; }
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+        timerDueAt = 0;
+    }
+
+    function pauseReaderEmulation() {
+        if (readerEmulationPaused) return;
+        readerEmulationPaused = true;
+        readerPausedAt = Date.now();
+        if (timer !== null) {
+            pausedStartRemaining = Math.max(0, timerDueAt - Date.now());
+            stopTimer();
+        }
+        if (autoTimer !== null) {
+            pausedAutoRemaining = Math.max(0, autoDueAt - Date.now());
+            clearTimeout(autoTimer);
+            autoTimer = null;
+            autoDueAt = 0;
+        } else if (pendingAuto && pausedAutoRemaining === null) {
+            pausedAutoRemaining = 0;
+        }
+    }
+
+    function resumeReaderEmulation() {
+        if (!readerEmulationPaused) return;
+        var pausedFor = Math.max(0, Date.now() - readerPausedAt);
+        readerEmulationPaused = false;
+        readerPausedAt = 0;
+        if (lastFeed) lastFeed += pausedFor;
+        var mode = window.ttyReaderMode;
+        if ((mode === 'start' || (mode === 'auto' && window.ttyMode === 'local')) &&
+            hasTape()) {
+            var startDelay = pausedStartRemaining;
+            pausedStartRemaining = null;
+            pausedAutoRemaining = null;
+            startTimer(startDelay);
+            return;
+        }
+        if (mode === 'auto' && window.ttyMode !== 'local' &&
+            pendingAuto && !restoredAutoWaiting) {
+            var remaining = pausedAutoRemaining === null ? 0 : pausedAutoRemaining;
+            pausedAutoRemaining = null;
+            if (remaining <= 0) {
+                // A due/immediate AUTO byte is released as soon as virtual
+                // time resumes; do not turn a zero remainder into a full delay.
+                pendingAuto = false;
+                if (canFeedNow()) feedByte();
+            } else {
+                // Shift lastFeed so time spent host-paused does not consume the
+                // remaining reader-motor pacing interval.
+                lastFeed = Date.now() - Math.max(0, currentDelay() - remaining);
+                autoFeed();
+            }
+        }
+        pausedStartRemaining = null;
+        pausedAutoRemaining = null;
     }
 
     /**
@@ -337,6 +399,12 @@
     function autoFeed() {
         pendingAuto = false;
         if (window.ttyReaderMode !== 'auto') return;
+        if (readerEmulationPaused) {
+            pendingAuto = true;
+            if (pausedAutoRemaining === null) pausedAutoRemaining = 0;
+            autoDueAt = Date.now();
+            return;
+        }
         if (!canFeedNow()) return;
         var wait = currentDelay() - (Date.now() - lastFeed);
         if (wait > 0) {
@@ -377,13 +445,34 @@
             autoTimer = null;
             autoDueAt = 0;
             pendingAuto = false;
+            var firstStartDelay = restoredStartWaitMs;
+            restoredStartWaitMs = null;
+            pausedStartRemaining = readerEmulationPaused ? firstStartDelay : null;
+            pausedAutoRemaining = null;
             restoredAutoWaiting = false;
-            startTimer();
+            startTimer(firstStartDelay);
         } else if (mode === 'auto') {
             stopTimer();
+            if (readerEmulationPaused) {
+                if (window.ttyMode === 'local') {
+                    restoredAutoWaiting = false;
+                    pausedAutoRemaining = null;
+                } else if (restoredAutoWaiting) {
+                    restoredAutoWaiting = false;
+                } else if (!pendingAuto) {
+                    pendingAuto = true;
+                    pausedAutoRemaining = 0;
+                } else if (autoDueAt) {
+                    pausedAutoRemaining = Math.max(0, autoDueAt - Date.now());
+                }
+                return;
+            }
             if (window.ttyMode === 'local') {
                 restoredAutoWaiting = false;
-                startTimer(); // LOCAL: no DL11 handshake — printer-paced
+                var firstLocalDelay = restoredStartWaitMs;
+                restoredStartWaitMs = null;
+                pausedStartRemaining = readerEmulationPaused ? firstLocalDelay : null;
+                startTimer(firstLocalDelay); // LOCAL: no DL11 handshake — printer-paced
             } else if (restoredAutoWaiting) {
                 // The saved DL11 may still contain the previously fed byte.
                 // Wait for its drain notification instead of feeding a duplicate.
@@ -406,6 +495,8 @@
             autoTimer = null;
             autoDueAt = 0;
             pendingAuto = false;
+            pausedStartRemaining = null;
+            pausedAutoRemaining = null;
             restoredAutoWaiting = false;
         }
     }
@@ -486,11 +577,22 @@
             bytes: Array.prototype.slice.call(tapeBytes),
             pos: pos,
             mode: window.ttyReaderMode || 'stop',
+            startWaitMs: (window.ttyReaderMode === 'start' ||
+                (window.ttyReaderMode === 'auto' && window.ttyMode === 'local'))
+                ? (readerEmulationPaused && pausedStartRemaining !== null
+                    ? pausedStartRemaining
+                    : (timer !== null ? Math.max(0, timerDueAt - Date.now()) : 0))
+                : 0,
             xoffPaused: typeof window.getTtyReaderXoffPaused === 'function'
                 ? window.getTtyReaderXoffPaused() : false,
             pendingAuto: pendingAuto,
-            autoWaitMs: pendingAuto ? Math.max(0, autoDueAt - Date.now()) : 0,
-            elapsedSinceLastFeed: lastFeed ? Math.max(0, Date.now() - lastFeed) : null
+            autoWaitMs: pendingAuto
+                ? (readerEmulationPaused && pausedAutoRemaining !== null
+                    ? pausedAutoRemaining : Math.max(0, autoDueAt - Date.now()))
+                : 0,
+            elapsedSinceLastFeed: lastFeed
+                ? Math.max(0, (readerEmulationPaused ? readerPausedAt : Date.now()) - lastFeed)
+                : null
         };
     }
 
@@ -514,6 +616,8 @@
         lastFeed = typeof snap.elapsedSinceLastFeed === 'number'
             ? Date.now() - Math.max(0, snap.elapsedSinceLastFeed) : 0;
         pendingAuto = snap.pendingAuto === true;
+        restoredStartWaitMs = typeof snap.startWaitMs === 'number'
+            ? Math.max(0, snap.startWaitMs) : null;
         autoDueAt = pendingAuto
             ? Date.now() + Math.max(0, Number(snap.autoWaitMs) || 0) : 0;
         restoredAutoWaiting = mode === 'auto' && window.ttyMode !== 'local' &&
@@ -544,6 +648,14 @@
     function refreshHeight() {
         cachedTop = -1;
         updateMaxHeight();
+    }
+
+    if (window.EmulationControl && typeof window.EmulationControl.register === 'function') {
+        window.EmulationControl.register("tape-reader", {
+            pause: pauseReaderEmulation,
+            resume: resumeReaderEmulation,
+            "resume-if-needed": resumeReaderEmulation
+        });
     }
 
     window.tapeReader = {

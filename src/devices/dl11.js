@@ -95,6 +95,10 @@
             this.vector = config.vector || 0o60;
             this.onOutput = typeof config.onOutput === "function" ? config.onOutput : null;
             this.onDrained = typeof config.onDrained === "function" ? config.onDrained : null;
+            // Adapter-owned queue-drained observation is separate from the
+            // legacy unit-0 callback used by PaperTape AUTO.
+            this.onQueueDrained = typeof config.onQueueDrained === "function"
+                ? config.onQueueDrained : null;
             this.onFlush = typeof config.onFlush === "function" ? config.onFlush : null;
             this._outputHook = null;
 
@@ -117,6 +121,11 @@
             this._xmitLeft = 0;       // transmit ms left when frozen
             this._xmitDue = 0;        // transmit deadline
             this._xmitDeadlineId = null;  // transmit entry in the shared queue
+            this._breakTimer = null;       // operator BREAK fallback timer
+            this._breakDeadlineId = null;  // operator BREAK shared deadline
+            this._breakLeft = 0;           // BREAK time left while paused
+            this._breakDue = 0;            // BREAK deadline on machine clock
+            this._breakGeneration = 0;     // rejects callbacks cancelled or superseded
             this.xmitPending = false;
             this.emulationPaused = !!(global.EmulationControl &&
                 global.EmulationControl.isPaused());
@@ -135,6 +144,9 @@
             this.xdelay = 0;
             this.iMask = 0;
             this.typeAhead = [];
+            // Parallel producer ownership for cancellable host input. Null marks
+            // legacy/unowned bytes; ownership is deliberately not persisted.
+            this._typeAheadOwners = [];
             this.receiverBusy = false;
             this.pasteCR = true;
 
@@ -293,6 +305,10 @@
             // "reboot, then boot rk0, and everything hangs": the operator types
             // the command while the previous feed's timer is still running, so
             // the reset lands exactly in that window.
+            this._cancelBreakTimer();
+            this._breakLeft = 0;
+            this._breakDue = 0;
+            this.rcsr &= ~DL_RCSR_BREAK;
             this._cancelInputTimer();
             this._timerFn = null;
             this._timerLeft = 0;
@@ -312,6 +328,7 @@
             this._xbufNext = null;
             this.xdelay = 0;
             this.typeAhead = [];
+            this._typeAheadOwners = [];
             this.iMask = 0;
         }
 
@@ -319,12 +336,19 @@
         // Input path (operator → guest)
         // ------------------------------------------------------------------
 
-        /** receive(bytes) — queue console input bytes (7-bit clean). */
-        receive(bytes) {
+        /**
+         * receive(bytes, owner) — queue 7-bit input. Optional owner is an
+         * opaque producer token used only for host-side cancellation before
+         * bytes enter RBUF; ordinary keyboard/reader/automation input remains
+         * unowned and keeps the legacy behavior.
+         */
+        receive(bytes, owner) {
             const flush = this.onFlush;
+            const inputOwner = owner === undefined || owner === null ? null : owner;
             for (const b of bytes) {
                 const ch = b & 0x7F;
                 this.typeAhead.push(ch);
+                this._typeAheadOwners.push(inputOwner);
                 // ^C (ETX) on the console is the operator's interrupt key:
                 // flush any runaway output backlog so it is immediately
                 // visible (see flushG60Console in pdp11-app.js).
@@ -335,9 +359,75 @@
             this._pump();
         }
 
+        /**
+         * cancelReceive(owner) — remove only bytes still waiting in typeAhead
+         * that were submitted with this exact owner token. A byte already
+         * accepted into RBUF is no longer queued and cannot be retracted.
+         * Returns the number of pending bytes removed.
+         */
+        cancelReceive(owner) {
+            if (owner === undefined || owner === null) return 0;
+            let removed = 0;
+            for (let i = this.typeAhead.length - 1; i >= 0; i--) {
+                if (this._typeAheadOwners[i] !== owner) continue;
+                this.typeAhead.splice(i, 1);
+                this._typeAheadOwners.splice(i, 1);
+                removed++;
+            }
+            return removed;
+        }
+
+        /** _cancelBreakTimer() — cancel the current BREAK delivery. */
+        _cancelBreakTimer() {
+            // Invalidate a callback that may already have left its queue.
+            this._breakGeneration++;
+            if (this._breakTimer !== null) {
+                this._cancelTimer(this._breakTimer);
+                this._breakTimer = null;
+            }
+            if (this._breakDeadlineId !== null) {
+                const q = this._deadlines();
+                if (q) q.clear(this._breakDeadlineId);
+                this._breakDeadlineId = null;
+            }
+        }
+
+        /** _armBreak(ms) — schedule the remaining BREAK interval. */
+        _armBreak(ms) {
+            if (this.emulationPaused || !(this.rcsr & DL_RCSR_BREAK)) return;
+            const left = Math.max(0, ms);
+            this._breakLeft = left;
+            this._breakDue = this._now() + left;
+            const generation = this._breakGeneration;
+            const finish = () => this._finishBreak(generation);
+            const q = this._deadlines();
+            if (q) {
+                this._breakDeadlineId = q.set(finish, this._breakDue);
+            } else {
+                this._breakTimer = this._scheduleTimer(finish, left);
+            }
+        }
+
+        /** _finishBreak(generation) — clear only the interval still in force. */
+        _finishBreak(generation) {
+            if (generation !== this._breakGeneration) return;
+            // A queue delivery has already detached its entry. A fallback
+            // timer is already firing; neither needs to be cancelled here.
+            this._breakDeadlineId = null;
+            this._breakTimer = null;
+            this._breakLeft = 0;
+            this._breakDue = 0;
+            this.rcsr &= ~DL_RCSR_BREAK;
+        }
+
         /** breakSignal() — operator BREAK (console only). */
         breakSignal() {
+            // A repeated operator BREAK extends the active interval from this
+            // signal, rather than leaving several independent clear callbacks.
+            this._cancelBreakTimer();
             this.rcsr |= DL_RCSR_BREAK;
+            this._breakLeft = 150;
+            this._breakDue = this._now() + this._breakLeft;
             if (this.rcsr & DL_RCSR_IE) {
                 this.iMask |= DL_IMASK_RECEIVE;
                 this._requestInterrupt();
@@ -345,13 +435,7 @@
             if (this.onFlush) {
                 try { this.onFlush(); } catch (e) { /* ignore */ }
             }
-            // Clear the break flag after the ~150 ms loop-open duration.
-            const io = this.machine ? this.machine.io : null;
-            if (io && typeof io.setTimer === "function") {
-                io.setTimer(() => { this.rcsr &= ~DL_RCSR_BREAK; }, 150);
-            } else {
-                setTimeout(() => { this.rcsr &= ~DL_RCSR_BREAK; }, 150);
-            }
+            this._armBreak(this._breakLeft);
         }
 
         /** installOutputHook(fn) — the __consoleOutputHook analogue. */
@@ -417,10 +501,18 @@
 
             if (!this._holdForInterrupt() && this._acceptChar(this.typeAhead[0])) {
                 this.typeAhead.shift();
+                this._typeAheadOwners.shift();
                 // Drained signal (ASR tape reader AUTO mode listens for it).
-                if (this.unit === 0 && this.typeAhead.length === 0 &&
-                    this.onDrained) {
-                    try { this.onDrained(); } catch (e) { /* ignore */ }
+                if (this.typeAhead.length === 0) {
+                    // Preserve the legacy unit-0 callback and its exact timing
+                    // for PaperTape AUTO. The adapter callback is independent
+                    // and is available for every configured serial unit.
+                    if (this.unit === 0 && this.onDrained) {
+                        try { this.onDrained(); } catch (e) { /* ignore */ }
+                    }
+                    if (this.onQueueDrained) {
+                        try { this.onQueueDrained(this.unit); } catch (e) { /* ignore */ }
+                    }
                 }
             }
 
@@ -479,6 +571,10 @@
                 this._xmitLeft = Math.max(0, this._xmitDue - this._now());
             }
             this._cancelTransmitTimer();
+            if (this._breakTimer !== null || this._breakDeadlineId !== null) {
+                this._breakLeft = Math.max(0, this._breakDue - this._now());
+            }
+            this._cancelBreakTimer();
         }
 
         _resumeTimers() {
@@ -487,6 +583,10 @@
                 this._armInput(Math.max(0, this._timerLeft));
             }
             this._armTransmit();
+            if ((this.rcsr & DL_RCSR_BREAK) &&
+                this._breakTimer === null && this._breakDeadlineId === null) {
+                this._armBreak(this._breakLeft);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -743,6 +843,8 @@
             if (typeof state.xmitPending === "boolean") this.xmitPending = state.xmitPending;
             if (typeof state.iMask === "number") this.iMask = state.iMask;
             if (Array.isArray(state.typeAhead)) this.typeAhead = state.typeAhead.slice();
+            // Producer tokens are transient host ownership, never snapshot data.
+            this._typeAheadOwners = this.typeAhead.map(() => null);
             if (typeof state.receiverBusy === "boolean") this.receiverBusy = state.receiverBusy;
             if (typeof state.pasteCR === "boolean") this.pasteCR = state.pasteCR;
 

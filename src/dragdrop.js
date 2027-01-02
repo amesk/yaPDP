@@ -160,12 +160,19 @@
     // only takes the medium out of the machine), so nothing calls this yet.
     function dbDelete(key) {
         return openDB().then(function (db) {
-            if (!db) return Promise.resolve();
-            return new Promise(function (resolve) {
-                var tx = db.transaction(DB_STORE, "readwrite");
-                tx.objectStore(DB_STORE).delete(key);
-                tx.oncomplete = resolve;
-                tx.onerror = resolve;
+            if (!db) return Promise.resolve(false);
+            return new Promise(function (resolve, reject) {
+                var tx;
+                try {
+                    tx = db.transaction(DB_STORE, "readwrite");
+                    tx.objectStore(DB_STORE).delete(key);
+                } catch (err) {
+                    reject(err);
+                    return;
+                }
+                tx.oncomplete = function () { resolve(true); };
+                tx.onerror = function () { reject(tx.error || new Error("Image storage delete failed")); };
+                tx.onabort = function () { reject(tx.error || new Error("Image storage delete aborted")); };
             });
         });
     }
@@ -502,43 +509,84 @@
                         return;
                     }
                     payload = raw;
-                    // Store the decompressed bytes (as an exact-size buffer copy)
-                    // so the image stays available offline on the next launch.
-                    dbPut(url, raw.slice().buffer);
+                }
+                // Decide whether this is a library-only import or a replacement
+                // of bytes already served to a reader. Do not mutate the live
+                // medium until stale guest-write overlays have been retired.
+                function importImage() {
+                    // Evaluate residency only after acquiring the lifecycle lock:
+                    // a restore ahead of this import may have mounted the URL
+                    // while the import was queued.
+                    var shouldMount = isPtap(url) ||
+                        (typeof DataLoader !== "undefined" && DataLoader.has(url));
+                    var releaseReplacement = null;
+
+                    // An existing DiskService provider may own dirty blocks even
+                    // when DataLoader has been unmounted. Pause the guest, drain
+                    // cache-miss callbacks and flush that provider before clearing
+                    // its overlay. The lease remains held through the new bytes
+                    // and provider record becoming visible.
+                    var prepare = (typeof window.__yapdpPrepareDiskImageReplacement === "function")
+                        ? window.__yapdpPrepareDiskImageReplacement(url)
+                        : Promise.resolve(null);
+
+                    return Promise.resolve(prepare).then(function (release) {
+                        releaseReplacement = (typeof release === "function") ? release : null;
+                        // Clearing the old overlay is a prerequisite, not best-effort:
+                        // otherwise blocks written to the previous image could be
+                        // replayed over the newly imported bytes.
+                        return (typeof DiskStore !== "undefined" && DiskStore.clear)
+                            ? DiskStore.clear(url) : undefined;
+                    }).then(function () {
+                        return dbPut(url, payload.slice().buffer);
+                    }).then(function () {
+                        if (shouldMount || releaseReplacement) {
+                            // This is an intentional content replacement, not
+                            // ordinary ensure/remount. Replace the DiskService
+                            // record only after the old provider has flushed and
+                            // its persistent overlay has been retired.
+                            if (typeof window.__yapdpReplaceMountProvider === "function") {
+                                window.__yapdpReplaceMountProvider(url);
+                            } else {
+                                registerMountProvider(url);
+                            }
+                        }
+                        if (shouldMount) return mountStoredImage(url, payload);
+                    }).then(function () {
+                        catalog[url] = payload;
+                        userImages[url] = true;
+                    }).then(function (result) {
+                        if (releaseReplacement) releaseReplacement();
+                        return result;
+                    }, function (error) {
+                        if (releaseReplacement) releaseReplacement();
+                        throw error;
+                    });
+                }
+                var lifecycleLock = (typeof window !== "undefined")
+                    ? window.__yapdpMediaLifecycleLock : null;
+                var importOperation;
+                if (!lifecycleLock ||
+                    typeof lifecycleLock.runExclusive !== "function") {
+                    importOperation = Promise.reject(new Error(
+                        "Media import requires the shared media lifecycle lock"
+                    ));
                 } else {
-                    dbPut(url, buffer);
+                    importOperation = lifecycleLock.runExclusive(function () {
+                        if (deletingImages[url]) {
+                            throw new Error("Image deletion is already in progress for " + url);
+                        }
+                        return importImage();
+                    });
                 }
-                // Import puts the image in the LIBRARY; it does not put the
-                // medium in a drive. The bytes enter DataLoader when a Drive
-                // Assignment row mounts the image (ensureMounted), or at the
-                // next launch, where init() re-mounts the persisted catalog.
-                catalog[url] = payload;
-                // Paper tapes are read straight out of DataLoader by the PTR11
-                // reader, so they keep the eager mount (the Paper Tapes tab is
-                // unchanged). A re-import over an already mounted image also
-                // replaces the bytes that are being served.
-                var mountPromise = Promise.resolve();
-                if (isPtap(url) ||
-                    (typeof DataLoader !== "undefined" && DataLoader.has(url))) {
-                    // A re-import replaces the bytes being served; mount them
-                    // through the platform hasher (see mountStoredImage) so a
-                    // 100+ MB image does not hash on the main thread.
-                    registerMountProvider(url);
-                    mountPromise = mountStoredImage(url, payload);
-                }
-                // The mount is asynchronous: the import is only finished once
-                // the bytes really replaced what DataLoader serves, so the
-                // library, the export list and the "Drop the saved writes" step
-                // below all observe the new payload — never a half-applied one.
-                mountPromise.then(function () {
-                    userImages[url] = true;
+                importOperation.then(function () {
                     if (isPtap(url)) importedTape = true;
                     else imported = true;
-                    // A freshly dropped image replaces whatever was on disk:
-                    // discard any previously saved write-back blocks so stale
-                    // guest writes cannot overlay the new image.
-                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                        DiskStore.clear(url);
+                    if (++done === list.length) finish();
+                }).catch(function (error) {
+                    console.warn("image import failed:", url, error);
+                    if (typeof window.reportImageLoadError === "function") {
+                        window.reportImageLoadError(url, error);
                     }
                     if (++done === list.length) finish();
                 });
@@ -651,68 +699,84 @@
         // taken set always includes the published resources.
         return Promise.resolve(loadShippedMedia()).then(function () {
             return openDB().then(function (db) {
-            if (!db) {
-                return {
-                    ok: false,
-                    reason: "Browser storage is unavailable; the image cannot be kept."
-                };
-            }
-            var made = F.plan({
-                typeId: opts.typeId,
-                name: opts.name,
-                taken: occupiedImageNames()
-            });
-            if (!made.ok) return made;
-            return estimateFits(made.size).then(function (fits) {
-                if (!fits) {
+                if (!db) {
                     return {
                         ok: false,
-                        reason: "Not enough browser storage for " + made.url +
-                            " (" + made.size + " bytes)."
+                        reason: "Browser storage is unavailable; the image cannot be kept."
                     };
                 }
-                var bytes;
-                try {
-                    bytes = F.buildBytes(opts.typeId);
-                } catch (err) {
-                    return {
-                        ok: false,
-                        reason: "Could not allocate the image: " +
-                            (err && err.message ? err.message : "out of memory") + "."
-                    };
-                }
-                if (!bytes) {
-                    return { ok: false, reason: "Unknown image type: " + String(opts.typeId || "") + "." };
-                }
-                var payload = (bytes.byteOffset === 0 &&
-                    bytes.byteLength === bytes.buffer.byteLength)
-                    ? bytes.buffer : bytes.slice().buffer;
-                return dbPutStrict(made.url, payload).then(function () {
-                    catalog[made.url] = bytes;
-                    userImages[made.url] = true;
-                    // Two blank disks of one type share the same SHA-256; drop
-                    // any old write-back overlay saved under this URL, exactly
-                    // as a re-import does (import path above).
-                    if (typeof DiskStore !== "undefined" && DiskStore.clear) {
-                        try { DiskStore.clear(made.url); } catch (err) { /* non-fatal */ }
-                    }
-                    refreshMountedList();
-                    // Select the new image in the Image Library so the operator
-                    // sees what was just created (second rebuild keeps it).
-                    var libSelect = document.getElementById("mounted-select");
-                    if (libSelect) {
-                        libSelect.value = made.url;
-                        refreshMountedList();
-                    }
-                    return { ok: true, url: made.url, size: made.size };
-                }, function (err) {
-                    return {
-                        ok: false,
-                        reason: "Could not store the image: " +
-                            (err && err.message ? err.message : "storage error") + "."
-                    };
+                var made = F.plan({
+                    typeId: opts.typeId,
+                    name: opts.name,
+                    taken: occupiedImageNames()
                 });
-            });
+                if (!made.ok) return made;
+                return estimateFits(made.size).then(function (fits) {
+                    if (!fits) {
+                        return {
+                            ok: false,
+                            reason: "Not enough browser storage for " + made.url +
+                                " (" + made.size + " bytes)."
+                        };
+                    }
+                    var bytes;
+                    try {
+                        bytes = F.buildBytes(opts.typeId);
+                    } catch (err) {
+                        return {
+                            ok: false,
+                            reason: "Could not allocate the image: " +
+                                (err && err.message ? err.message : "out of memory") + "."
+                        };
+                    }
+                    if (!bytes) {
+                        return { ok: false, reason: "Unknown image type: " + String(opts.typeId || "") + "." };
+                    }
+                    var payload = (bytes.byteOffset === 0 &&
+                        bytes.byteLength === bytes.buffer.byteLength)
+                        ? bytes.buffer : bytes.slice().buffer;
+                    var lifecycleLock = (typeof window !== "undefined")
+                        ? window.__yapdpMediaLifecycleLock : null;
+                    if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                        return {
+                            ok: false,
+                            reason: "Image creation requires the shared media lifecycle lock."
+                        };
+                    }
+                    // Blank images can reuse a URL/fingerprint. Retire any
+                    // previous guest-write overlay before committing or
+                    // publishing the new base bytes; never fire-and-forget it.
+                    return lifecycleLock.runExclusive(function () {
+                        var clearPromise = (typeof DiskStore !== "undefined" &&
+                            typeof DiskStore.clear === "function")
+                            ? DiskStore.clear(made.url) : Promise.resolve();
+                        return Promise.resolve(clearPromise).then(function () {
+                            return dbPutStrict(made.url, payload).then(function () {
+                                catalog[made.url] = bytes;
+                                userImages[made.url] = true;
+                                refreshMountedList();
+                                var libSelect = document.getElementById("mounted-select");
+                                if (libSelect) {
+                                    libSelect.value = made.url;
+                                    refreshMountedList();
+                                }
+                                return { ok: true, url: made.url, size: made.size };
+                            }, function (err) {
+                                return {
+                                    ok: false,
+                                    reason: "Could not store the image: " +
+                                        (err && err.message ? err.message : "storage error") + "."
+                                };
+                            });
+                        }, function (err) {
+                            return {
+                                ok: false,
+                                reason: "Could not prepare the image: " +
+                                    (err && err.message ? err.message : "overlay cleanup failed") + "."
+                            };
+                        });
+                    });
+                });
             });
         });
     }
@@ -1367,35 +1431,46 @@
         }
         var url = row.image.value || "";
         var drive = row.device.value || "";
-        if (!url) return Promise.resolve(false);
+        if (!url || deletingImages[url]) return Promise.resolve(false);
         if (drive && !override &&
             typeof DriveGeometry !== "undefined" &&
             typeof DriveGeometry.check === "function" &&
             !DriveGeometry.check(drive, imageSize(url)).ok) {
             return Promise.resolve(false);
         }
-        // A bundled/network image has no stored bytes to mount here: the disk
-        // provider streams it when the guest reads it, so a failed lazy mount
-        // must not block the binding itself.
-        return ensureMounted(url).then(function () {
-            // The drives whose cached control blocks this row makes stale: the
-            // target drive, or every drive the detached url was bound to.
-            var affected = (drive === "") ? drivesBoundTo(url) : [drive];
-            if (drive === "") {
-                if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
-            } else if (typeof MountMap.set === "function") {
-                MountMap.set(drive, url);
-            }
-            if (typeof MountMap.save === "function") {
-                MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
-            }
-            // The table changed: drop the controllers' cached urls, or a drive
-            // used earlier in this session keeps serving the previous medium
-            // (the onboarding `boot rk0` loading the default Unix V5 disk after
-            // the operator assigned fafos.dsk to rk0).
-            affected.forEach(forgetDriveMounts);
-            refreshMountedList();
-            return true;
+        var lifecycleLock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Drive assignment requires the shared media lifecycle lock"
+            ));
+        }
+        // Assignment participates in the same serialization boundary as
+        // restore and delete. The deleting flag is set before delete queues
+        // for the lock, so a previously-started async mount cannot bind the
+        // image after destructive retirement has begun.
+        return lifecycleLock.runExclusive(function () {
+            if (deletingImages[url]) return false;
+            // A bundled/network image has no stored bytes to mount here: the
+            // disk provider streams it when the guest reads it, so a failed
+            // lazy mount must not block the binding itself.
+            return ensureMounted(url).then(function () {
+                if (deletingImages[url]) return false;
+                // The drives whose cached control blocks this row makes stale:
+                // the target drive, or every drive the detached url was bound to.
+                var affected = (drive === "") ? drivesBoundTo(url) : [drive];
+                if (drive === "") {
+                    if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
+                } else if (typeof MountMap.set === "function") {
+                    MountMap.set(drive, url);
+                }
+                if (typeof MountMap.save === "function") {
+                    MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
+                }
+                affected.forEach(forgetDriveMounts);
+                refreshMountedList();
+                return true;
+            });
         });
     }
 
@@ -1575,12 +1650,12 @@
     //   - the stored copy stays in IndexedDB, so init() re-mounts the image on
     //     the next launch (docs/manual/storage.md promises exactly that);
     //   - userImages keeps the image exportable ("Export image") and owned;
-    //   - the drive binding stays, so booting a drive whose medium is out
-    //     reports a missing image instead of silently substituting whatever
-    //     <unit>.dsk happens to be lying around.
+    //   - Unmount removes the drive binding and invalidates the controller's
+    //     cached assignment; Eject is available only for an unbound image.
+    //     Both leave the DiskService provider and write-back overlay intact.
     // Deleting the bytes is a separate, explicit action; nothing here may
     // destroy the operator's only copy. A bundled/network medium is simply
-    // re-streamed on the next boot (the disk provider asks the loader again).
+    // re-streamed on the next read (the disk provider asks the loader again).
     function removeMounted(url) {
         if (!url) return;
         DataLoader.unmount(url);
@@ -1589,6 +1664,35 @@
             window.__yapdpSyncDriveMotors();
         }
         refreshMountedList();
+    }
+
+    // Eject and Unmount change the live medium identity just like assignment
+    // and restore. Serialize them with import/delete/reset/restore so a queued
+    // destructive operation cannot race a late DataLoader unmount or binding
+    // update. This intentionally does not retire DiskService providers: the
+    // existing UI contract preserves guest write-back state across Unmount.
+    function runStorageLifecycle(work, control) {
+        var lock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lock || typeof lock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Storage operation requires the shared media lifecycle lock"
+            ));
+        }
+        if (control) control.disabled = true;
+        return lock.runExclusive(work).catch(function (err) {
+            if (typeof window !== "undefined" &&
+                typeof window.__yapdpReportWarning === "function") {
+                window.__yapdpReportWarning(
+                    "Could not update disk media: " +
+                    (err && err.message ? err.message : String(err)),
+                    "media-lifecycle-failed"
+                );
+            }
+            throw err;
+        }).finally(function () {
+            if (control) control.disabled = false;
+        });
     }
 
     // ------------------------------------------------------------------
@@ -1627,6 +1731,7 @@
     }
 
     var deleteDialog = null;
+    var deletingImages = Object.create(null);
     var deleteTarget = "";
     // "image" (Images tab) or "tape" (Paper Tapes tab): the dialog wording
     // and the confirmed action follow the resource being deleted.
@@ -1664,12 +1769,37 @@
             } else if (action === "delete") {
                 var url = deleteTarget;
                 var kind = deleteTargetKind;
-                closeDeleteDialog();
-                if (kind === "tape") {
-                    deleteTape(url);
-                } else {
-                    deleteImage(url);
+                // The image may have been assigned after the dialog opened.
+                // Re-check at confirmation time: the disabled library button
+                // is only a presentation guard, not an operation precondition.
+                if (kind !== "tape" &&
+                    ((bindingsByUrl()[url] || []).length > 0)) {
+                    closeDeleteDialog();
+                    refreshDeleteButton();
+                    return;
                 }
+                var primary = deleteDialog.querySelector("#imagedelete-confirm");
+                var warn = deleteDialog.querySelector("#imagedelete-warn");
+                if (primary) primary.disabled = true;
+                var operation = kind === "tape" ? deleteTape(url) : deleteImage(url);
+                Promise.resolve(operation).then(function (deleted) {
+                    if (kind === "image" && !deleted) {
+                        throw new Error("The image could not be deleted. It may still be assigned or in use.");
+                    }
+                    closeDeleteDialog();
+                }).catch(function (err) {
+                    if (warn) {
+                        warn.textContent = "Could not delete " + url + ": " +
+                            (err && err.message ? err.message : String(err));
+                    }
+                    if (typeof window !== "undefined" &&
+                        typeof window.__yapdpReportWarning === "function") {
+                        window.__yapdpReportWarning("Could not delete " + url, "media-delete-failed");
+                    }
+                }).finally(function () {
+                    if (primary) primary.disabled = false;
+                    refreshDeleteButton();
+                });
             }
         });
         document.body.appendChild(deleteDialog);
@@ -1723,24 +1853,78 @@
     // Erase one image from this browser: the guest's saved writes, the stored
     // bytes, the ownership mark and any drive binding that named it.
     function deleteImage(url) {
-        if (!url) return;
-        var work = [];
-        if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-            work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+        if (!url || !canDeleteImage(url) || drivesBoundTo(url).length || deletingImages[url]) {
+            return Promise.resolve(false);
         }
-        work.push(dbDelete(url).catch(function () { /* ignore */ }));
-        Promise.all(work).then(function () {
-            DataLoader.unmount(url);
-            delete userImages[url];
-            delete catalog[url];
-            if (typeof MountMap !== "undefined" && MountMap.removeByUrl) {
-                MountMap.removeByUrl(url);
-                if (MountMap.save) MountMap.save(window.localStorage);
+        if (typeof window === "undefined" ||
+            typeof window.__yapdpRetireDiskImage !== "function") {
+            return Promise.resolve(false);
+        }
+        var lifecycleLock = window.__yapdpMediaLifecycleLock;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Image deletion requires the shared media lifecycle lock"
+            ));
+        }
+        deletingImages[url] = true;
+        return lifecycleLock.runExclusive(function () {
+            // Capture compensation bytes only AFTER acquiring the lifecycle
+            // lock. An import already in progress may have the lock ahead of
+            // this delete and replace catalog[url] before deletion can enter.
+            if (!catalog[url]) throw new Error(
+                "Cannot safely delete " + url + ": image bytes are not available for recovery"
+            );
+            var imageBackup = new Uint8Array(catalog[url]).buffer;
+            return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
+            if (typeof release !== "function" || drivesBoundTo(url).length) {
+                if (typeof release === "function") release();
+                return false;
             }
-            refreshMountedList();
+            return Promise.resolve().then(function () {
+                var imageDeleted = false;
+                return dbDelete(url).then(function (deleted) {
+                    imageDeleted = deleted;
+                    if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
+                        return DiskStore.clear(url);
+                    }
+                }).catch(function (error) {
+                    if (!imageDeleted) throw error;
+                    // IndexedDB cannot transact across the image and overlay
+                    // databases. If overlay deletion fails, restore the base
+                    // image before surfacing the failure so the operator can
+                    // safely retry without a dangling library entry.
+                    return dbPutStrict(url, imageBackup).then(function () {
+                        throw error;
+                    }, function (restoreError) {
+                        throw new Error(
+                            "Could not delete " + url + ": " + error.message +
+                            "; restoring the image bytes also failed: " + restoreError.message
+                        );
+                    });
+                });
+            }).then(function () {
+                // Recheck after asynchronous storage work: if an assignment
+                // raced through a non-UI caller, remove it and invalidate the
+                // controller control blocks before the guest resumes.
+                var affected = drivesBoundTo(url);
+                DataLoader.unmount(url);
+                delete userImages[url];
+                delete catalog[url];
+                if (typeof MountMap !== "undefined" && MountMap.removeByUrl) {
+                    MountMap.removeByUrl(url);
+                    if (MountMap.save) MountMap.save(window.localStorage);
+                }
+                affected.forEach(forgetDriveMounts);
+                refreshMountedList();
+                return true;
+            }).finally(function () {
+                release();
+            });
+            });
+        }).finally(function () {
+            delete deletingImages[url];
         });
     }
-
     // Erase one imported tape image: the stored bytes, the ownership mark and
     // the reader side. A shipped tape is refused here (the UI keeps the button
     // disabled; the guard makes the function safe on its own).
@@ -1748,9 +1932,9 @@
         if (!canDeleteTape(url)) return Promise.resolve();
         var work = [];
         if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-            work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+            work.push(Promise.resolve(DiskStore.clear(url)));
         }
-        work.push(dbDelete(url).catch(function () { /* ignore */ }));
+        work.push(dbDelete(url));
         return Promise.all(work).then(function () {
             // Read the static option list before the reader list is rebuilt.
             var shipped = isShippedTapeUrl(url);
@@ -1939,9 +2123,25 @@
         // An imported image may live in the library only (not mounted): mount
         // its stored bytes first, so the exporter has a base to overlay the
         // saved guest writes on. A bundled image resolves without a mount.
-        Promise.resolve(ensureMounted(url)).then(function () {
-            return window.exportDiskImage(url);
-        }).then(function (bytes) {
+        // Keep disk export in the same lifecycle section: ensureMounted may
+        // register a provider, and deletion must not retire it mid-export.
+        var exportOperation;
+        if (isPtap(url)) {
+            exportOperation = Promise.resolve(ensureMounted(url)).then(function () {
+                return window.exportDiskImage(url);
+            });
+        } else {
+            var lifecycleLock = window.__yapdpMediaLifecycleLock;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                return;
+            }
+            exportOperation = lifecycleLock.runExclusive(function () {
+                return Promise.resolve(ensureMounted(url)).then(function () {
+                    return window.exportDiskImage(url);
+                });
+            });
+        }
+        exportOperation.then(function (bytes) {
             if (!bytes || !bytes.length) {
                 // Base image unavailable (not mounted and not fetchable): reuse
                 // the project's modal that explains a failed image load.
@@ -2232,6 +2432,39 @@
                 ? window.__yapdpFlushAndResetDisks()
                 : Promise.resolve();
         }
+        function runDiskReset(work, button) {
+            var lifecycleLock = (typeof window !== "undefined")
+                ? window.__yapdpMediaLifecycleLock : null;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                return Promise.reject(new Error(
+                    "Disk reset requires the shared media lifecycle lock"
+                ));
+            }
+            if (button) button.disabled = true;
+            // The all-drive flush/cache-drop and the subsequent overlay clear
+            // are one lifecycle operation. A delete must not retire a provider
+            // between its flush and clear, nor may a late flush recreate an
+            // overlay after deletion.
+            return lifecycleLock.runExclusive(function () {
+                return Promise.resolve(dropLiveDiskCaches()).then(work);
+            }).then(function () {
+                refreshPersistList();
+                refreshMountedList();
+                refreshExportList();
+            }).catch(function (err) {
+                if (typeof window !== "undefined" &&
+                    typeof window.__yapdpReportWarning === "function") {
+                    window.__yapdpReportWarning(
+                        "Could not reset disk changes: " +
+                        (err && err.message ? err.message : String(err)),
+                        "disk-reset-failed"
+                    );
+                }
+                throw err;
+            }).finally(function () {
+                if (button) button.disabled = false;
+            });
+        }
         var persistReset = document.getElementById("persist-reset");
         if (persistReset) {
             persistReset.addEventListener("click", function () {
@@ -2239,28 +2472,18 @@
                 // second image selector on the page.
                 var url = selectedLibraryUrl();
                 if (!url || typeof DiskStore === "undefined") return;
-                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                runDiskReset(function () {
                     return DiskStore.clear(url);
-                }).then(function () {
-                    refreshPersistList();
-                    // The image may have left the library (it is clean now and
-                    // not imported/loaded): rebuild the list and stats.
-                    refreshMountedList();
-                    refreshExportList();
-                });
+                }, persistReset).catch(function () {});
             });
         }
         var persistResetAll = document.getElementById("persist-reset-all");
         if (persistResetAll) {
             persistResetAll.addEventListener("click", function () {
                 if (typeof DiskStore === "undefined" || !DiskStore.clearAll) return;
-                Promise.resolve(dropLiveDiskCaches()).then(function () {
+                runDiskReset(function () {
                     return DiskStore.clearAll();
-                }).then(function () {
-                    refreshPersistList();
-                    refreshMountedList();
-                    refreshExportList();
-                });
+                }, persistResetAll).catch(function () {});
             });
         }
 
@@ -2364,34 +2587,36 @@
                         // row holds, Eject takes a loaded-but-unbound medium out
                         // (the stored copy stays).
                         if (row.toggle.textContent === "Unmount") {
-                            // Unmount releases the drive: drop the MountMap
-                            // binding (if any) and take the bytes out of the
-                            // machine. The image stays in the library.
-                            var boundHere = bindingsByUrl()[url] || [];
-                            if (boundHere.length &&
-                                typeof MountMap !== "undefined" &&
-                                typeof MountMap.removeByUrl === "function") {
-                                MountMap.removeByUrl(url);
-                                if (typeof MountMap.save === "function") {
-                                    MountMap.save(typeof window !== "undefined"
-                                        ? window.localStorage : null);
+                            runStorageLifecycle(function () {
+                                // Re-read bindings only after owning the lock:
+                                // a restore or assignment may have completed
+                                // while this click waited in the FIFO queue.
+                                var boundHere = bindingsByUrl()[url] || [];
+                                if (boundHere.length &&
+                                    typeof MountMap !== "undefined" &&
+                                    typeof MountMap.removeByUrl === "function") {
+                                    MountMap.removeByUrl(url);
+                                    if (typeof MountMap.save === "function") {
+                                        MountMap.save(typeof window !== "undefined"
+                                            ? window.localStorage : null);
+                                    }
                                 }
-                            }
-                            // Remove the old payload first, then reconcile the
-                            // released drives against their post-unmount fallback.
-                            removeMounted(url);
-                            boundHere.forEach(forgetDriveMounts);
-                            // The drive is released: clear the row's device so
-                            // the slot is visibly free and Boot cannot fire at
-                            // a drive that no longer holds this image.
-                            if (row.device) row.device.value = "";
-                            updateAssignStates();
+                                removeMounted(url);
+                                boundHere.forEach(forgetDriveMounts);
+                                if (row.device) row.device.value = "";
+                                updateAssignStates();
+                            }, row.toggle).catch(function () {});
                             return;
                         }
                         if (row.toggle.textContent === "Eject") {
-                            // No drive assigned: just take the loaded medium out
-                            // of the machine; there is no binding to drop.
-                            removeMounted(url);
+                            runStorageLifecycle(function () {
+                                // Eject is valid only if no drive was assigned
+                                // when this operation acquired the lock.
+                                if ((bindingsByUrl()[url] || []).length) {
+                                    throw new Error("The image became assigned before Eject completed");
+                                }
+                                removeMounted(url);
+                            }, row.toggle).catch(function () {});
                             return;
                         }
                         applyAssignment(n, false);

@@ -945,11 +945,33 @@ var QuickBoot = (function () {
         // leave the machine deaf, which is the trap this gate was built to
         // avoid in the first place.
         showPreparing("Restoring the machine state\u2026", null, false, null);
+        // A shared state replaces the live machine. Stop the old guest before
+        // the network request: it may otherwise continue executing (or wake
+        // from WAIT) while the snapshot is being fetched and prepared.
+        var previousRunState = null;
+        if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined" &&
+            typeof CPU.runState === "number") {
+            previousRunState = CPU.runState;
+            CPU.runState = STATE_HALT;
+        }
+        // loadFromUrl() also awaits post-restore preview/image work. A failure
+        // there does not mean the machine restore was refused: onApplied marks
+        // the point after which the snapshot owns the CPU state.
+        var stateApplied = false;
+        function resumePreviousRunState() {
+            // A refused state has not touched CPU/RAM. Restore the prior guest
+            // mode, but do not override a deliberate operator state change.
+            if (previousRunState !== null && typeof CPU !== "undefined" &&
+                CPU.runState === STATE_HALT) {
+                CPU.runState = previousRunState;
+            }
+        }
         SnapshotStore.loadFromUrl(url, {
             // Clear the deep link as soon as the state has actually been applied,
             // before the preview's Play!/OK gate and scenario steps. A reload while
             // the operator is reading the preview must not apply the state again.
             onApplied: function () {
+                stateApplied = true;
                 try {
                     history.replaceState(null, "",
                         location.pathname + location.hash);
@@ -1046,6 +1068,7 @@ var QuickBoot = (function () {
                 if (!_hasSteps) hidePreparing();
                 return;
             }
+            if (!stateApplied) resumePreviousRunState();
             hidePreparing();
             showStateFailure(result || { url: url });
         }, function () {

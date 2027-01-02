@@ -30,6 +30,7 @@ const assert = require("assert");
 const SOURCE_PATH = path.join(__dirname, "..", "src", "snapshots.js");
 const STATE_FORMAT_PATH = path.join(__dirname, "..", "src", "state-format.js");
 const STATE_FRAME_PATH = path.join(__dirname, "..", "src", "state-frame.js");
+const SNAPSHOT_SERVICE_PATH = path.join(__dirname, "..", "src", "snapshot-service.js");
 
 // ------------------------------------------------------------------
 // Extract the SnapshotStore IIFE (balanced braces)
@@ -220,6 +221,7 @@ function loadSnapshotStore(sb) {
   const src = fs.readFileSync(SOURCE_PATH, "utf8");
   const code = extractIIFE(src, "var SnapshotStore = (() => {");
   vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(SNAPSHOT_SERVICE_PATH, "utf8"), sb);
   vm.runInContext(fs.readFileSync(STATE_FORMAT_PATH, "utf8"), sb);
   sb.StateFormat = vm.runInContext("StateFormat", sb);
   vm.runInContext(fs.readFileSync(STATE_FRAME_PATH, "utf8"), sb);
