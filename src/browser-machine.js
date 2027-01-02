@@ -1402,12 +1402,16 @@
             if (Object.keys(bindings || {}).some(function (drive) {
                 return bindings[drive] === url;
             })) {
-                return false;
+                release();
+                return null;
             }
             machine.disk.unmountDrive(url);
-            return true;
-        } finally {
+            // The caller owns the lease through persistent overlay/base-byte
+            // deletion, so no guest operation can recreate the deleted data.
+            return release;
+        } catch (error) {
             release();
+            throw error;
         }
     };
 
