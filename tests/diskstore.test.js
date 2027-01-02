@@ -106,7 +106,14 @@ function makeFakeIndexedDB() {
           }
           store.delete(key);
         };
-        txStore.clear = () => store.clear();
+        txStore.clear = () => {
+          if (indexedDB._failNextClear) {
+            indexedDB._failNextClear = false;
+            tx.error = new Error("simulated IndexedDB clear failure");
+            return;
+          }
+          store.clear();
+        };
       }
       setTimeout(() => {
         if (tx.error) { if (tx.onerror) tx.onerror(); }
@@ -135,6 +142,7 @@ function makeFakeIndexedDB() {
   };
   indexedDB._delayGetForKey = null;
   indexedDB._failNextDelete = false;
+  indexedDB._failNextClear = false;
   return indexedDB;
 }
 
@@ -503,6 +511,34 @@ async function run() {
     assert.ok(await DiskStore.getBlock("delete-failure.dsk", 0),
       "the saved block remains readable after failed clear");
     console.log("PASS test 11: failed clear rejects without discarding overlay state");
+  }
+
+  // ---- Test 12: clearAll rejects and preserves state on IDB failure ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("clear-all-failure.dsk");
+    DiskStore.markDirty(ctrl, 0);
+    await DiskStore.flush("clear-all-failure.dsk");
+    assert.strictEqual(DiskStore.changedBlockCount("clear-all-failure.dsk"), 1);
+    assert.ok(sb.indexedDB._store.has("clear-all-failure.dsk::0"));
+
+    sb.indexedDB._failNextClear = true;
+    await assert.rejects(
+      DiskStore.clearAll(),
+      /simulated IndexedDB clear failure/,
+      "clearAll must reject when its persistent transaction fails"
+    );
+    assert.strictEqual(DiskStore.changedBlockCount("clear-all-failure.dsk"), 1,
+      "clearAll must retain its in-memory index after a failed transaction");
+    assert.ok(sb.indexedDB._store.has("clear-all-failure.dsk::0"),
+      "the failed transaction must leave the persisted overlay intact");
+    assert.ok(await DiskStore.getBlock("clear-all-failure.dsk", 0),
+      "the persisted block must remain readable after failed clearAll");
+    console.log("PASS test 12: failed clearAll rejects and preserves overlay state");
   }
 
   console.log("\nAll DiskStore tests passed.");
