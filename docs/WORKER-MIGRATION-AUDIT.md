@@ -1081,3 +1081,29 @@ The current storage-related code was traced across the machine service, browser 
 The source confirms an existing useful boundary: DiskService consumes providers, while browser and Node hosts supply different providers. A generic Storage Manager would duplicate responsibilities already separated among drive binding, byte residency, block I/O/cache, and persistent overlay. Do not merge those state dimensions into one abstraction.
 
 **Open lifecycle question:** `DiskService.unmountDrive()` currently removes the drive record, while asynchronous provider reads/flushes may already hold references to the prior drive/provider. `mountDrive()` replaces the drive record for a URL. The next task is to characterize pending I/O, dirty flush and provider replacement/unmount ordering, including whether completions can be applied against stale control blocks and whether any dirty writes can be lost. Add tests before changing behavior. Do not assume a defect solely from the presence of asynchronous work; trace the exact controller and caller ordering first.
+
+
+## 11.41 Storage unmount does not retire the live disk cache
+
+The browser Storage UI's non-destructive `removeMounted(url)` path calls
+`DataLoader.unmount(url)`, refreshes drive-motor presentation, and refreshes
+the mounted-image list. It does not call `DiskService.unmountDrive(url)`,
+replace the provider record, or invalidate the corresponding DiskService cache.
+This matters because the browser provider created by `dataLoaderProvider(url)`
+reads from DataLoader only on a cache miss: a block already resident in
+`machine.disk.drives[url].cache` remains readable after DataLoader drops its
+byte entry.
+
+A focused characterization was added to `tests/dataloader.test.js`: read a
+block through a DataLoader-backed provider, unmount the DataLoader bytes, and
+read the same block again. The second read is served from the old DiskService
+cache and does not consult the provider. This pins the lower-level behavior;
+it does not yet test the complete Storage DOM click path or prescribe whether
+unmount should flush, reject, or discard dirty guest writes.
+
+**Next:** trace the exact Storage control event to `removeMounted()` and the
+delete path, then characterize dirty and pending I/O at those real lifecycle
+boundaries. Decide the intended operator contract before changing production
+code. In particular, do not discard a dirty cache merely to make Unmount
+appear immediate, and do not conflate taking a medium out with deleting its
+persistent copy.
