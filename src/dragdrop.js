@@ -161,11 +161,18 @@
     function dbDelete(key) {
         return openDB().then(function (db) {
             if (!db) return Promise.resolve();
-            return new Promise(function (resolve) {
-                var tx = db.transaction(DB_STORE, "readwrite");
-                tx.objectStore(DB_STORE).delete(key);
+            return new Promise(function (resolve, reject) {
+                var tx;
+                try {
+                    tx = db.transaction(DB_STORE, "readwrite");
+                    tx.objectStore(DB_STORE).delete(key);
+                } catch (err) {
+                    reject(err);
+                    return;
+                }
                 tx.oncomplete = resolve;
-                tx.onerror = resolve;
+                tx.onerror = function () { reject(tx.error || new Error("Image storage delete failed")); };
+                tx.onabort = function () { reject(tx.error || new Error("Image storage delete aborted")); };
             });
         });
     }
@@ -1674,12 +1681,28 @@
                     refreshDeleteButton();
                     return;
                 }
-                closeDeleteDialog();
-                if (kind === "tape") {
-                    deleteTape(url);
-                } else {
-                    deleteImage(url);
-                }
+                var primary = deleteDialog.querySelector("#imagedelete-confirm");
+                var warn = deleteDialog.querySelector("#imagedelete-warn");
+                if (primary) primary.disabled = true;
+                var operation = kind === "tape" ? deleteTape(url) : deleteImage(url);
+                Promise.resolve(operation).then(function (deleted) {
+                    if (kind === "image" && !deleted) {
+                        throw new Error("The image could not be deleted. It may still be assigned or in use.");
+                    }
+                    closeDeleteDialog();
+                }).catch(function (err) {
+                    if (warn) {
+                        warn.textContent = "Could not delete " + url + ": " +
+                            (err && err.message ? err.message : String(err));
+                    }
+                    if (typeof window !== "undefined" &&
+                        typeof window.__yapdpReportWarning === "function") {
+                        window.__yapdpReportWarning("Could not delete " + url, "media-delete-failed");
+                    }
+                }).finally(function () {
+                    if (primary) primary.disabled = false;
+                    refreshDeleteButton();
+                });
             }
         });
         document.body.appendChild(deleteDialog);
@@ -1749,9 +1772,9 @@
             return Promise.resolve().then(function () {
                 var work = [];
                 if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-                    work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+                    work.push(Promise.resolve(DiskStore.clear(url)));
                 }
-                work.push(dbDelete(url).catch(function () { /* ignore */ }));
+                work.push(dbDelete(url));
                 return Promise.all(work);
             }).then(function () {
                 // Recheck after asynchronous storage work: if an assignment
@@ -1782,9 +1805,9 @@
         if (!canDeleteTape(url)) return Promise.resolve();
         var work = [];
         if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-            work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+            work.push(Promise.resolve(DiskStore.clear(url)));
         }
-        work.push(dbDelete(url).catch(function () { /* ignore */ }));
+        work.push(dbDelete(url));
         return Promise.all(work).then(function () {
             // Read the static option list before the reader list is rebuilt.
             var shipped = isShippedTapeUrl(url);
