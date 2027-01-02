@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2027-01-02 (storage image-deletion lifecycle fix under validation; latest branch HEAD `63305d6`; CI #1317 in progress).
+**Last reconciled:** 2027-01-02 (storage deletion and import failure paths implemented and full-CI verified on code HEAD `16f76bb`; audit/roadmap documentation reconciliation is now being checked by CI).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -772,3 +772,17 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Decision: do not introduce a generic Storage Manager or move IndexedDB/fetch/localStorage into the machine runtime. Preserve the existing provider seam and host-specific adapters.
 - **Next exact task:** audit provider lifecycle under replacement/unmount while disk I/O or flush is pending, including whether stale completions can reach a replaced drive and whether dirty writes can be lost. Characterize before changing code; do not alter media semantics or snapshot formats.
 - PR #252 remains open and unmerged pending explicit user approval.
+
+
+## Latest handoff — Storage deletion and import failure paths accepted (2027-01-02)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Code/test HEAD: `16f76bb94f8fad03435e9186177534079cef17cf`.
+- Full CI #1326: [run 53253626487](https://github.com/amesk/yaPDP/actions/runs/53253626487) — Node 20 unit, Node 22 unit and all four E2E shards passed on that exact code/test HEAD.
+- Destructive image deletion now retires the live DiskService provider/cache under a pause lease, drains I/O, checks assignments, removes persistent overlay and image bytes, and releases the lease on success or failure. The Storage confirmation UI awaits completion and reports failure without closing the dialog.
+- IndexedDB transaction failures now propagate from `DiskStore.clear()` and `dbDelete()`; in-memory DiskStore indexes are cleared only after successful overlay deletion. Failure tests cover overlay deletion and the Storage UI.
+- Import now awaits stale overlay cleanup before persisting, mounting or publishing replacement image bytes. If cleanup rejects, the new image is not persisted, mounted or published. A focused failure-injection test covers this path.
+- **Important limitation:** image deletion clears the DiskStore overlay and image bytes through separate IndexedDB operations in `Promise.all`; this is not atomic. A partial failure is surfaced to the operator, but there is no cross-store rollback/compensation. The audit records this explicitly in `docs/WORKER-MIGRATION-AUDIT.md` §11.42.
+- Documentation reconciliation commit: `ebd19fbd781be5f9db8eb0f713407cdfab565925` (`docs: record storage deletion failure handling`). This documentation commit and the following roadmap update still require a fresh full CI run on their final documentation HEAD.
+- **Next exact task:** continue the Storage lifecycle audit from this baseline. Characterize post-retirement reassignment and the residual partial-delete recovery semantics before changing behavior or introducing another abstraction. Preserve the distinction between non-destructive Unmount/Eject and destructive Delete.
+- PR #252 must remain open until explicit user approval to merge.
