@@ -1287,6 +1287,44 @@ async function run() {
         console.log("PASS 16: characterize swallowed base-image persistence failure during replacement");
     }
 
+    
+    // =====================================================================
+    // 17. Same-URL replacement: old-provider preparation failure is fail-closed
+    // =====================================================================
+    {
+        const failedBackends = {};
+        const events = [];
+        const failedPage = makePage({
+            backends: failedBackends,
+            prepareDiskImageReplacement: (url) => {
+                events.push("prepare:" + url);
+                return Promise.reject(new Error("simulated old-provider flush failure"));
+            },
+            replaceMountProvider: (url) => events.push("replace:" + url)
+        });
+        await settlePage(failedPage);
+        failedPage.importFiles([importFile("prepare-failure.dsk", RK05, 0x11)]);
+        await settlePage(failedPage, 8);
+        failedPage.loader().mount("prepare-failure.dsk", new Uint8Array(RK05).fill(0x11));
+
+        failedPage.importFiles([importFile("prepare-failure.dsk", RK05, 0x42)]);
+        await settlePage(failedPage, 12);
+
+        const persisted = new Uint8Array(
+            failedBackends["yapdp-images"].get("prepare-failure.dsk")
+        );
+        assert.strictEqual(persisted[0], 0x11,
+            "a failed old-provider preparation leaves the persisted base image unchanged");
+        assert.strictEqual(failedPage.loader().get("prepare-failure.dsk")[0], 0x11,
+            "a failed old-provider preparation leaves the live DataLoader medium unchanged");
+        assert.deepStrictEqual(events, ["prepare:prepare-failure.dsk"],
+            "overlay clearing and provider replacement are not attempted after preparation fails");
+        assert.ok(failedPage.calls.imageError.some(item =>
+            String(item.reason).indexOf("old-provider flush failure") !== -1),
+            "the import reports the preparation failure");
+        console.log("PASS 17: fail closed when old-provider preparation fails");
+    }
+
     // =====================================================================
     // 2. Reload: the library is rebuilt from persisted storage
     // =====================================================================
