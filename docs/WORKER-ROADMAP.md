@@ -883,3 +883,14 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - **Next exact task:** trace Eject/Unmount → DataLoader unmount/remount → `registerMountProvider()` → `machine.mountDrive()` → DiskService record replacement. Add a caller-level regression for dirty resident blocks with queued/in-flight flushes. Only then choose whether to reuse the existing provider or establish a safe flush/replacement handshake. Preserve dirty guest writes; do not retire providers or replace records blindly.
 - Audit details: `docs/WORKER-MIGRATION-AUDIT.md` §11.49.
 - PR #252 remains open and unmerged; no merge performed.
+
+
+## Latest handoff — real browser provider registration traced (2027-01-02)
+
+- Source trace recorded in `docs/WORKER-MIGRATION-AUDIT.md` §11.50; audit commit `c88a00512fb501f948cabd7eeb4ab14c49f24b3c`.
+- The real path is `ensureMounted()` → `registerMountProvider()` → `window.__yapdpMountProvider()` → `ensureProvider()` → `machine.mountDrive()` → `DiskService.mountDrive()`. The last call unconditionally replaces the full provider/cache/dirty record.
+- `dataLoaderProvider()` reads DataLoader dynamically, so ordinary Eject/Unmount followed by remount can reuse the existing provider and preserve its dirty cache. Unconditional re-registration is unnecessary on that path.
+- Same-URL import/re-import is a distinct content-replacement operation. It must not be made idempotent by the same rule: the old provider/cache needs an awaited, pause-protected flush/quiesce/replacement handshake so an old delayed flush cannot repopulate the overlay after `DiskStore.clear(url)`.
+- No runtime code changed in this audit step. Existing Test 9 remains a headless analogue; caller-level tests through the actual browser seam are still required.
+- **Next exact task:** add a production-seam regression for ordinary remount preserving the existing provider and dirty state, then a delayed-flush regression for explicit same-URL replacement. Implement the smallest explicit split between ensure/reuse and replace, with pause lease + disk quiescence/flush held across overlay cleanup and replacement. Do not change global `DiskService.mountDrive()` semantics or reuse destructive-delete retirement without proving the import contract.
+- PR #252 remains open and unmerged; no merge performed.
