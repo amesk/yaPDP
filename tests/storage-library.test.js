@@ -302,6 +302,12 @@ function makePage(opts) {
             calls.provider.push(url);
             calls.providerActive.add(String(url));
         },
+        __yapdpPrepareDiskImageReplacement: options.prepareDiskImageReplacement ||
+            (() => Promise.resolve(null)),
+        __yapdpReplaceMountProvider: options.replaceMountProvider || ((url) => {
+            calls.provider.push(url);
+            calls.providerActive.add(String(url));
+        }),
         // The invalidation seam browser-machine.js publishes: without it a
         // drive keeps serving the medium cached by an earlier boot.
         __yapdpForgetDriveMounts: (drive) => { calls.forget.push(String(drive)); },
@@ -1160,6 +1166,52 @@ async function run() {
         assert.strictEqual(importPage.loader().get("serialized-import.dsk")[0], 0x42,
             "the import replaces the bytes mounted by the earlier restore, rather than leaving stale DataLoader bytes");
         console.log("PASS 13: media import serializes after restore and rechecks residency inside the lock");
+    }
+
+    // =====================================================================
+    // 14. Same-URL import waits for the old provider flush/lease before replacement
+    // =====================================================================
+    {
+        const events = [];
+        let finishPreparation;
+        const replacementPage = makePage({
+            prepareDiskImageReplacement: (url) => {
+                events.push("prepare:" + url);
+                return new Promise((resolve) => {
+                    finishPreparation = () => resolve(() => events.push("release:" + url));
+                });
+            },
+            replaceMountProvider: (url) => {
+                events.push("replace:" + url);
+                replacementPagePlaceholder.calls.provider.push(url);
+            }
+        });
+        // The callback above is invoked only after the new base bytes have
+        // been persisted. Capture the page through a stable outer reference.
+        const replacementPagePlaceholder = replacementPage;
+        await settlePage(replacementPage);
+        replacementPage.loader().mount("same-image.dsk", new Uint8Array(RK05).fill(0x11));
+        replacementPage.importFiles([importFile("same-image.dsk", RK05, 0x42)]);
+        await settlePage(replacementPage, 3);
+
+        assert.deepStrictEqual(events, ["prepare:same-image.dsk"],
+            "the import must wait for the old-provider preparation before clearing/persisting/replacing");
+        assert.strictEqual(
+            (replacementPage.backends["yapdp-images"] || new Map()).has("same-image.dsk"),
+            false,
+            "the new base image is not persisted while the old provider flush is unresolved");
+        assert.strictEqual(replacementPage.loader().get("same-image.dsk")[0], 0x11,
+            "the old mounted bytes remain visible until the replacement handshake completes");
+
+        finishPreparation();
+        await settlePage(replacementPage, 10);
+        assert.strictEqual(replacementPage.loader().get("same-image.dsk")[0], 0x42,
+            "the new base bytes become visible after the old provider flush and overlay cleanup");
+        assert.ok(events.indexOf("replace:same-image.dsk") > events.indexOf("prepare:same-image.dsk"),
+            "the new provider is installed after preparation");
+        assert.ok(events.indexOf("release:same-image.dsk") > events.indexOf("replace:same-image.dsk"),
+            "the guest pause lease is released only after provider replacement");
+        console.log("PASS 14: Storage import waits for old-provider flush before replacing same-URL media");
     }
 
     // =====================================================================
