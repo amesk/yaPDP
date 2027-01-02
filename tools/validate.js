@@ -90,6 +90,41 @@ const SUITES = [
     ["e2e:maintenance",        ["tests/e2e-maintenance.js"]],
 ];
 
+// Approximate seconds measured from the preceding CI run. Keep slow suites
+// evenly spread when new runs show the estimates have drifted.
+const SUITE_DURATION_ESTIMATES_SECONDS = new Map([
+    ["e2e:quickboot-manifest", 4],
+    ["e2e:quickboot-deeplink", 13],
+    ["e2e:quickboot-scenario", 6],
+    ["e2e:snapshots", 39],
+    ["e2e:startup-cls", 298],
+    ["e2e:poweron", 6],
+    ["e2e:os", 116],
+    ["e2e:teletype", 67],
+    ["e2e:teletype-tape", 52],
+    ["e2e:bsd", 114],
+    ["e2e:bsd29", 33],
+    ["e2e:xxdp", 9],
+    ["e2e:xxdp:kfp", 39],
+    ["e2e:xxdp:halt", 21],
+    ["e2e:panel", 1],
+    ["e2e:snapshot-image", 6],
+    ["e2e:state", 28],
+    ["e2e:vt100", 18],
+    ["e2e:mobile", 37],
+    ["e2e:share", 5],
+    ["e2e:import-export", 11],
+    ["e2e:state:disk-access", 43],
+    ["e2e:unmount", 28],
+    ["e2e:core-param", 4],
+    ["e2e:firstrun-deeplink", 2],
+    ["e2e:quickboot-take-control", 1],
+    ["e2e:quickboot-drive-swap", 2],
+    ["e2e:diskstore", 1],
+    ["e2e:maintenance", 9],
+]);
+const DEFAULT_SUITE_DURATION_SECONDS = 10;
+
 function serverAlive() {
     return new Promise((resolve) => {
         const req = http.get(`${BASE}/pdp11.html`, (res) => {
@@ -142,7 +177,29 @@ function selectShard(suites, shardNumber, shardCount) {
         shardCount < 1 || shardNumber < 1 || shardNumber > shardCount) {
         throw new Error("Shard must be a number from 1 through the shard count");
     }
-    return suites.filter((_, index) => index % shardCount === shardNumber - 1);
+    const shards = Array.from({ length: shardCount }, () => ({
+        duration: 0,
+        suites: []
+    }));
+    const weighted = suites.map((suite, index) => ({
+        suite,
+        index,
+        duration: SUITE_DURATION_ESTIMATES_SECONDS.get(suite[0]) ??
+            DEFAULT_SUITE_DURATION_SECONDS
+    })).sort((a, b) => b.duration - a.duration || a.index - b.index);
+
+    for (const item of weighted) {
+        let destination = 0;
+        for (let i = 1; i < shards.length; i++) {
+            if (shards[i].duration < shards[destination].duration) destination = i;
+        }
+        shards[destination].suites.push(item);
+        shards[destination].duration += item.duration;
+    }
+
+    return shards[shardNumber - 1].suites
+        .sort((a, b) => a.index - b.index)
+        .map(({ suite }) => suite);
 }
 
 async function main(suites) {
