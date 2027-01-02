@@ -1107,3 +1107,25 @@ boundaries. Decide the intended operator contract before changing production
 code. In particular, do not discard a dirty cache merely to make Unmount
 appear immediate, and do not conflate taking a medium out with deleting its
 persistent copy.
+
+
+### 11.42 Safe destructive disk-image deletion: implementation under CI validation (2027-01-02)
+
+The Storage delete path was traced beyond the earlier DataLoader unmount characterization. Deleting an image previously removed DataLoader bytes and the persistent DiskStore overlay but could leave a live DiskService provider/cache record. A delayed or already-pending dirty flush could therefore recreate persistent overlay data for an image that the user had deleted.
+
+The implementation now introduces a browser-host retirement handshake (`window.__yapdpRetireDiskImage(url)`) and makes the Storage delete operation asynchronous:
+
+- acquire an EmulationControl pause lease;
+- quiesce/drain disk I/O before retiring the provider;
+- re-check that the image is no longer assigned to any logical drive;
+- unmount the DiskService provider record before deleting persistent image/overlay data;
+- hold the pause lease across persistent deletion and release it in cleanup;
+- block reassignment through the Storage assignment path while deletion is in progress.
+
+The E2E regression creates a dirty cached block before deletion, starts a delayed provider flush, confirms deletion waits at the pause/quiescence boundary, then checks that no provider or overlay survives and DataLoader no longer contains the image. The Storage unit harness was updated to model the asynchronous retirement contract and its pause-release lifetime.
+
+Commits in this work sequence include `97ecf4a` (dirty-delete characterization), `c93f8be` (unit harness async retirement model), and latest branch change `63305d6` (`test: reduce startup CLS e2e wait time`). The latter is a test timing adjustment, not a change to the deletion contract.
+
+**CI status:** run [#1317](https://github.com/amesk/yaPDP/actions/runs/53249938515), exact HEAD `63305d6ef360a37cc1b294201b08c5c03c793f6f`, is in progress. Run #1315 was cancelled by newer commits and is not an acceptance run. Do not mark this lifecycle fix complete until Node 20, Node 22 and all four E2E shards pass on one exact HEAD.
+
+**Review points still open:** verify that the UI confirmation handler awaits deletion and reports storage failures rather than silently closing as if successful; verify persistent deletion failures are not swallowed and that pause release remains correct on every rejection path. Keep non-destructive unmount/eject distinct from destructive delete. PR #252 remains open and unmerged pending explicit user approval.
