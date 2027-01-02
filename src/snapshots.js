@@ -1024,6 +1024,21 @@ var SnapshotStore = (() => {
         return true;
     }
 
+    function restoreApplyUnlocked(snap) {
+        return SnapshotService.restoreLiveState({
+            preflight: preflightSnapshotRestore,
+            getRunState: function () { return CPU.runState; },
+            setRunState: function (state) { CPU.runState = state; },
+            haltState: STATE_HALT,
+            resolveRunState: function (state, previousRunState) {
+                return state.cpu && typeof state.cpu.runState === "number"
+                    ? state.cpu.runState : previousRunState;
+            },
+            applyMachineState: applySnapshotMachineState,
+            restorePresentation: restoreSnapshotPresentation
+        }, snap);
+    }
+
     function restoreApply(snap) {
         var lifecycleLock = (typeof window !== "undefined")
             ? window.__yapdpMediaLifecycleLock : null;
@@ -1036,18 +1051,7 @@ var SnapshotStore = (() => {
         // preflight can stage embedded media, while apply registers providers
         // and replaces MountMap. A pause lease alone cannot serialize deletion.
         return lifecycleLock.runExclusive(function () {
-            return SnapshotService.restoreLiveState({
-                preflight: preflightSnapshotRestore,
-                getRunState: function () { return CPU.runState; },
-                setRunState: function (state) { CPU.runState = state; },
-                haltState: STATE_HALT,
-                resolveRunState: function (state, previousRunState) {
-                    return state.cpu && typeof state.cpu.runState === "number"
-                        ? state.cpu.runState : previousRunState;
-                },
-                applyMachineState: applySnapshotMachineState,
-                restorePresentation: restoreSnapshotPresentation
-            }, snap);
+            return restoreApplyUnlocked(snap);
         });
     }
 
@@ -3153,16 +3157,28 @@ var SnapshotStore = (() => {
                 return;
             }
             // The first restore was refused before its mutation barrier and
-            // yielded QuickBoot back to the operator. The old guest may therefore
-            // be running here. Halt it BEFORE replacing the live image bytes;
-            // restore() will release it only after the supplied state is complete.
-            if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined") {
-                CPU.runState = STATE_HALT;
+            // yielded QuickBoot back to the operator. Serialize the supplied
+            // bytes and the replay as one lifecycle operation: otherwise Delete
+            // could retire the image in the gap between DataLoader.mount() and
+            // restoreApply() acquiring its lock.
+            var lifecycleLock = (typeof window !== "undefined")
+                ? window.__yapdpMediaLifecycleLock : null;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                incompatStatus("The media lifecycle lock is unavailable. Nothing was changed.", true);
+                return;
             }
-            DataLoader.mount(result.match.url, bytes);
             var snap = __snapIncompatSnap;
-            hideIncompatibleImageDialog();
-            if (snap && typeof restore === "function") restore(snap);
+            lifecycleLock.runExclusive(function () {
+                if (typeof CPU !== "undefined" && typeof STATE_HALT !== "undefined") {
+                    CPU.runState = STATE_HALT;
+                }
+                DataLoader.mount(result.match.url, bytes);
+                hideIncompatibleImageDialog();
+                return snap ? restoreApplyUnlocked(snap) : false;
+            }).catch(function (error) {
+                incompatStatus("The supplied disk could not be restored: " +
+                    (error && error.message ? error.message : String(error)), true);
+            });
         };
         reader.readAsArrayBuffer(file);
     }
