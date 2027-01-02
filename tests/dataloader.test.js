@@ -391,10 +391,15 @@ async function run() {
     const { host } = makeHost(mem);
     const disk = new DiskService(host);
     let resolveWrite;
+    let notifyWriteStarted;
+    const writeStarted = new Promise((resolve) => { notifyWriteStarted = resolve; });
     let paused = false;
     const oldProvider = {
       readBlock: async () => new Uint8Array([0, 0]),
-      writeBlock: () => new Promise((resolve) => { resolveWrite = resolve; }),
+      writeBlock: () => {
+        notifyWriteStarted();
+        return new Promise((resolve) => { resolveWrite = resolve; });
+      },
     };
     disk.mountDrive("rk3.dsk", oldProvider);
     const drive = disk.drives["rk3.dsk"];
@@ -419,8 +424,9 @@ async function run() {
     };
     vm.runInNewContext(prepareSource + "\n" + replaceSource, sandbox);
     const prepared = sandbox.window.__yapdpPrepareDiskImageReplacement("rk3.dsk");
-    await Promise.resolve();
-    await Promise.resolve();
+    // Synchronize on the provider call itself, not a guessed number of
+    // microtask turns across the host and VM realms.
+    await writeStarted;
     assert.strictEqual(paused, true,
       "the guest pause lease is acquired before the provider flush begins");
     assert.strictEqual(typeof resolveWrite, "function",
