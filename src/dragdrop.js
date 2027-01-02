@@ -2058,9 +2058,25 @@
         // An imported image may live in the library only (not mounted): mount
         // its stored bytes first, so the exporter has a base to overlay the
         // saved guest writes on. A bundled image resolves without a mount.
-        Promise.resolve(ensureMounted(url)).then(function () {
-            return window.exportDiskImage(url);
-        }).then(function (bytes) {
+        // Keep disk export in the same lifecycle section: ensureMounted may
+        // register a provider, and deletion must not retire it mid-export.
+        var exportOperation;
+        if (isPtap(url)) {
+            exportOperation = Promise.resolve(ensureMounted(url)).then(function () {
+                return window.exportDiskImage(url);
+            });
+        } else {
+            var lifecycleLock = window.__yapdpMediaLifecycleLock;
+            if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+                return;
+            }
+            exportOperation = lifecycleLock.runExclusive(function () {
+                return Promise.resolve(ensureMounted(url)).then(function () {
+                    return window.exportDiskImage(url);
+                });
+            });
+        }
+        exportOperation.then(function (bytes) {
             if (!bytes || !bytes.length) {
                 // Base image unavailable (not mounted and not fetchable): reuse
                 // the project's modal that explains a failed image load.
