@@ -915,3 +915,12 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Source audit: `docs/WORKER-MIGRATION-AUDIT.md` §§11.50–11.52.
 - **CI is not yet verified:** the GitHub Actions run lookup and combined commit-status lookup returned no runs/statuses for the latest HEAD. Do not infer green from that absence. The next step is to get the full CI triggered/visible and resolve any failures before accepting this stage.
 - PR #252 remains open and unmerged.
+
+
+## Current verification checkpoint — provider replacement test correction (2027-01-02)
+
+- Latest implementation/test commit: `2cafbb0c3c6644e3e22a879afaaf27cd17bd34c2` (`test: synchronize provider flush test on write start`). Documentation reconciliation: audit §11.53 in commit `d66d123728af0574c445c73085169c125d538814`.
+- CI run #1395 on the previous test revision failed in both Node 20 and Node 22 at test 12 of `tests/dataloader.test.js`. All four E2E shards passed; 215/216 unit-test files passed. The failure was the test's assumption that two microtask turns were enough to observe the old provider's write start.
+- Test 12 now synchronizes on an explicit signal from the test provider's `writeBlock()`, rather than a guessed microtask count. The delayed write, dirty-cache persistence, pause-lease retention and replacement-order assertions remain intact. No production code was changed for this test-only correction.
+- **CI acceptance is pending:** the corrected implementation/test HEAD must pass full Node 20 + Node 22 + all E2E shards. Do not treat run #1395 as green and do not accept this stage until a fresh run passes.
+- PR #252 remains open and unmerged; no merge is authorized by this work.
