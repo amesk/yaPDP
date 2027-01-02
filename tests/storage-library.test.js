@@ -369,7 +369,7 @@ function makePage(opts) {
         settle: () => settle(),
         loader: () => sandbox.DataLoader,
         mountMap: () => sandbox.MountMap,
-        mountProvider: (url) => window.__yapdpMountProvider(url),
+        mountProvider: (url) => sandbox.window.__yapdpMountProvider(url),
         diskStore: () => sandbox.DiskStore,
         geometry: () => sandbox.DriveGeometry,
         libraryUrls() {
