@@ -1296,3 +1296,11 @@ Implemented the distinction established in §11.50.
 
 `tests/storage-library.test.js` now exercises the real `dragdrop.js` import flow with a deliberately delayed `__yapdpPrepareDiskImageReplacement()` promise. It asserts that the new bytes are neither persisted nor made visible while old-provider preparation is unresolved, then verifies that the replacement provider is installed before the pause-release callback runs. This complements §11.51's tests that execute the actual browser-machine provider functions against a real `DiskService` instance.
 
+
+### 11.53 Deterministic synchronization in provider-flush regression (2027-01-02)
+
+The first full-CI run for the same-URL provider-replacement stage exposed a test-harness timing assumption, not a demonstrated production failure. Test 12 in `tests/dataloader.test.js` waited for two guessed microtask turns before asserting that the old provider's `writeBlock()` had started. The real path crosses the async pause/quiesce boundary and DiskService's separately scheduled provider write, so the number of turns is not a stable contract across the host and VM realms.
+
+The test now waits on an explicit `writeStarted` promise signalled by the test provider's `writeBlock()` itself. It still holds that write open and verifies that replacement preparation remains pending, dirty state is only cleared after the write succeeds, the guest pause remains held through provider replacement, and the lease is released only afterwards. No production timing or assertions about data preservation were weakened.
+
+**Validation status:** corrected focused test is committed in `2cafbb0`; a fresh full CI run on the updated branch head is required. The failed run remains evidence that the earlier test version was not accepted; do not mark the stage green until Node 20, Node 22 and every E2E shard pass.
