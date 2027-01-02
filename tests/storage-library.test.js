@@ -624,8 +624,14 @@ async function run() {
     row = page.pick(1, "mine.dsk", "rk4");
     assert.strictEqual(row.toggle.textContent, "Unmount",
         "an assigned and mounted image offers Unmount on its row");
+    const unmountLock = page.sandbox.window.__yapdpMediaLifecycleLock;
+    const releaseUnmount = await unmountLock.acquire();
     fire(row.toggle, "click");
-    await settlePage(page);
+    await settlePage(page, 4);
+    assert.strictEqual(page.loader().has("mine.dsk"), true,
+        "Unmount waits while a concurrent media lifecycle operation owns the lock");
+    releaseUnmount();
+    await settlePage(page, 8);
 
     assert.strictEqual(page.loader().has("mine.dsk"), false,
         "Unmount takes the medium out of the machine");
