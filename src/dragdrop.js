@@ -1367,7 +1367,7 @@
         }
         var url = row.image.value || "";
         var drive = row.device.value || "";
-        if (!url) return Promise.resolve(false);
+        if (!url || deletingImages[url]) return Promise.resolve(false);
         if (drive && !override &&
             typeof DriveGeometry !== "undefined" &&
             typeof DriveGeometry.check === "function" &&
@@ -1627,6 +1627,7 @@
     }
 
     var deleteDialog = null;
+    var deletingImages = Object.create(null);
     var deleteTarget = "";
     // "image" (Images tab) or "tape" (Paper Tapes tab): the dialog wording
     // and the confirmed action follow the resource being deleted.
@@ -1732,32 +1733,48 @@
     // Erase one image from this browser: the guest's saved writes, the stored
     // bytes, the ownership mark and any drive binding that named it.
     function deleteImage(url) {
-        if (!url || !canDeleteImage(url) || drivesBoundTo(url).length) {
+        if (!url || !canDeleteImage(url) || drivesBoundTo(url).length || deletingImages[url]) {
             return Promise.resolve(false);
         }
-        var work = [];
-        if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
-            work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+        if (typeof window === "undefined" ||
+            typeof window.__yapdpRetireDiskImage !== "function") {
+            return Promise.resolve(false);
         }
-        work.push(dbDelete(url).catch(function () { /* ignore */ }));
-        return Promise.all(work).then(function () {
-            // An assignment may have raced the asynchronous storage deletes.
-            // Retire any such binding and invalidate its controller cache
-            // before the next guest I/O can reuse the old control block.
-            var affected = drivesBoundTo(url);
-            DataLoader.unmount(url);
-            delete userImages[url];
-            delete catalog[url];
-            if (typeof MountMap !== "undefined" && MountMap.removeByUrl) {
-                MountMap.removeByUrl(url);
-                if (MountMap.save) MountMap.save(window.localStorage);
+        deletingImages[url] = true;
+        return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
+            if (typeof release !== "function" || drivesBoundTo(url).length) {
+                if (typeof release === "function") release();
+                return false;
             }
-            affected.forEach(forgetDriveMounts);
-            refreshMountedList();
-            return true;
+            return Promise.resolve().then(function () {
+                var work = [];
+                if (typeof DiskStore !== "undefined" && typeof DiskStore.clear === "function") {
+                    work.push(Promise.resolve(DiskStore.clear(url)).catch(function () { /* ignore */ }));
+                }
+                work.push(dbDelete(url).catch(function () { /* ignore */ }));
+                return Promise.all(work);
+            }).then(function () {
+                // Recheck after asynchronous storage work: if an assignment
+                // raced through a non-UI caller, remove it and invalidate the
+                // controller control blocks before the guest resumes.
+                var affected = drivesBoundTo(url);
+                DataLoader.unmount(url);
+                delete userImages[url];
+                delete catalog[url];
+                if (typeof MountMap !== "undefined" && MountMap.removeByUrl) {
+                    MountMap.removeByUrl(url);
+                    if (MountMap.save) MountMap.save(window.localStorage);
+                }
+                affected.forEach(forgetDriveMounts);
+                refreshMountedList();
+                return true;
+            }).finally(function () {
+                release();
+            });
+        }).finally(function () {
+            delete deletingImages[url];
         });
     }
-
     // Erase one imported tape image: the stored bytes, the ownership mark and
     // the reader side. A shipped tape is refused here (the UI keeps the button
     // disabled; the guard makes the function safe on its own).
