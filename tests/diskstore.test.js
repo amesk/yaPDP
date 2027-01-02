@@ -98,10 +98,20 @@ function makeFakeIndexedDB() {
       // Writes from a readwrite transaction must target the shared store.
       if (mode !== "readonly") {
         txStore.put = (value, key) => store.set(key, value);
-        txStore.delete = (key) => store.delete(key);
+        txStore.delete = (key) => {
+          if (indexedDB._failNextDelete) {
+            indexedDB._failNextDelete = false;
+            tx.error = new Error("simulated IndexedDB delete failure");
+            return;
+          }
+          store.delete(key);
+        };
         txStore.clear = () => store.clear();
       }
-      setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
+      setTimeout(() => {
+        if (tx.error) { if (tx.onerror) tx.onerror(); }
+        else if (tx.oncomplete) tx.oncomplete();
+      }, 0);
       tx.objectStore = () => txStore;
       return tx;
     }
@@ -124,6 +134,7 @@ function makeFakeIndexedDB() {
     _store: store,
   };
   indexedDB._delayGetForKey = null;
+  indexedDB._failNextDelete = false;
   return indexedDB;
 }
 
@@ -462,6 +473,36 @@ async function run() {
       Array.from(bytes1),
       "block one comes from the same pre-clear image overlay");
     console.log("PASS test 10: captureOverlay is stable against concurrent image deletion");
+  }
+
+  // ---- Test 11: failed clear rejects and preserves in-memory state ----
+  {
+    const sb = buildSandbox();
+    makeContext(sb, sections);
+    const DiskStore = sb.DiskStore;
+    await DiskStore.init();
+
+    const ctrl = makeCtrl("delete-failure.dsk", true);
+    ctrl.cache[0] = new Uint16Array(131072 >>> 1);
+    ctrl.cache[0][0] = 0xCAFE;
+    DiskStore.markDirty(ctrl, 0);
+    await DiskStore.flush("delete-failure.dsk");
+    const idb = sb.indexedDB;
+    assert.ok(idb._store.has("delete-failure.dsk::0"));
+
+    idb._failNextDelete = true;
+    await assert.rejects(
+      DiskStore.clear("delete-failure.dsk"),
+      /simulated IndexedDB delete failure/,
+      "clear must reject when its readwrite transaction fails"
+    );
+    assert.strictEqual(DiskStore.dirtyBlockCount("delete-failure.dsk"), 1,
+      "the in-memory saved index is retained after failed persistent deletion");
+    assert.ok(idb._store.has("delete-failure.dsk::0"),
+      "the failed transaction leaves the persistent overlay intact");
+    assert.ok(await DiskStore.getBlock("delete-failure.dsk", 0),
+      "the saved block remains readable after failed clear");
+    console.log("PASS test 11: failed clear rejects without discarding overlay state");
   }
 
   console.log("\nAll DiskStore tests passed.");
