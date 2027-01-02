@@ -240,6 +240,80 @@ async function run() {
     console.log("PASS test 8: DataLoader unmount leaves the DiskService cache alive");
   }
 
+  // ---- Test 9: unmount preserves dirty cache, provider re-registration does not --
+  // Storage Eject/Unmount only removes DataLoader residency. A dirty DiskService
+  // cache therefore remains available until another lifecycle action replaces
+  // the provider. registerMountProvider() calls mountDrive(), which replaces
+  // the entire record; characterize the resulting loss before changing policy.
+  {
+    const original = new Uint8Array([0x34, 0x12]);
+    DataLoader.mount("rk6.dsk", original);
+
+    const mem = new Uint16Array(8);
+    const { host } = makeHost(mem);
+    const disk = new DiskService(host);
+    const provider = mountedProvider("rk6.dsk");
+    disk.mountDrive("rk6.dsk", provider);
+
+    const drive = disk.drives["rk6.dsk"];
+    drive.cache[0] = new Uint16Array(IO_BLOCKSIZE >>> 1);
+    drive.cache[0][0] = 0xBEEF;
+    disk.markDirty({ url: "rk6.dsk" }, 0);
+
+    DataLoader.unmount("rk6.dsk");
+    assert.strictEqual(disk.drives["rk6.dsk"].dirty.has(0), true,
+      "Unmount/Eject does not itself discard dirty guest writes");
+    assert.strictEqual(disk.drives["rk6.dsk"].cache[0][0], 0xBEEF,
+      "the dirty session bytes remain in the existing DiskService record");
+
+    // This models registerMountProvider() on the next assignment after
+    // ensureMounted() has reloaded the stored image into DataLoader.
+    disk.mountDrive("rk6.dsk", mountedProvider("rk6.dsk"));
+    assert.strictEqual(disk.drives["rk6.dsk"].dirty.size, 0,
+      "provider re-registration replaces the record and drops unflushed dirty state");
+    assert.strictEqual(disk.drives["rk6.dsk"].cache[0], undefined,
+      "the replacement provider starts with an empty block cache");
+
+    console.log("PASS test 9: unmount preserves dirty cache until provider re-registration");
+  }
+
+  // ---- Test 10: a provider flush already in flight survives DataLoader unmount --
+  {
+    DataLoader.mount("rk5.dsk", new Uint8Array([0x11, 0x22]));
+    const mem = new Uint16Array(8);
+    const { host } = makeHost(mem);
+    const disk = new DiskService(host);
+    let resolveWrite;
+    let persisted = null;
+    disk.mountDrive("rk5.dsk", {
+      async readBlock() { return new Uint8Array(0); },
+      writeBlock(block, bytes) {
+        persisted = new Uint8Array(bytes);
+        return new Promise((resolve) => { resolveWrite = resolve; });
+      },
+    });
+
+    const drive = disk.drives["rk5.dsk"];
+    drive.cache[0] = new Uint16Array(IO_BLOCKSIZE >>> 1);
+    drive.cache[0][0] = 0xCAFE;
+    disk.markDirty({ url: "rk5.dsk" }, 0);
+    const flushing = disk.flushDrive("rk5.dsk");
+    await Promise.resolve();
+    assert.ok(resolveWrite, "the provider write has started");
+
+    DataLoader.unmount("rk5.dsk");
+    assert.strictEqual(disk.pendingFlushCount(), 1,
+      "DataLoader unmount does not cancel provider write-back");
+    resolveWrite();
+    await flushing;
+    assert.strictEqual(persisted[0], 0xFE);
+    assert.strictEqual(persisted[1], 0xCA);
+    assert.strictEqual(drive.dirty.size, 0,
+      "successful write-back clears the dirty generation after unmount");
+
+    console.log("PASS test 10: in-flight provider flush completes after DataLoader unmount");
+  }
+
   console.log("\nAll DataLoader tests passed.");
 }
 
