@@ -786,3 +786,19 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Documentation reconciliation commit: `ebd19fbd781be5f9db8eb0f713407cdfab565925` (`docs: record storage deletion failure handling`). This documentation commit and the following roadmap update still require a fresh full CI run on their final documentation HEAD.
 - **Next exact task:** continue the Storage lifecycle audit from this baseline. Characterize post-retirement reassignment and the residual partial-delete recovery semantics before changing behavior or introducing another abstraction. Preserve the distinction between non-destructive Unmount/Eject and destructive Delete.
 - PR #252 must remain open until explicit user approval to merge.
+
+
+## Latest handoff — Storage deletion compensation under CI (2027-01-02)
+
+- Branch: `architecture/worker-and-presentation`; PR #252 remains open and unmerged.
+- Characterization baseline: `2657be4655162f14074ecf9f99f7174feccb8151`; CI #1329 fully green (Node 20, Node 22, E2E shards 1–4).
+- Implementation: `a1b375b2e40f653c0083b112de2ac149f30d8534` — `fix: compensate partial disk image deletion`.
+  - `dbDelete()` now reports whether a persistent image record was actually deleted.
+  - Destructive image deletion keeps a private copy of the imported image bytes, deletes the base image first, then clears the DiskStore overlay.
+  - If overlay clearing fails after the base image was deleted, the code restores the base bytes through `dbPutStrict()` before surfacing the failure. If compensation also fails, both errors are reported.
+  - If the base-image deletion fails, the overlay is not touched.
+- Regression: `d600400d8db36a32fa6b1cba2945cfcf5233caab` — `test: verify partial delete recovery and retry`. It asserts restored bytes after an injected overlay-clear failure, then a successful retry that removes both the base image and library entry.
+- Documentation reconciliation: `a34dbedd12dabe2824a6b093e6ae3b823a6f8fc0` — `docs: record compensating disk deletion recovery`; §11.43 of the migration audit records the behavior and limitation.
+- **CI for the final code/test HEAD:** run #1331, [run 53257122183](https://github.com/amesk/yaPDP/actions/runs/53257122183), was still in progress when this handoff was written. It must not be called green until Node 20, Node 22 and all four E2E shards have succeeded. The documentation commits will trigger a newer run on the final docs HEAD; that run is the final acceptance check.
+- **Important limitation:** the two IndexedDB databases still cannot participate in one atomic transaction. The known image-delete/overlay-clear partial failure is compensated; if the compensating image write itself fails, automatic recovery is not guaranteed.
+- **Next exact task:** verify full CI on the final documentation HEAD. If green, continue the Storage lifecycle audit with provider re-registration/reassignment after retirement; do not introduce a generic Storage Manager. Keep PR #252 unmerged pending explicit user approval.
