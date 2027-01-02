@@ -1378,28 +1378,39 @@
             !DriveGeometry.check(drive, imageSize(url)).ok) {
             return Promise.resolve(false);
         }
-        // A bundled/network image has no stored bytes to mount here: the disk
-        // provider streams it when the guest reads it, so a failed lazy mount
-        // must not block the binding itself.
-        return ensureMounted(url).then(function () {
-            // The drives whose cached control blocks this row makes stale: the
-            // target drive, or every drive the detached url was bound to.
-            var affected = (drive === "") ? drivesBoundTo(url) : [drive];
-            if (drive === "") {
-                if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
-            } else if (typeof MountMap.set === "function") {
-                MountMap.set(drive, url);
-            }
-            if (typeof MountMap.save === "function") {
-                MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
-            }
-            // The table changed: drop the controllers' cached urls, or a drive
-            // used earlier in this session keeps serving the previous medium
-            // (the onboarding `boot rk0` loading the default Unix V5 disk after
-            // the operator assigned fafos.dsk to rk0).
-            affected.forEach(forgetDriveMounts);
-            refreshMountedList();
-            return true;
+        var lifecycleLock = (typeof window !== "undefined")
+            ? window.__yapdpMediaLifecycleLock : null;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Drive assignment requires the shared media lifecycle lock"
+            ));
+        }
+        // Assignment participates in the same serialization boundary as
+        // restore and delete. The deleting flag is set before delete queues
+        // for the lock, so a previously-started async mount cannot bind the
+        // image after destructive retirement has begun.
+        return lifecycleLock.runExclusive(function () {
+            if (deletingImages[url]) return false;
+            // A bundled/network image has no stored bytes to mount here: the
+            // disk provider streams it when the guest reads it, so a failed
+            // lazy mount must not block the binding itself.
+            return ensureMounted(url).then(function () {
+                if (deletingImages[url]) return false;
+                // The drives whose cached control blocks this row makes stale:
+                // the target drive, or every drive the detached url was bound to.
+                var affected = (drive === "") ? drivesBoundTo(url) : [drive];
+                if (drive === "") {
+                    if (typeof MountMap.removeByUrl === "function") MountMap.removeByUrl(url);
+                } else if (typeof MountMap.set === "function") {
+                    MountMap.set(drive, url);
+                }
+                if (typeof MountMap.save === "function") {
+                    MountMap.save(typeof window !== "undefined" ? window.localStorage : null);
+                }
+                affected.forEach(forgetDriveMounts);
+                refreshMountedList();
+                return true;
+            });
         });
     }
 
@@ -1769,8 +1780,15 @@
             "Cannot safely delete " + url + ": image bytes are not available for recovery"
         ));
         var imageBackup = new Uint8Array(catalog[url]).buffer;
+        var lifecycleLock = window.__yapdpMediaLifecycleLock;
+        if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
+            return Promise.reject(new Error(
+                "Image deletion requires the shared media lifecycle lock"
+            ));
+        }
         deletingImages[url] = true;
-        return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
+        return lifecycleLock.runExclusive(function () {
+            return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
             if (typeof release !== "function" || drivesBoundTo(url).length) {
                 if (typeof release === "function") release();
                 return false;
@@ -1814,6 +1832,7 @@
                 return true;
             }).finally(function () {
                 release();
+            });
             });
         }).finally(function () {
             delete deletingImages[url];
