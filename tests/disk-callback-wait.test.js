@@ -140,6 +140,68 @@ async function run() {
             "the uncancelled disk continuation still performs DMA after controller reset");
     }
 
+    // Replacing a provider while its old read is pending must not let the
+    // old provider's bytes populate the replacement drive. The first
+    // continuation is allowed to finish, but its retry must resolve against
+    // the currently mounted provider for this URL.
+    {
+        const replacePending = [];
+        const replaceWrites = [];
+        const replaceHost = {
+            busWriteWord(address, value) {
+                replaceWrites.push([address, value]);
+                return 0;
+            },
+            scheduleCallback(fn, ...args) {
+                replacePending.push({ fn, args });
+            },
+        };
+        const replaceMachine = new Machine({}, replaceHost);
+        const replaceRk = new Rk11(replaceMachine, "rk0", {});
+        replaceMachine.addDevice(replaceRk);
+
+        let releaseOldRead;
+        let oldReadStarted;
+        const oldStarted = new Promise((resolve) => { oldReadStarted = resolve; });
+        let newReadCalls = 0;
+        replaceMachine.mountDrive("rk0.dsk", {
+            readBlock() {
+                oldReadStarted();
+                return new Promise((resolve) => { releaseOldRead = resolve; });
+            },
+        });
+
+        const replaceControlBlock = replaceRk._controlBlockFor(0);
+        const replaceTransfer = replaceMachine.disk.io(
+            replaceControlBlock, OP_READ, 0, 0, 2, null);
+        await oldStarted;
+
+        replaceMachine.mountDrive("rk0.dsk", {
+            readBlock() {
+                newReadCalls++;
+                return Promise.resolve(new Uint8Array([0xBC, 0x9A]));
+            },
+        });
+
+        releaseOldRead(new Uint8Array([0x78, 0x56]));
+        await replaceTransfer;
+        assert.strictEqual(replacePending.length, 1,
+            "the old provider continuation only queues a retry");
+
+        const retry = replacePending.shift();
+        await retry.fn(...retry.args);
+        assert.strictEqual(newReadCalls, 1,
+            "the retry reads from the replacement provider");
+
+        while (replacePending.length) {
+            const item = replacePending.shift();
+            await item.fn(...item.args);
+        }
+
+        assert.deepStrictEqual(replaceWrites, [[0, 0x9ABC]],
+            "only replacement-provider bytes reach guest memory");
+    }
+
     // A snapshot must wait for periodic provider write-back already in flight.
     {
         const flushCalls = [];
