@@ -1791,15 +1791,6 @@
             typeof window.__yapdpRetireDiskImage !== "function") {
             return Promise.resolve(false);
         }
-        // Keep a private copy of the imported bytes so a failure in the
-        // second persistent store can compensate a successful base-image
-        // deletion. The catalogue is populated from IndexedDB before an image
-        // can be offered for deletion; refuse rather than risk an unrecoverable
-        // partial delete if that invariant is not met.
-        if (!catalog[url]) return Promise.reject(new Error(
-            "Cannot safely delete " + url + ": image bytes are not available for recovery"
-        ));
-        var imageBackup = new Uint8Array(catalog[url]).buffer;
         var lifecycleLock = window.__yapdpMediaLifecycleLock;
         if (!lifecycleLock || typeof lifecycleLock.runExclusive !== "function") {
             return Promise.reject(new Error(
@@ -1808,6 +1799,13 @@
         }
         deletingImages[url] = true;
         return lifecycleLock.runExclusive(function () {
+            // Capture compensation bytes only AFTER acquiring the lifecycle
+            // lock. An import already in progress may have the lock ahead of
+            // this delete and replace catalog[url] before deletion can enter.
+            if (!catalog[url]) throw new Error(
+                "Cannot safely delete " + url + ": image bytes are not available for recovery"
+            );
+            var imageBackup = new Uint8Array(catalog[url]).buffer;
             return Promise.resolve(window.__yapdpRetireDiskImage(url)).then(function (release) {
             if (typeof release !== "function" || drivesBoundTo(url).length) {
                 if (typeof release === "function") release();
