@@ -579,6 +579,38 @@ async function main() {
                     s.mounted.indexOf(LOCAL_IMAGE) === -1;
             }, 15000),
             JSON.stringify(await machineState(page)));
+
+        // Characterize the DiskService ownership boundary after destructive
+        // image deletion. deleteImage() currently clears DataLoader/DiskStore
+        // but does not retire the provider record created by Drive Assignment.
+        // A later dirty-cache write through that orphaned provider can recreate
+        // a DiskStore overlay for an image that no longer exists in the library.
+        const deletedProvider = await page.evaluate(async (url) => {
+            const disk = machine.disk;
+            const existedBefore = disk.hasDrive(url);
+            const drive = disk.drives[url];
+            if (!drive) return { existedBefore, existsAfter: false, overlayBlocks: -1 };
+            drive.cache[0] = new Uint16Array(65536);
+            drive.cache[0][0] = 0x5A5A;
+            drive.dirty.add(0);
+            drive.dirtyVersions.set(0, (drive.dirtyVersions.get(0) || 0) + 1);
+            await disk.flushDrive(url);
+            return {
+                existedBefore,
+                existsAfter: disk.hasDrive(url),
+                dirtyAfterFlush: disk.dirtyBlockCount(url),
+                overlayBlocks: DiskStore.changedBlockCount(url),
+                dataLoaderHasBytes: DataLoader.has(url)
+            };
+        }, LOCAL_IMAGE);
+        h.check("image deletion currently leaves its DiskService provider record",
+            deletedProvider.existedBefore && deletedProvider.existsAfter,
+            JSON.stringify(deletedProvider));
+        h.check("an orphaned provider can recreate an overlay after image deletion",
+            deletedProvider.overlayBlocks > 0 &&
+                deletedProvider.dirtyAfterFlush === 0 &&
+                deletedProvider.dataLoaderHasBytes === false,
+            JSON.stringify(deletedProvider));
         h.check("the deleted image loses its drive binding",
             (await machineState(page)).mountMap[LOCAL_DRIVE] === undefined,
             JSON.stringify(await machineState(page)));
