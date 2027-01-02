@@ -3,7 +3,7 @@
 **Status:** living implementation roadmap for the Worker and presentation separation.
 **Branch:** `architecture/worker-and-presentation`
 **Related work:** [PR #252](https://github.com/amesk/yaPDP/pull/252)
-**Last reconciled:** 2027-01-02 (storage deletion and import failure paths implemented and full-CI verified on code HEAD `16f76bb`; audit/roadmap documentation reconciliation is now being checked by CI).
+**Last reconciled:** 2027-01-02 (same-URL provider replacement handshake accepted by full CI #1398 on exact HEAD `b4aef461efa1d4936517e19a218242c161c0ea1d`).
 
 This document is the durable recovery point for the architecture work. It records the current direction, completed milestones, active stage, dependencies, and acceptance gates. It is not a promise to implement every candidate in a fixed order: each stage is confirmed against the running system and its tests before the next stage is selected.
 
@@ -924,3 +924,13 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Test 12 now synchronizes on an explicit signal from the test provider's `writeBlock()`, rather than a guessed microtask count. The delayed write, dirty-cache persistence, pause-lease retention and replacement-order assertions remain intact. No production code was changed for this test-only correction.
 - **CI acceptance is pending:** the corrected implementation/test HEAD must pass full Node 20 + Node 22 + all E2E shards. Do not treat run #1395 as green and do not accept this stage until a fresh run passes.
 - PR #252 remains open and unmerged; no merge is authorized by this work.
+
+
+## Latest handoff — same-URL provider replacement accepted (2027-01-02)
+
+- Branch HEAD: `b4aef461efa1d4936517e19a218242c161c0ea1d`; PR #252 remains open and unmerged.
+- **Full CI #1398 green:** https://github.com/amesk/yaPDP/actions/runs/53284668425. Both unit jobs (Node 20 and Node 22) and all four E2E shards passed on this exact HEAD.
+- The provider reuse/replacement stage from audit §§11.50–11.53 is accepted: ordinary remount preserves an existing DiskService provider record; intentional same-URL import uses a pause-protected, quiesced old-provider flush before overlay cleanup, new-byte persistence and provider replacement. The pause lease remains held until replacement completes.
+- The test-harness timing correction in `tests/dataloader.test.js` synchronizes on the provider's actual `writeBlock()` start signal; no production timing was weakened or changed for that correction.
+- **Next exact task:** audit failure paths of the same-URL replacement handshake end-to-end: failures during old-provider preparation/flush, overlay clear, strict base-byte persistence, and fresh provider installation. Establish which prior medium/base bytes and overlay remain recoverable at each boundary, then add focused failure-injection tests before changing production behavior. Do not expand into a generic Media Manager or alter global `DiskService.mountDrive()` semantics.
+- No merge performed; PR #252 still requires explicit user approval.
