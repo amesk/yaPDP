@@ -261,6 +261,96 @@ async function run() {
             "the latest successful write-back clears its own dirty generation");
     }
 
+    // Unmounting a drive does not cancel an already pending provider read.
+    // The old record receives the fetched bytes, but the queued retry resolves
+    // the URL again and implicitly mounts an empty provider. This currently
+    // completes the guest transfer with zero rather than cancelling it.
+    {
+        const unmountPending = [];
+        const unmountWrites = [];
+        const unmountHost = {
+            busWriteWord(address, value) {
+                unmountWrites.push([address, value]);
+                return 0;
+            },
+            scheduleCallback(fn, ...args) {
+                unmountPending.push({ fn, args });
+            },
+        };
+        const unmountMachine = new Machine({}, unmountHost);
+        const unmountRk = new Rk11(unmountMachine, "rk0", {});
+        unmountMachine.addDevice(unmountRk);
+
+        let releaseUnmountRead;
+        let unmountReadStarted;
+        const unmountStarted = new Promise((resolve) => { unmountReadStarted = resolve; });
+        unmountMachine.mountDrive("rk0.dsk", {
+            readBlock() {
+                unmountReadStarted();
+                return new Promise((resolve) => { releaseUnmountRead = resolve; });
+            },
+        });
+        const oldDrive = unmountMachine.disk.drives["rk0.dsk"];
+        const unmountTransfer = unmountMachine.disk.io(
+            unmountRk._controlBlockFor(0), OP_READ, 0, 0, 2, null);
+        await unmountStarted;
+
+        unmountMachine.disk.unmountDrive("rk0.dsk");
+        assert.strictEqual(unmountMachine.disk.hasDrive("rk0.dsk"), false,
+            "unmount removes the active drive record immediately");
+
+        releaseUnmountRead(new Uint8Array([0x34, 0x12]));
+        await unmountTransfer;
+        assert.strictEqual(oldDrive.cache[0][0], 0x1234,
+            "the pending read still fills the detached drive record");
+
+        while (unmountPending.length) {
+            const item = unmountPending.shift();
+            await item.fn(...item.args);
+        }
+
+        assert.notStrictEqual(unmountMachine.disk.drives["rk0.dsk"], oldDrive,
+            "the queued retry implicitly mounts a new drive record");
+        assert.deepStrictEqual(unmountWrites, [[0, 0]],
+            "the transfer currently completes from the implicit empty provider");
+    }
+
+    // A failed provider flush followed by unmount leaves dirty data on the
+    // detached record. The service no longer exposes that record by URL, so
+    // a later mount starts with a fresh cache and cannot discover those marks.
+    {
+        const failedFlushMachine = new Machine({}, {});
+        const failedFlushRk = new Rk11(failedFlushMachine, "rk0", {});
+        failedFlushMachine.addDevice(failedFlushRk);
+        let rejectProviderWrite;
+        failedFlushMachine.mountDrive("rk0.dsk", {
+            writeBlock() {
+                return new Promise((resolve, reject) => { rejectProviderWrite = reject; });
+            },
+        });
+        const failedDrive = failedFlushMachine.disk.drives["rk0.dsk"];
+        failedDrive.cache[0] = new Uint16Array(131072 >>> 1);
+        failedDrive.cache[0][0] = 0xBEEF;
+        failedFlushMachine.disk.markDirty(failedFlushRk._controlBlockFor(0), 0);
+
+        const failedFlush = failedFlushMachine.disk.flushDrive("rk0.dsk");
+        await Promise.resolve();
+        failedFlushMachine.disk.unmountDrive("rk0.dsk");
+        rejectProviderWrite(new Error("simulated provider write failure"));
+        await assert.rejects(failedFlush, /simulated provider write failure/);
+        await failedFlushMachine.disk.waitForIdle();
+
+        assert.strictEqual(failedDrive.dirty.has(0), true,
+            "failed persistence keeps the dirty mark on the old drive record");
+        assert.strictEqual(failedFlushMachine.disk.hasDrive("rk0.dsk"), false,
+            "unmount makes the dirty record unreachable through DiskService");
+        failedFlushMachine.mountDrive("rk0.dsk", {
+            writeBlock() { return Promise.resolve(); },
+        });
+        assert.strictEqual(failedFlushMachine.disk.dirtyBlockCount("rk0.dsk"), 0,
+            "remount does not recover dirty blocks from the detached record");
+    }
+
     // Pin scheduler policy across the new ownership boundaries.
     const cpuSource = fs.readFileSync(path.join(ROOT, "src", "pdp11.js"), "utf8");
     const driverSource = fs.readFileSync(
