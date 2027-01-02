@@ -295,7 +295,7 @@ function makePage(opts) {
     vm.createContext(sandbox);
 
     ["dataloader.js", "mountmap.js", "drive-geometry.js", "image-factory.js",
-        "diskstore.js", "dragdrop.js"]
+        "diskstore.js", "media-lifecycle-lock.js", "dragdrop.js"]
         .forEach((file) => {
             vm.runInContext(fs.readFileSync(path.join(SRC_DIR, file), "utf8"), sandbox,
                 { filename: "src/" + file });
