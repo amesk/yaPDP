@@ -869,3 +869,5 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - CI #1373 failed Node 20/22 unit suites due test setup/expectation issues; all four E2E shards passed. The fixture and error-message contract were corrected in subsequent commits. Do not cite #1373 as acceptance.
 - **Next exact task:** inspect and test provider lifecycle at Eject/Unmount with dirty resident blocks and pending I/O; prove whether writes drain and stale callbacks can reach guest memory before changing provider ownership.
 - No merge performed. PR #252 remains open and unmerged.
+
+- Follow-up source-comment correction: `src/dragdrop.js` now accurately documents that Unmount removes the MountMap binding and invalidates the controller assignment while preserving the provider/write-back overlay. Code commit `a12fbdefb7186d09df294c2079a69c8a77492249`; no runtime behavior change.
