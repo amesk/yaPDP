@@ -836,3 +836,15 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - Docs commit: audit `de5a93c061bbc35a697afc8c90fe0b00ed2451f9`; roadmap update pending this commit.
 - **CI:** not yet confirmed for the current documentation HEAD. Verify latest Actions run; require Node 20, Node 22 and all four E2E shards green before accepting this stage.
 - **Next exact task after CI:** audit non-destructive Eject/Unmount and Reset image/Reset all against in-flight deletion. Add focused interleaving tests before deciding whether those actions need the shared lock; do not broaden into a generic media manager.
+
+## Latest handoff — shared media lifecycle lock accepted (2027-01-02)
+
+- Branch: architecture/worker-and-presentation; PR #252 remains open and unmerged.
+- Accepted implementation/test HEAD: 1bb56d8d62ddba301bbdc7b5bf805d156dfcfd5a.
+- **Full CI #1364 green:** https://github.com/amesk/yaPDP/actions/runs/53274367410. Node 20 unit, Node 22 unit, E2E shards 1–4 all succeeded.
+- The FIFO host-side media lifecycle lock now serializes Snapshot restore, supplied-image retry, destructive image deletion, Storage drive assignment/detach, image import/re-import and disk export. Snapshot holds it from before preflight through presentation completion; delete holds it through provider retirement, persistent deletion/compensation and pause-lease release. The lock is distinct from EmulationControl's guest pause lease.
+- Two additional race fixes are included: deletion captures compensation bytes only after acquiring the lock (so a queued import cannot make its backup stale), and imports determine whether the URL is already mounted only after acquiring the lock (so a restore ahead of a queued import cannot leave stale DataLoader bytes in place).
+- Regressions: tests/media-lifecycle-lock.test.js, tests/state-mountmap.test.js, tests/storage-library.test.js tests 11a/11b/13, plus updated VM harnesses in image-fingerprint-invalidation, legacy-state-version, snapshot-supplied-image-quiescence, and storage-create-empty.
+- Audit: docs/WORKER-MIGRATION-AUDIT.md §§11.45–11.46. Audit commit 3b908cf5eeed5f0711425622ecb7041ba939edaf records full CI acceptance and the two ordering regressions.
+- **Next exact task:** characterize and serialize the remaining Storage lifecycle operations against deletion: non-destructive Eject/Unmount, Reset image/Reset all (flush then clear), and empty-image creation (currently has a non-awaited stale-overlay clear). Add focused interleaving tests before changing behavior. Do not broaden into a generic Media Manager.
+- No merge performed. PR #252 remains pending explicit user approval.
