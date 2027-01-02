@@ -894,3 +894,12 @@ Complete a final source-to-contract review of the public SnapshotStore facade an
 - No runtime code changed in this audit step. Existing Test 9 remains a headless analogue; caller-level tests through the actual browser seam are still required.
 - **Next exact task:** add a production-seam regression for ordinary remount preserving the existing provider and dirty state, then a delayed-flush regression for explicit same-URL replacement. Implement the smallest explicit split between ensure/reuse and replace, with pause lease + disk quiescence/flush held across overlay cleanup and replacement. Do not change global `DiskService.mountDrive()` semantics or reuse destructive-delete retirement without proving the import contract.
 - PR #252 remains open and unmerged; no merge performed.
+
+
+## Latest handoff — provider reuse/replacement handshake implemented (2027-01-02)
+
+- Runtime changes: `ensureProvider()` reuses an existing DiskService record; explicit same-URL content replacement now uses pause → disk I/O quiescence → old-provider flush → overlay clear/new-byte persistence → provider replacement → pause release.
+- Focused production-function regression tests were added to `tests/dataloader.test.js`: exact dirty-record preservation on ordinary registration and delayed old-provider flush under a held pause lease.
+- Audit details: `docs/WORKER-MIGRATION-AUDIT.md` §11.51.
+- **Validation gate:** full CI Node 20 + Node 22 + all E2E shards is still required. Do not mark this stage accepted or proceed to merge until green.
+- PR #252 remains open and unmerged.
