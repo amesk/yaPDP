@@ -238,7 +238,10 @@ function makePage(opts) {
     const options = opts || {};
     const backends = options.backends || {};
     const storage = options.storage || makeStorage();
-    const calls = { boot: [], exportDiskImage: [], provider: [], imageError: [], page: [], forget: [] };
+    const calls = {
+        boot: [], exportDiskImage: [], provider: [], providerActive: new Set(),
+        imageError: [], page: [], forget: []
+    };
     const els = {};
     const documentListeners = {};
 
@@ -295,7 +298,10 @@ function makePage(opts) {
             return Promise.resolve(new Uint8Array([1, 2, 3]));
         },
         reportImageLoadError: (url, reason) => { calls.imageError.push({ url, reason }); },
-        __yapdpMountProvider: (url) => { calls.provider.push(url); },
+        __yapdpMountProvider: (url) => {
+            calls.provider.push(url);
+            calls.providerActive.add(String(url));
+        },
         // The invalidation seam browser-machine.js publishes: without it a
         // drive keeps serving the medium cached by an earlier boot.
         __yapdpForgetDriveMounts: (drive) => { calls.forget.push(String(drive)); },
@@ -971,6 +977,10 @@ async function run() {
         // the Storage UI's deletingImages guard is active.
         racePage.mountMap().set("rk3", "racing-delete.dsk");
         racePage.mountMap().save(racePage.storage);
+        // Snapshot restore also calls browser-machine's provider registration
+        // seam after applying MountMap. Model that real path while deletion
+        // still owns its pause lease and waits for persistent overlay cleanup.
+        racePage.window.__yapdpMountProvider("racing-delete.dsk");
         finishOverlayClear();
         await settlePage(racePage, 8);
 
@@ -978,9 +988,11 @@ async function run() {
             "the post-persistence binding recheck removes a raced assignment");
         assert.deepStrictEqual(racePage.calls.forget, ["rk3"],
             "the controller cache for the raced drive is invalidated before resume");
+        assert.strictEqual(racePage.calls.providerActive.has("racing-delete.dsk"), true,
+            "characterization: a provider registered by a concurrent restore remains active after delete cleanup");
         assert.deepStrictEqual(racePage.calls.retireRelease, ["racing-delete.dsk"],
             "the pause lease is released after raced-binding cleanup");
-        console.log("PASS 11b: Delete removes a binding added during persistence");
+        console.log("PASS 11b: Delete removes a raced binding but leaves a re-registered provider (characterized)");
     }
 
     // =====================================================================
