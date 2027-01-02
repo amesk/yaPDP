@@ -33,6 +33,7 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("assert");
 const { ImageFingerprint } = require("../src/imagefingerprint.js");
+const MediaLifecycleLock = require("../src/media-lifecycle-lock.js");
 
 const ROOT = path.join(__dirname, "..");
 const DISKSTORE_PATH = path.join(ROOT, "src", "diskstore.js");
@@ -132,6 +133,7 @@ function buildSnapshotStoreSandbox(fingerprints, extra) {
         setTimeout, Promise, Math,
         // restoreApply builds its service port before preflight runs.
         STATE_HALT: 0,
+        window: { __yapdpMediaLifecycleLock: MediaLifecycleLock.create() },
         indexedDB: makeFakeIndexedDB(),
         // The only DiskStore surface incompatibleImages() uses.
         DiskStore: {
