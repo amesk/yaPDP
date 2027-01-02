@@ -926,6 +926,28 @@ async function run() {
     console.log("PASS 11: failed Delete remains visible and preserves library state");
 
     // =====================================================================
+    // 12. Import must not replace an image when stale-overlay retirement fails
+    // =====================================================================
+    const importFailurePage = makePage({ failDiskClear: true });
+    await settlePage(importFailurePage);
+    importFailurePage.importFiles([importFile("blocked-import.dsk", RK05)]);
+    await settlePage(importFailurePage, 8);
+    assert.ok(importFailurePage.libraryUrls().indexOf("blocked-import.dsk") === -1,
+        "an import is not published to the library when old overlay retirement fails");
+    assert.strictEqual(importFailurePage.api.userImages["blocked-import.dsk"], undefined,
+        "the failed replacement is not marked as an operator-owned image");
+    assert.strictEqual(importFailurePage.loader().has("blocked-import.dsk"), false,
+        "the replacement bytes are not mounted after overlay retirement fails");
+    assert.strictEqual(
+        (importFailurePage.backends["yapdp-images"] || new Map()).has("blocked-import.dsk"),
+        false,
+        "the replacement bytes are not persisted after overlay retirement fails");
+    assert.deepStrictEqual(importFailurePage.calls.imageError.map((item) => item.url),
+        ["blocked-import.dsk"],
+        "the import failure is reported through the image error seam");
+    console.log("PASS 12: failed overlay retirement prevents an unsafe image replacement");
+
+    // =====================================================================
     // 2. Reload: the library is rebuilt from persisted storage
     // =====================================================================
     const reloaded = makePage({ backends: backends, storage: storage });
